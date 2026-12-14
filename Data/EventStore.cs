@@ -1,0 +1,259 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+namespace PunchDesk.Data;
+
+public sealed class EventStore
+{
+    private readonly string _connectionString;
+
+    public EventStore(string databasePath)
+    {
+        var fullPath = Path.GetFullPath(databasePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = fullPath, ForeignKeys = true }.ToString();
+
+        using var connection = Open();
+        using var command = Command(connection, """
+            CREATE TABLE IF NOT EXISTS competitions (
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, race_date TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS courses (
+                id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
+                name TEXT NOT NULL COLLATE UNICODE_NOCASE, controls TEXT NOT NULL,
+                UNIQUE(competition_id, name), UNIQUE(competition_id, id)
+            );
+            CREATE TABLE IF NOT EXISTS race_classes (
+                id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
+                name TEXT NOT NULL COLLATE UNICODE_NOCASE, course_id INTEGER NOT NULL,
+                FOREIGN KEY(competition_id, course_id) REFERENCES courses(competition_id, id),
+                UNIQUE(competition_id, name), UNIQUE(competition_id, id)
+            );
+            CREATE TABLE IF NOT EXISTS participants (
+                id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
+                class_id INTEGER NOT NULL, family_name TEXT NOT NULL,
+                given_name TEXT NOT NULL, club TEXT NOT NULL, chip INTEGER CHECK(chip > 0),
+                FOREIGN KEY(competition_id, class_id) REFERENCES race_classes(competition_id, id),
+                UNIQUE(competition_id, chip)
+            );
+            """);
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<Competition> GetCompetitions() => Read(
+        "SELECT id, name, race_date FROM competitions ORDER BY race_date DESC, id DESC",
+        row => new Competition(row.GetInt64(0), row.GetString(1),
+            DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture)));
+
+    public IReadOnlyList<Course> GetCourses(long eventId) => Read(
+        "SELECT id, name, controls FROM courses WHERE competition_id = $event ORDER BY name",
+        row => new Course(row.GetInt64(0), row.GetString(1), row.GetString(2)), ("$event", eventId));
+
+    public IReadOnlyList<RaceClass> GetClasses(long eventId) => Read("""
+        SELECT c.id, c.name, d.name FROM race_classes c
+        JOIN courses d ON d.id = c.course_id
+        WHERE c.competition_id = $event ORDER BY c.name
+        """, row => new RaceClass(row.GetInt64(0), row.GetString(1), row.GetString(2)), ("$event", eventId));
+
+    public IReadOnlyList<ParticipantRow> GetParticipants(long eventId) => Read("""
+        SELECT p.id, p.family_name, p.given_name, c.name, p.club, p.chip FROM participants p
+        JOIN race_classes c ON c.id = p.class_id
+        WHERE p.competition_id = $event ORDER BY p.id
+        """, row => new ParticipantRow
+        {
+            Id = row.GetInt64(0), FamilyName = row.GetString(1), GivenName = row.GetString(2),
+            ClassName = row.GetString(3), Club = row.GetString(4),
+            Chip = row.IsDBNull(5) ? "" : row.GetInt32(5).ToString(CultureInfo.InvariantCulture),
+        }, ("$event", eventId));
+
+    public long AddCompetition(string name, DateOnly date)
+    {
+        name = Required(name, "Введіть назву змагання.");
+        using var connection = Open();
+        using var command = Command(connection, """
+            INSERT INTO competitions(name, race_date) VALUES ($name, $date) RETURNING id
+            """, ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        return (long)command.ExecuteScalar()!;
+    }
+
+    public void AddCourse(long eventId, string name, string controls)
+    {
+        name = Required(name, "Введіть назву дистанції.");
+        var codes = controls.Split([' ', '\t', '\n', '\r', ',', ';'], StringSplitOptions.RemoveEmptyEntries);
+        if (codes.Length == 0 || codes.Any(code =>
+                !int.TryParse(code, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0))
+            throw new RegistrationException("Введіть коди КП у порядку проходження через пробіл, наприклад 31 42 56.");
+
+        using var connection = Open();
+        using var command = Command(connection, """
+            INSERT INTO courses(competition_id, name, controls) VALUES ($event, $name, $controls)
+            ON CONFLICT(competition_id, name) DO NOTHING
+            """, ("$event", eventId), ("$name", name), ("$controls", string.Join(' ', codes.Select(code =>
+                int.Parse(code, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)))));
+        if (command.ExecuteNonQuery() == 0)
+            throw new RegistrationException("Дистанція з такою назвою вже є.");
+    }
+
+    public void AddClass(long eventId, string name, long courseId)
+    {
+        name = Required(name, "Введіть назву групи.");
+        using var connection = Open();
+        using var command = Command(connection, """
+            INSERT INTO race_classes(competition_id, name, course_id)
+            SELECT $event, $name, id FROM courses WHERE id = $course AND competition_id = $event
+            ON CONFLICT(competition_id, name) DO NOTHING
+            """, ("$event", eventId), ("$name", name), ("$course", courseId));
+        if (command.ExecuteNonQuery() == 0)
+            throw new RegistrationException("Виберіть дистанцію цього змагання та унікальну назву групи.");
+    }
+
+    public void AddParticipants(long eventId, IReadOnlyList<ParticipantRow> rows) =>
+        SaveParticipants(eventId, rows, update: false);
+
+    public void UpdateParticipant(long eventId, ParticipantRow row) =>
+        SaveParticipants(eventId, [row], update: true);
+
+    public void ValidateParticipants(long eventId, IReadOnlyList<ParticipantRow> rows)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        ValidateRows(connection, transaction, eventId, rows);
+        transaction.Commit();
+    }
+
+    private void SaveParticipants(long eventId, IReadOnlyList<ParticipantRow> rows, bool update)
+    {
+        if (rows.Count == 0)
+            throw new RegistrationException("Додайте хоча б одного учасника.");
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var classes = ValidateRows(connection, transaction, eventId, rows);
+        if (rows.Any(row => row.Error.Length > 0))
+            throw new RegistrationException(rows.Count == 1 ? rows[0].Error : "Виправте помилки перед збереженням.");
+
+        foreach (var row in rows)
+        {
+            var sql = update
+                ? """
+                  UPDATE participants SET class_id = $class, family_name = $family,
+                      given_name = $given, club = $club, chip = $chip
+                  WHERE competition_id = $event AND id = $id
+                  """
+                : """
+                  INSERT INTO participants(competition_id, class_id, family_name, given_name, club, chip)
+                  VALUES ($event, $class, $family, $given, $club, $chip)
+                  """;
+            using var command = Command(connection, sql,
+                ("$event", eventId), ("$class", classes[Clean(row.ClassName)]),
+                ("$family", Clean(row.FamilyName)), ("$given", Clean(row.GivenName)),
+                ("$club", Clean(row.Club)), ("$chip", ParseChip(row.Chip)));
+            command.Transaction = transaction;
+            if (update)
+                command.Parameters.AddWithValue("$id", row.Id);
+            if (command.ExecuteNonQuery() != 1)
+                throw new RegistrationException("Учасника вже немає в цьому змаганні.");
+        }
+
+        transaction.Commit();
+    }
+
+    private static Dictionary<string, long> ValidateRows(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, IReadOnlyList<ParticipantRow> rows)
+    {
+        var classes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        using (var query = Command(connection, "SELECT name, id FROM race_classes WHERE competition_id = $event",
+                   ("$event", eventId)))
+        {
+            query.Transaction = transaction;
+            using var reader = query.ExecuteReader();
+            while (reader.Read())
+                classes.Add(reader.GetString(0), reader.GetInt64(1));
+        }
+
+        var usedChips = new Dictionary<int, long>();
+        using (var query = Command(connection,
+                   "SELECT chip, id FROM participants WHERE competition_id = $event AND chip IS NOT NULL",
+                   ("$event", eventId)))
+        {
+            query.Transaction = transaction;
+            using var reader = query.ExecuteReader();
+            while (reader.Read())
+                usedChips.Add(reader.GetInt32(0), reader.GetInt64(1));
+        }
+
+        var duplicateChips = rows.Select(row => ParseChip(row.Chip)).OfType<int>()
+            .GroupBy(chip => chip).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
+        foreach (var row in rows)
+        {
+            var errors = new List<string>();
+            if (string.IsNullOrWhiteSpace(row.FamilyName))
+                errors.Add("Вкажіть прізвище");
+            if (string.IsNullOrWhiteSpace(row.GivenName))
+                errors.Add("Вкажіть ім’я");
+            if (!classes.ContainsKey(Clean(row.ClassName)))
+                errors.Add("Виберіть наявну групу");
+
+            var chip = ParseChip(row.Chip);
+            if (chip is null && !string.IsNullOrWhiteSpace(row.Chip))
+                errors.Add("Номер чипа має бути цілим додатним числом");
+            if (chip is int number)
+            {
+                if (duplicateChips.Contains(number))
+                    errors.Add("Чип повторюється у вставлених рядках");
+                if (usedChips.TryGetValue(number, out var owner) && owner != row.Id)
+                    errors.Add("Чип уже призначено іншому учаснику");
+            }
+
+            row.Error = string.Join(". ", errors);
+        }
+
+        return classes;
+    }
+
+    private static int? ParseChip(string? value) =>
+        int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var chip) && chip > 0
+            ? chip : null;
+
+    private static string Clean(string? value) => value?.Trim() ?? "";
+
+    private static string Required(string value, string message) =>
+        !string.IsNullOrWhiteSpace(value) ? value.Trim() : throw new RegistrationException(message);
+
+    private IReadOnlyList<T> Read<T>(string sql, Func<SqliteDataReader, T> map,
+        params (string, object?)[] parameters)
+    {
+        using var connection = Open();
+        using var command = Command(connection, sql, parameters);
+        using var reader = command.ExecuteReader();
+        var result = new List<T>();
+        while (reader.Read())
+            result.Add(map(reader));
+        return result;
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        try
+        {
+            connection.Open();
+            connection.CreateCollation("UNICODE_NOCASE", StringComparer.OrdinalIgnoreCase.Compare);
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private static SqliteCommand Command(SqliteConnection connection, string sql, params (string, object?)[] parameters)
+    {
+        var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command;
+    }
+}

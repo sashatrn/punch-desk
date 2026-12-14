@@ -1,0 +1,46 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+
+namespace PunchDesk.Data;
+
+public sealed record Competition(long Id, string Name, DateOnly Date)
+{
+    public string DisplayDate => Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+}
+
+public sealed record Course(long Id, string Name, string Controls);
+
+public sealed record RaceClass(long Id, string Name, string CourseName);
+
+public sealed class ParticipantRow : INotifyPropertyChanged
+{
+    private string _error = "";
+
+    public long Id { get; init; }
+    public string? FamilyName { get; set; } = "";
+    public string? GivenName { get; set; } = "";
+    public string? ClassName { get; set; } = "";
+    public string? Club { get; set; } = "";
+    public string? Chip { get; set; } = "";
+
+    public string Error
+    {
+        get => _error;
+        set
+        {
+            if (_error == value)
+                return;
+
+            _error = value;
+            NotifyPropertyChanged();
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void NotifyPropertyChanged([CallerMemberName] string? propertyName = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+}
+
+public sealed class RegistrationException(string message) : Exception(message);
