@@ -55,6 +55,8 @@ public partial class ReadoutDetails : UserControl
         ReadoutHeading.Text = readout.ParticipantName ?? $"Чип {readout.Chip}";
         var receivedAt = readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
         ReadoutCaption.Text = readout.ParticipantId.HasValue ? $"Чип {readout.Chip} · {receivedAt}" : receivedAt;
+        if (readout.SimulationRunId.HasValue)
+            ReadoutCaption.Text += " · Тестове";
         if (course is not null)
             ReadoutCaption.Text += $"\n{readout.ClassName} · {course.Name}";
         ReadoutCaption.IsVisible = true;

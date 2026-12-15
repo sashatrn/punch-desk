@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace PunchDesk.Data;
 
 public enum PunchMatch { Recorded, Matched, Missing, Extra, OutOfOrder }
@@ -13,8 +11,7 @@ public static class CourseCheck
         if (course is null)
             return punches.Select(punch => new PunchComparison(null, punch, PunchMatch.Recorded)).ToArray();
 
-        var expected = course.Controls.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Select(code => int.Parse(code, CultureInfo.InvariantCulture)).ToArray();
+        var expected = course.GetControlCodes();
 
         // Longest common subsequence matches each occurrence once while preserving both orders.
         var lengths = new int[expected.Length + 1, punches.Count + 1];

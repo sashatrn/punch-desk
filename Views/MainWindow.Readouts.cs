@@ -13,6 +13,7 @@ public partial class MainWindow
     private void ResetReadouts()
     {
         _readouts = [];
+        StopReadoutSimulation();
         ReadoutSearch.Clear();
         UnlinkedReadoutsOnly.IsChecked = false;
         ApplyReadoutFilters();
@@ -24,6 +25,7 @@ public partial class MainWindow
     {
         _readouts = _store.GetReadouts(eventId);
         ApplyReadoutFilters(select);
+        UpdateSimulationControls();
     }
 
     private void ApplyReadoutFilters(long? select = null)
@@ -148,8 +150,10 @@ internal sealed class ReadoutListRow(CardReadout readout)
     public CardReadout Readout { get; } = readout;
     public string ReceivedLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM HH:mm:ss", CultureInfo.InvariantCulture);
     public string ChipLabel => Readout.Chip.ToString(CultureInfo.InvariantCulture);
+    public string SourceLabel => Readout.SimulationRunId.HasValue ? "Тестове" : "Реальне";
     public string ParticipantLabel => Readout.ParticipantName ?? "Без учасника";
     public string ClassLabel => Readout.ClassName ?? "—";
     public int PunchCount => Readout.PunchCount;
-    public string HistoryLabel => $"{Readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)} · № {Readout.Id}";
+    public string HistoryLabel => $"{Readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)} · № {Readout.Id}"
+        + (Readout.SimulationRunId.HasValue ? " · Тестове" : "");
 }

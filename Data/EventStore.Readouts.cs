@@ -28,6 +28,11 @@ public sealed partial class EventStore
                 punched_at TEXT,
                 PRIMARY KEY(readout_id, position)
             );
+            CREATE TABLE IF NOT EXISTS simulated_readouts (
+                readout_id INTEGER PRIMARY KEY REFERENCES card_readouts(id) ON DELETE CASCADE,
+                run_id TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS simulated_readouts_by_run ON simulated_readouts(run_id);
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
@@ -35,12 +40,77 @@ public sealed partial class EventStore
 
     public long AddReadout(long eventId, CardReadoutInput input)
     {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var readoutId = InsertReadout(connection, transaction, eventId, input);
+        transaction.Commit();
+        return readoutId;
+    }
+
+    public (Guid RunId, long ReadoutId) StartReadoutSimulation(long eventId, CardReadoutInput firstReadout)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var existing = Command(connection, """
+            SELECT EXISTS(SELECT 1 FROM card_readouts WHERE competition_id = $event)
+            """, ("$event", eventId));
+        existing.Transaction = transaction;
+        if (existing.ExecuteScalar() is 1L)
+            throw new RegistrationException("Симуляцію можна запустити лише з порожнім журналом.");
+
+        var runId = Guid.NewGuid();
+        var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, firstReadout);
+        transaction.Commit();
+        return (runId, readoutId);
+    }
+
+    public long AddSimulatedReadout(long eventId, Guid runId, CardReadoutInput input)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        // Rollback removes the run's markers, so a queued write cannot restore its readouts.
+        using var activeRun = Command(connection, """
+            SELECT EXISTS(
+                SELECT 1 FROM simulated_readouts s JOIN card_readouts r ON r.id = s.readout_id
+                WHERE r.competition_id = $event AND s.run_id = $run
+            )
+            """, ("$event", eventId), ("$run", runId.ToString("D")));
+        activeRun.Transaction = transaction;
+        if (activeRun.ExecuteScalar() is 0L)
+            throw new RegistrationException("Цей запуск симуляції вже відкочено або він належить іншому змаганню.");
+
+        var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, input);
+        transaction.Commit();
+        return readoutId;
+    }
+
+    public int RollbackSimulatedReadouts(long eventId)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            DELETE FROM card_readouts
+            WHERE competition_id = $event AND EXISTS (SELECT 1 FROM simulated_readouts WHERE readout_id = card_readouts.id)
+            """, ("$event", eventId));
+        return command.ExecuteNonQuery();
+    }
+
+    private static long InsertSimulatedReadout(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, Guid runId, CardReadoutInput input)
+    {
+        var readoutId = InsertReadout(connection, transaction, eventId, input);
+        using var command = Command(connection, "INSERT INTO simulated_readouts(readout_id, run_id) VALUES ($readout, $run)",
+            ("$readout", readoutId), ("$run", runId.ToString("D")));
+        command.Transaction = transaction;
+        command.ExecuteNonQuery();
+        return readoutId;
+    }
+
+    private static long InsertReadout(SqliteConnection connection, SqliteTransaction transaction, long eventId, CardReadoutInput input)
+    {
         var punches = input.Punches.ToArray();
         if (input.Chip <= 0 || punches.Any(punch => punch.Code <= 0))
             throw new RegistrationException("Номер чипа й коди КП мають бути додатними числами.");
 
-        using var connection = Open();
-        using var transaction = connection.BeginTransaction();
         using var readout = Command(connection, """
             INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at)
             VALUES ($event, (SELECT id FROM participants WHERE competition_id = $event AND chip = $chip),
@@ -66,7 +136,6 @@ public sealed partial class EventStore
             insertPunch.ExecuteNonQuery();
         }
 
-        transaction.Commit();
         return readoutId;
     }
 
@@ -76,16 +145,20 @@ public sealed partial class EventStore
         return Read($"""
             SELECT r.id, r.chip, r.received_at, r.start_at, r.finish_at, r.participant_id,
                    p.family_name || ' ' || p.given_name, g.name, g.course_id,
-                   (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id)
+                   (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id
             FROM card_readouts r
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
             LEFT JOIN race_classes g ON g.id = p.class_id AND g.competition_id = r.competition_id
+            LEFT JOIN simulated_readouts s ON s.readout_id = r.id
             WHERE r.competition_id = $event{participantFilter}
             ORDER BY r.received_at DESC, r.id DESC
             """, row => new CardReadout(row.GetInt64(0), row.GetInt32(1), ReadTimestamp(row, 2)!.Value,
                 ReadTimestamp(row, 3), ReadTimestamp(row, 4), row.IsDBNull(5) ? null : row.GetInt64(5),
                 row.IsDBNull(6) ? null : row.GetString(6), row.IsDBNull(7) ? null : row.GetString(7),
-                row.IsDBNull(8) ? null : row.GetInt64(8), row.GetInt32(9)),
+                row.IsDBNull(8) ? null : row.GetInt64(8), row.GetInt32(9))
+            {
+                SimulationRunId = row.IsDBNull(10) ? null : Guid.ParseExact(row.GetString(10), "D")
+            },
             ("$event", eventId), ("$participant", participantId));
     }
 

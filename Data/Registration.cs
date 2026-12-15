@@ -11,7 +11,11 @@ public sealed record Competition(long Id, string Name, DateOnly Date)
     public string DisplayDate => Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
 }
 
-public sealed record Course(long Id, string Name, string Controls);
+public sealed record Course(long Id, string Name, string Controls)
+{
+    internal int[] GetControlCodes() => Controls.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Select(code => int.Parse(code, CultureInfo.InvariantCulture)).ToArray();
+}
 
 public sealed record RaceClass(long Id, string Name, long CourseId, string CourseName);
 

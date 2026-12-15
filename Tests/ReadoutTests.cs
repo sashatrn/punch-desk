@@ -175,6 +175,168 @@ public sealed class ReadoutTests : IDisposable
         }
     }
 
+    [Fact]
+    public void RollbackAfterReopenDeletesOnlySimulatedReadoutsFromTheSelectedCompetition()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var other = CreateCompetition(store);
+        var participant = AddParticipant(store, competition, "Коваль", "8000001");
+        var input = new CardReadoutInput(8000001, Start, Start.AddMinutes(-15), Start, [new(31, Start)]);
+        var (runId, simulatedId) = store.StartReadoutSimulation(competition, input);
+        store.AddSimulatedReadout(competition, runId, input);
+        var realId = store.AddReadout(competition, input);
+        var (otherRun, otherId) = store.StartReadoutSimulation(other, input);
+        Assert.Throws<RegistrationException>(() => store.AddSimulatedReadout(other, runId, input));
+
+        var reopened = new EventStore(DatabasePath);
+        Assert.Equal(2, reopened.GetReadouts(competition, participant.Id).Count(row => row.SimulationRunId == runId));
+        Assert.Equal(2, reopened.RollbackSimulatedReadouts(competition));
+        Assert.Equal(0, reopened.RollbackSimulatedReadouts(competition));
+        var remaining = Assert.Single(reopened.GetReadouts(competition, participant.Id));
+        Assert.Equal(realId, remaining.Id);
+        Assert.Null(remaining.SimulationRunId);
+        Assert.Equal(input.Punches, reopened.GetReadoutPunches(competition, realId));
+        Assert.Equal(otherRun, Assert.Single(reopened.GetReadouts(other)).SimulationRunId);
+        Assert.Equal(input.Punches, reopened.GetReadoutPunches(other, otherId));
+        Assert.Throws<RegistrationException>(() => store.AddSimulatedReadout(competition, runId, input));
+        Assert.Throws<RegistrationException>(() => store.StartReadoutSimulation(competition, input));
+
+        using var connection = new SqliteConnection($"Data Source={DatabasePath}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM card_punches WHERE readout_id = $readout";
+        command.Parameters.AddWithValue("$readout", simulatedId);
+        Assert.Equal(0L, command.ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task CompetingSimulationStartsAreSerializedWithTheFirstReadout()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var otherStore = new EventStore(DatabasePath);
+        var input = new CardReadoutInput(8000001, Start, null, null, [new(31, Start)]);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<Exception?> StartWith(EventStore candidate) => Task.Run(async () =>
+        {
+            await ready.Task;
+            return Record.Exception(() => { candidate.StartReadoutSimulation(competition, input); });
+        });
+        var first = StartWith(store);
+        var second = StartWith(otherStore);
+        ready.SetResult();
+        var outcomes = await Task.WhenAll(first, second);
+        Assert.Single(outcomes, result => result is null);
+        Assert.IsType<RegistrationException>(Assert.Single(outcomes.OfType<Exception>()));
+
+        var readout = Assert.Single(store.GetReadouts(competition));
+        Assert.NotNull(readout.SimulationRunId);
+        Assert.Equal(1, store.RollbackSimulatedReadouts(competition));
+        var (newRun, _) = store.StartReadoutSimulation(competition, input);
+        Assert.NotEqual(readout.SimulationRunId, newRun);
+        Assert.Throws<RegistrationException>(() => store.AddSimulatedReadout(competition, readout.SimulationRunId.Value, input));
+    }
+
+    [Fact]
+    public void ExistingReadoutsStayRealWhenSimulationStorageIsAdded()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var realId = store.AddReadout(competition, new CardReadoutInput(8000001, Start, null, null, [new(31, Start)]));
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE simulated_readouts";
+            command.ExecuteNonQuery();
+        }
+
+        var upgraded = new EventStore(DatabasePath);
+        Assert.Equal(0, upgraded.RollbackSimulatedReadouts(competition));
+        var real = Assert.Single(upgraded.GetReadouts(competition));
+        Assert.Equal(realId, real.Id);
+        Assert.Null(real.SimulationRunId);
+    }
+
+    [AvaloniaFact]
+    public async Task JournalStartsAndStopsSimulationForAnEmptyRegularCompetition()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = store.AddCompetition("Порожнє змагання", DateOnly.FromDateTime(Start.DateTime));
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ReadoutsNav");
+            await FlushUi();
+            Assert.True(Field<Button>(window, "StartSimulationButton").IsEnabled);
+            Click(window, "StartSimulationButton");
+            var first = Assert.Single(store.GetReadouts(competition));
+            Assert.NotNull(first.SimulationRunId);
+            Assert.Null(first.ParticipantId);
+            Assert.NotEmpty(store.GetReadoutPunches(competition, first.Id));
+            Assert.True(Field<Button>(window, "StopSimulationButton").IsVisible);
+            await FlushUi();
+            Assert.Contains("Тестове", Field<TextBlock>(Field<ReadoutDetails>(window, "JournalReadoutDetails"), "ReadoutCaption").Text);
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (store.GetReadouts(competition).Count < 2)
+                await Task.Delay(25, timeout.Token);
+            Click(window, "StopSimulationButton");
+            var stoppedCount = store.GetReadouts(competition).Count;
+            await Task.Delay(TimeSpan.FromMilliseconds(1100));
+            Assert.Equal(stoppedCount, store.GetReadouts(competition).Count);
+            Assert.False(Field<Button>(window, "StartSimulationButton").IsEnabled);
+            Assert.False(Field<Button>(window, "StopSimulationButton").IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task JournalRollsBackConfirmedTestReadoutsAndKeepsRealReadouts()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        AddParticipant(store, competition, "Коваль", "8000001");
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ReadoutsNav");
+            await FlushUi();
+            Click(window, "StartSimulationButton");
+            var simulated = Assert.Single(store.GetReadouts(competition));
+            Assert.NotNull(simulated.SimulationRunId);
+            Assert.NotNull(simulated.ParticipantId);
+            Assert.Equal([31, 42, 31], store.GetReadoutPunches(competition, simulated.Id).Select(punch => punch.Code));
+            var realId = store.AddReadout(competition, new CardReadoutInput(8000001, Start, null, null, [new(31, Start)]));
+
+            Click(window, "RollbackSimulationButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "CancelButton");
+            await FlushUi();
+            Assert.Equal(2, store.GetReadouts(competition).Count);
+
+            Click(window, "RollbackSimulationButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "ConfirmButton");
+            await FlushUi();
+            Assert.Equal(realId, Assert.Single(store.GetReadouts(competition)).Id);
+            Assert.False(Field<Button>(window, "RollbackSimulationButton").IsEnabled);
+
+            Field<TextBox>(window, "ReadoutSearch").Text = "чип якого немає";
+            await FlushUi();
+            Assert.True(Field<TextBlock>(window, "ReadoutsEmpty").IsVisible);
+            Assert.False(Field<Button>(window, "StartSimulationButton").IsEnabled);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static long CreateCompetition(EventStore store)
     {
         var competition = store.AddCompetition("Тестовий старт", new DateOnly(2027, 4, 17));

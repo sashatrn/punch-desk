@@ -1,0 +1,59 @@
+using System.Globalization;
+
+namespace PunchDesk.Data;
+
+internal sealed record SimulationSample(int Chip, int[] Controls)
+{
+    public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence)
+    {
+        var variation = sequence % 6;
+        var codes = Controls.ToList();
+        if (variation == 1 && codes.Count > 0)
+            codes.RemoveAt(codes.Count / 2);
+        else if (variation == 2)
+        {
+            var extra = Enumerable.Range(31, codes.Count + 1).First(code => !codes.Contains(code));
+            codes.Insert(codes.Count / 2, extra);
+        }
+        else if (variation == 3 && codes.Count > 1)
+        {
+            var different = codes.FindIndex(code => code != codes[0]);
+            if (different > 0)
+                (codes[0], codes[different]) = (codes[different], codes[0]);
+        }
+
+        var finish = receivedAt.AddSeconds(-20);
+        var start = finish.AddMinutes(-(codes.Count + 1) * 3);
+        var punches = codes.Select((code, index) => new CardPunch(code, start.AddMinutes((index + 1) * 3))).ToArray();
+        return new CardReadoutInput(Chip, receivedAt, variation == 4 ? null : start, variation == 5 ? null : finish, punches);
+    }
+}
+
+internal static class ReadoutSimulation
+{
+    public static Queue<SimulationSample> CreateSamples(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> groups,
+        IReadOnlyList<ParticipantRow> participants)
+    {
+        var controlsByCourse = courses.ToDictionary(course => course.Id, course => course.GetControlCodes());
+        var groupCourses = groups.ToDictionary(group => group.Name, group => group.CourseId, StringComparer.OrdinalIgnoreCase);
+        var fallbackControls = courses.FirstOrDefault()?.GetControlCodes() ?? [31, 42, 56];
+        var samples = new Queue<SimulationSample>();
+        foreach (var participant in participants)
+        {
+            if (!int.TryParse(participant.Chip, NumberStyles.None, CultureInfo.InvariantCulture, out var chip) || chip <= 0)
+                continue;
+
+            var controls = groupCourses.TryGetValue(participant.ClassName ?? "", out var courseId)
+                && controlsByCourse.TryGetValue(courseId, out var participantControls) ? participantControls : fallbackControls;
+            samples.Enqueue(new SimulationSample(chip, controls));
+        }
+
+        if (samples.Count == 0)
+        {
+            foreach (var chip in Enumerable.Range(8_900_001, 5))
+                samples.Enqueue(new SimulationSample(chip, fallbackControls));
+        }
+
+        return samples;
+    }
+}

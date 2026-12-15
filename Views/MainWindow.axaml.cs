@@ -37,6 +37,8 @@ public partial class MainWindow : Window
         ParticipantReadoutToggle.IsCheckedChanged += (_, _) => RefreshParticipantReadouts();
         ReadoutSearch.TextChanged += (_, _) => ApplyReadoutFilters();
         UnlinkedReadoutsOnly.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
+        _readoutSimulationTimer.Tick += SimulationTick;
+        Closed += (_, _) => StopReadoutSimulation();
         SetNavigationMode(_store.GetNavigationCollapsed());
 
         var recent = _store.GetRecentCompetitions();
