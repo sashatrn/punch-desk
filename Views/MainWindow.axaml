@@ -38,6 +38,7 @@
       <Menu>
         <MenuItem Header="Змагання">
           <MenuItem x:Name="NewCompetitionMenu" Header="Нове змагання…" Click="CreateCompetition" />
+          <MenuItem Header="Створити тестове змагання…" Click="CreateTestCompetition" />
           <MenuItem x:Name="OpenCompetitionMenu" Header="Відкрити інше…" Click="ChooseCompetition" />
           <MenuItem x:Name="CloseCompetitionMenu" Header="Закрити змагання" Click="CloseCompetition" />
           <Separator />

@@ -8,11 +8,19 @@ namespace PunchDesk.Views;
 public partial class CompetitionDialog : Window
 {
     private readonly EventStore _store;
+    private readonly bool _isTest;
 
-    public CompetitionDialog(EventStore store)
+    public CompetitionDialog(EventStore store, bool isTest = false)
     {
         _store = store;
+        _isTest = isTest;
         InitializeComponent();
+        if (isTest)
+        {
+            Heading.Text = Title = "Нове тестове змагання";
+            NameInput.Text = "Тренувальний старт";
+        }
+
         DateInput.SelectedDate = DateTime.Today;
         DateInput.SelectedDateChanged += (_, _) => UpdateDateHint(hasError: false);
         DateInput.DateValidationError += (_, _) =>
@@ -21,7 +29,12 @@ public partial class CompetitionDialog : Window
             DateInput.SelectedDate = null;
             UpdateDateHint(hasError: true);
         };
-        Opened += (_, _) => NameInput.Focus();
+        Opened += (_, _) =>
+        {
+            NameInput.Focus();
+            if (_isTest)
+                NameInput.SelectAll();
+        };
     }
 
     private void Save(object? sender, RoutedEventArgs e)
@@ -35,7 +48,9 @@ public partial class CompetitionDialog : Window
         UpdateDateHint(hasError: false);
         try
         {
-            Close(_store.AddCompetition(NameInput.Text ?? "", DateOnly.FromDateTime(date)));
+            var name = NameInput.Text ?? "";
+            var raceDate = DateOnly.FromDateTime(date);
+            Close(_isTest ? _store.AddTestCompetition(name, raceDate) : _store.AddCompetition(name, raceDate));
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {

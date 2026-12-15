@@ -7,7 +7,7 @@
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="data:Competition">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,5">
-            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
             <TextBlock Grid.Column="1" Classes="muted" Text="{Binding DisplayDate}" />
           </Grid>
         </DataTemplate>

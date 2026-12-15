@@ -324,6 +324,107 @@ public sealed class RegistrationTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task CompetitionMenuCreatesAndOpensAPopulatedTestCompetition()
+    {
+        var store = new EventStore(DatabasePath);
+        var regularId = store.AddCompetition("Звичайне змагання", new DateOnly(2027, 1, 1));
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            ClickCompetitionMenuItem(window, "Створити тестове змагання…");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<CompetitionDialog>());
+            Assert.Equal("Нове тестове змагання", dialog.Title);
+            Click(dialog, "Скасувати");
+            await FlushUi();
+            Assert.False(Assert.Single(store.GetCompetitions()).IsTest);
+
+            ClickCompetitionMenuItem(window, "Створити тестове змагання…");
+            dialog = Assert.Single(window.OwnedWindows.OfType<CompetitionDialog>());
+            Field<TextBox>(dialog, "NameInput").Text = "Перевірка реєстрації";
+            var date = new DateOnly(2027, 2, 5);
+            Field<CalendarDatePicker>(dialog, "DateInput").SelectedDate = date.ToDateTime(TimeOnly.MinValue);
+            Click(dialog, "Створити");
+            await FlushUi();
+
+            var reopened = new EventStore(DatabasePath);
+            var competition = Assert.Single(reopened.GetCompetitions(), item => item.IsTest);
+            Assert.Equal("Перевірка реєстрації", competition.Name);
+            Assert.Equal(date, competition.Date);
+            Assert.Equal(competition, reopened.GetRecentCompetitions()[0]);
+            Assert.Equal("Перевірка реєстрації (тестове) — Відмітка", window.Title);
+            Assert.True(Field<Grid>(window, "ParticipantsPage").IsVisible);
+
+            var courses = reopened.GetCourses(competition.Id);
+            var groups = reopened.GetClasses(competition.Id);
+            var participants = reopened.GetParticipants(competition.Id);
+            Assert.Equal(3, courses.Count);
+            Assert.Equal(5, groups.Count);
+            Assert.Equal(100, participants.Count);
+            Assert.Equal(5, participants.Select(row => row.Club).Distinct().Count());
+            Assert.Equal(100, participants.Select(row => row.Chip).Distinct().Count());
+            Assert.All(participants, row => Assert.True(int.TryParse(row.Chip, out var chip) && chip > 0));
+            Assert.All(courses, course => Assert.Contains(groups, group => group.CourseId == course.Id));
+            Assert.All(groups, group => Assert.Equal(20, participants.Count(row => row.ClassName == group.Name)));
+            Assert.Empty(reopened.GetParticipants(regularId));
+
+            ClickCompetitionMenuItem(window, "Закрити змагання");
+            ClickCompetitionMenuItem(window, "Недавні", $"Перевірка реєстрації (тестове) · {competition.DisplayDate}");
+            Assert.Equal("Перевірка реєстрації (тестове) — Відмітка", window.Title);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void CreatingATestCompetitionUpgradesAnExistingDatabase()
+    {
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE competitions (id INTEGER PRIMARY KEY, name TEXT NOT NULL, race_date TEXT NOT NULL);
+                INSERT INTO competitions VALUES (1, 'Раніше створене змагання', '2026-12-14');
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var store = new EventStore(DatabasePath);
+        var testId = store.AddTestCompetition("Тренувальний старт", new DateOnly(2027, 1, 1));
+        var competitions = new EventStore(DatabasePath).GetCompetitions();
+        Assert.True(Assert.Single(competitions, item => item.Id == testId).IsTest);
+        var existing = Assert.Single(competitions, item => item.Id == 1);
+        Assert.False(existing.IsTest);
+        Assert.Equal("Раніше створене змагання", existing.DisplayName);
+    }
+
+    [Fact]
+    public void FailedTestCompetitionCreationLeavesNoPartialData()
+    {
+        var store = new EventStore(DatabasePath);
+        using var connection = new SqliteConnection($"Data Source={DatabasePath}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_test_chip BEFORE INSERT ON participants WHEN NEW.chip = 8000050
+            BEGIN
+                SELECT RAISE(ABORT, 'Test chip rejected');
+            END;
+            """;
+        command.ExecuteNonQuery();
+
+        Assert.Throws<SqliteException>(() => store.AddTestCompetition("Тренувальний старт", new DateOnly(2027, 1, 1)));
+        Assert.Empty(store.GetCompetitions());
+        command.CommandText = """
+            SELECT (SELECT COUNT(*) FROM courses) + (SELECT COUNT(*) FROM race_classes) + (SELECT COUNT(*) FROM participants)
+            """;
+        Assert.Equal(0L, command.ExecuteScalar());
+    }
+
+    [AvaloniaFact]
     public async Task CollapsedNavigationAndTheLastCompetitionAreRestored()
     {
         var store = new EventStore(DatabasePath);

@@ -47,10 +47,12 @@ public partial class MainWindow : Window
     private (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent) InstallNativeCompetitionMenu()
     {
         var create = new NativeMenuItem("Нове змагання…");
+        var createTest = new NativeMenuItem("Створити тестове змагання…");
         var open = new NativeMenuItem();
         var close = new NativeMenuItem("Закрити змагання");
         var recent = new NativeMenuItem("Недавні");
         create.Click += async (_, _) => await CreateCompetitionAsync();
+        createTest.Click += async (_, _) => await CreateCompetitionAsync(isTest: true);
         open.Click += async (_, _) => await ChooseCompetitionAsync();
         close.Click += (_, _) => CloseCurrentCompetition();
 
@@ -58,7 +60,7 @@ public partial class MainWindow : Window
         {
             new NativeMenuItem("Змагання")
             {
-                Menu = new NativeMenu { create, open, close, new NativeMenuItemSeparator(), recent }
+                Menu = new NativeMenu { create, createTest, open, close, new NativeMenuItemSeparator(), recent }
             }
         });
         return (open, close, recent);
@@ -108,7 +110,7 @@ public partial class MainWindow : Window
         RecentCompetitionsMenu.IsEnabled = recent.Count > 0;
     }
 
-    private static string RecentCompetitionHeader(Competition competition) => $"{competition.Name} · {competition.DisplayDate}";
+    private static string RecentCompetitionHeader(Competition competition) => $"{competition.DisplayName} · {competition.DisplayDate}";
 
     private async void ChooseCompetition(object? sender, RoutedEventArgs e) => await ChooseCompetitionAsync();
 
@@ -139,7 +141,7 @@ public partial class MainWindow : Window
             ClassName.Clear();
             ParticipantSearch.Clear();
             WithoutChip.IsChecked = false;
-            Title = $"{competition.Name} — Відмітка";
+            Title = $"{competition.DisplayName} — Відмітка";
             UpdateSetup(courses, classes);
             ApplyParticipantFilters();
             ShowSection(classes.Count > 0 ? Section.Participants : courses.Count > 0 ? Section.Classes : Section.Courses);
@@ -246,10 +248,12 @@ public partial class MainWindow : Window
 
     private async void CreateCompetition(object? sender, RoutedEventArgs e) => await CreateCompetitionAsync();
 
-    private Task CreateCompetitionAsync() =>
+    private async void CreateTestCompetition(object? sender, RoutedEventArgs e) => await CreateCompetitionAsync(isTest: true);
+
+    private Task CreateCompetitionAsync(bool isTest = false) =>
         ShowRegistrationDialog(async () =>
         {
-            var dialog = new CompetitionDialog(_store);
+            var dialog = new CompetitionDialog(_store, isTest);
             var id = await dialog.ShowDialog<long?>(this);
             if (id.HasValue && _store.GetCompetitions().FirstOrDefault(item => item.Id == id.Value) is { } competition)
                 OpenCompetition(competition);

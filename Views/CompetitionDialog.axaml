@@ -11,7 +11,7 @@
     </Style>
   </Window.Styles>
   <StackPanel Margin="22" Spacing="11">
-    <TextBlock Classes="section" Text="Нове змагання" />
+    <TextBlock x:Name="Heading" Classes="section" Text="Нове змагання" />
     <TextBox x:Name="NameInput" MinHeight="34" PlaceholderText="Назва змагання" AutomationProperties.Name="Назва змагання" />
     <StackPanel Spacing="5">
       <TextBlock Classes="muted" Text="Дата змагання" />

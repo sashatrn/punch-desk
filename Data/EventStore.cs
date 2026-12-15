@@ -15,9 +15,11 @@ public sealed class EventStore
         _connectionString = new SqliteConnectionStringBuilder { DataSource = fullPath, ForeignKeys = true }.ToString();
 
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = Command(connection, """
             CREATE TABLE IF NOT EXISTS competitions (
-                id INTEGER PRIMARY KEY, name TEXT NOT NULL, race_date TEXT NOT NULL
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, race_date TEXT NOT NULL,
+                is_test INTEGER NOT NULL DEFAULT 0 CHECK(is_test IN (0, 1))
             );
             CREATE TABLE IF NOT EXISTS courses (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
@@ -46,15 +48,29 @@ public sealed class EventStore
                 opened_order INTEGER NOT NULL
             );
             """);
+        command.Transaction = transaction;
         command.ExecuteNonQuery();
+
+        using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'is_test'");
+        column.Transaction = transaction;
+        if (column.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, """
+                ALTER TABLE competitions ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0 CHECK(is_test IN (0, 1))
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
     }
 
     public IReadOnlyList<Competition> GetCompetitions() => Read(
-        "SELECT id, name, race_date FROM competitions ORDER BY race_date DESC, id DESC",
+        "SELECT id, name, race_date, is_test FROM competitions ORDER BY race_date DESC, id DESC",
         ReadCompetition);
 
     public IReadOnlyList<Competition> GetRecentCompetitions() => Read("""
-        SELECT c.id, c.name, c.race_date FROM recent_competitions r
+        SELECT c.id, c.name, c.race_date, c.is_test FROM recent_competitions r
         JOIN competitions c ON c.id = r.competition_id
         ORDER BY r.opened_order DESC LIMIT 5
         """, ReadCompetition);
@@ -88,7 +104,7 @@ public sealed class EventStore
     }
 
     private static Competition ReadCompetition(SqliteDataReader row) => new(row.GetInt64(0), row.GetString(1),
-        DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture));
+        DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture)) { IsTest = row.GetBoolean(3) };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
         "SELECT id, name, controls FROM courses WHERE competition_id = $event ORDER BY name",
@@ -122,25 +138,54 @@ public sealed class EventStore
 
     public long AddCompetition(string name, DateOnly date)
     {
-        name = Required(name, "Введіть назву змагання.");
         using var connection = Open();
+        return InsertCompetition(connection, name, date);
+    }
+
+    public long AddTestCompetition(string name, DateOnly date)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var eventId = InsertCompetition(connection, name, date, transaction, isTest: true);
+        var courses = TestCompetitionData.Courses.ToDictionary(course => course.Name,
+            course => InsertCourse(connection, eventId, course.Name, course.Controls, transaction));
+        foreach (var group in TestCompetitionData.Groups)
+            InsertClass(connection, eventId, group.Name, courses[group.Course], transaction);
+
+        SaveParticipants(connection, transaction, eventId, TestCompetitionData.CreateParticipants(), update: false);
+        transaction.Commit();
+        return eventId;
+    }
+
+    private static long InsertCompetition(SqliteConnection connection, string name, DateOnly date,
+        SqliteTransaction? transaction = null, bool isTest = false)
+    {
+        name = Required(name, "Введіть назву змагання.");
         using var command = Command(connection, """
-            INSERT INTO competitions(name, race_date) VALUES ($name, $date) RETURNING id
-            """, ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            INSERT INTO competitions(name, race_date, is_test) VALUES ($name, $date, $isTest) RETURNING id
+            """, ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$isTest", isTest));
+        command.Transaction = transaction;
         return (long)command.ExecuteScalar()!;
     }
 
     public void AddCourse(long eventId, string name, string controls)
     {
+        using var connection = Open();
+        InsertCourse(connection, eventId, name, controls);
+    }
+
+    private static long InsertCourse(SqliteConnection connection, long eventId, string name, string controls,
+        SqliteTransaction? transaction = null)
+    {
         name = Required(name, "Введіть назву дистанції.");
         controls = NormalizeControls(controls);
-        using var connection = Open();
         using var command = Command(connection, """
             INSERT INTO courses(competition_id, name, controls) VALUES ($event, $name, $controls)
             ON CONFLICT(competition_id, name) DO NOTHING
+            RETURNING id
             """, ("$event", eventId), ("$name", name), ("$controls", controls));
-        if (command.ExecuteNonQuery() == 0)
-            throw new RegistrationException("Дистанція з такою назвою вже є.");
+        command.Transaction = transaction;
+        return (long?)command.ExecuteScalar() ?? throw new RegistrationException("Дистанція з такою назвою вже є.");
     }
 
     public void UpdateCourse(long eventId, long courseId, string name, string controls)
@@ -165,13 +210,20 @@ public sealed class EventStore
 
     public void AddClass(long eventId, string name, long courseId)
     {
-        name = Required(name, "Введіть назву групи.");
         using var connection = Open();
+        InsertClass(connection, eventId, name, courseId);
+    }
+
+    private static void InsertClass(SqliteConnection connection, long eventId, string name, long courseId,
+        SqliteTransaction? transaction = null)
+    {
+        name = Required(name, "Введіть назву групи.");
         using var command = Command(connection, """
             INSERT INTO race_classes(competition_id, name, course_id)
             SELECT $event, $name, id FROM courses WHERE id = $course AND competition_id = $event
             ON CONFLICT(competition_id, name) DO NOTHING
             """, ("$event", eventId), ("$name", name), ("$course", courseId));
+        command.Transaction = transaction;
         if (command.ExecuteNonQuery() == 0)
             throw new RegistrationException("Виберіть дистанцію цього змагання та унікальну назву групи.");
     }
@@ -212,11 +264,18 @@ public sealed class EventStore
 
     private void SaveParticipants(long eventId, IReadOnlyList<ParticipantRow> rows, bool update)
     {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        SaveParticipants(connection, transaction, eventId, rows, update);
+        transaction.Commit();
+    }
+
+    private static void SaveParticipants(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, IReadOnlyList<ParticipantRow> rows, bool update)
+    {
         if (rows.Count == 0)
             throw new RegistrationException("Додайте хоча б одного учасника.");
 
-        using var connection = Open();
-        using var transaction = connection.BeginTransaction();
         var classes = ValidateRows(connection, transaction, eventId, rows);
         if (rows.Any(row => row.Error.Length > 0))
             throw new RegistrationException(rows.Count == 1 ? rows[0].Error : "Виправте помилки перед збереженням.");
@@ -243,8 +302,6 @@ public sealed class EventStore
             if (command.ExecuteNonQuery() != 1)
                 throw new RegistrationException("Учасника вже немає в цьому змаганні.");
         }
-
-        transaction.Commit();
     }
 
     private static Dictionary<string, long> ValidateRows(SqliteConnection connection, SqliteTransaction transaction,
