@@ -1,0 +1,155 @@
+using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Microsoft.Data.Sqlite;
+using PunchDesk.Data;
+
+namespace PunchDesk.Views;
+
+public partial class MainWindow
+{
+    private IReadOnlyList<CardReadout> _readouts = [];
+
+    private void ResetReadouts()
+    {
+        _readouts = [];
+        ReadoutSearch.Clear();
+        UnlinkedReadoutsOnly.IsChecked = false;
+        ApplyReadoutFilters();
+        ParticipantReadoutPanel.IsVisible = false;
+        ParticipantReadoutHistory.ItemsSource = null;
+    }
+
+    private void RefreshJournal(long eventId, long? select = null)
+    {
+        _readouts = _store.GetReadouts(eventId);
+        ApplyReadoutFilters(select);
+    }
+
+    private void ApplyReadoutFilters(long? select = null)
+    {
+        var selectedId = select ?? (ReadoutsGrid.SelectedItem as ReadoutListRow)?.Readout.Id;
+        var query = ReadoutSearch.Text?.Trim() ?? "";
+        var onlyUnlinked = UnlinkedReadoutsOnly.IsChecked == true;
+        var rows = _readouts
+            .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
+            .Select(readout => new ReadoutListRow(readout))
+            .Where(row => query.Length == 0 || row.ChipLabel.Contains(query, StringComparison.Ordinal)
+                || row.Readout.ParticipantName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)
+            .ToArray();
+
+        ReadoutsGrid.ItemsSource = rows;
+        var selection = rows.FirstOrDefault(row => row.Readout.Id == selectedId) ?? rows.FirstOrDefault();
+        if (selection is not null)
+            ReadoutsGrid.SelectedItem = selection;
+        ReadoutsEmpty.Text = _readouts.Count == 0 ? "Зчитувань ще немає." : "За цими умовами зчитувань немає.";
+        ReadoutsEmpty.IsVisible = rows.Length == 0;
+    }
+
+    private void JournalReadoutSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (ReadoutsGrid.SelectedItem is not ReadoutListRow row)
+        {
+            JournalReadoutDetails.ShowEmpty("Зчитування чипа", "Виберіть зчитування");
+            LinkReadoutPanel.IsVisible = false;
+            return;
+        }
+
+        DisplayReadout(JournalReadoutDetails, row.Readout);
+        LinkReadoutPanel.IsVisible = row.Readout.ParticipantId is null;
+        if (LinkReadoutPanel.IsVisible)
+        {
+            var owner = FindChipOwner(row);
+            LinkReadoutButton.IsEnabled = owner is not null;
+            LinkReadoutHint.Text = owner is null
+                ? "Призначте цей чип учаснику в таблиці «Учасники»."
+                : $"Учасник із цим чипом: {ParticipantName(owner)}";
+        }
+    }
+
+    private void LinkSelectedReadout(object? sender, RoutedEventArgs e)
+    {
+        if (_event is not { } competition || ReadoutsGrid.SelectedItem is not ReadoutListRow row
+            || row.Readout.ParticipantId.HasValue || FindChipOwner(row) is not { } owner)
+            return;
+
+        if (Run(() => _store.LinkReadout(competition.Id, row.Readout.Id, owner.Id)))
+            Run(() => RefreshJournal(competition.Id, row.Readout.Id));
+    }
+
+    private ParticipantRow? FindChipOwner(ReadoutListRow row) => _participants.FirstOrDefault(participant =>
+        int.TryParse(participant.Chip, NumberStyles.None, CultureInfo.InvariantCulture, out var chip) && chip == row.Readout.Chip);
+
+    private void ParticipantSelected(object? sender, SelectionChangedEventArgs e) => RefreshParticipantReadouts();
+
+    private void RefreshParticipantReadouts()
+    {
+        if (_event is not { } competition || ParticipantReadoutToggle.IsChecked != true
+            || ParticipantsGrid.SelectedItem is not ParticipantRow participant)
+        {
+            ParticipantReadoutPanel.IsVisible = false;
+            return;
+        }
+
+        ParticipantReadoutPanel.IsVisible = true;
+        var history = ParticipantReadoutHistory;
+        var selectedId = (history.SelectedItem as ReadoutListRow)?.Readout.Id;
+        try
+        {
+            var rows = _store.GetReadouts(competition.Id, participant.Id).Select(readout => new ReadoutListRow(readout)).ToArray();
+            history.ItemsSource = rows;
+            history.IsVisible = rows.Length > 1;
+            var selection = rows.FirstOrDefault(row => row.Readout.Id == selectedId) ?? rows.FirstOrDefault();
+            if (selection is null)
+                ParticipantReadoutDetails.ShowEmpty(ParticipantName(participant), "Немає зчитування");
+            else if (ReferenceEquals(history.SelectedItem, selection))
+                DisplayReadout(ParticipantReadoutDetails, selection.Readout);
+            else
+                history.SelectedItem = selection;
+        }
+        catch (SqliteException error)
+        {
+            history.ItemsSource = null;
+            history.IsVisible = false;
+            ParticipantReadoutDetails.ShowEmpty(ParticipantName(participant), "Не вдалося завантажити зчитування");
+            ShowError(error.Message);
+        }
+    }
+
+    private void ParticipantReadoutSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (ParticipantReadoutHistory.SelectedItem is ReadoutListRow row)
+            DisplayReadout(ParticipantReadoutDetails, row.Readout);
+    }
+
+    private void DisplayReadout(ReadoutDetails details, CardReadout readout)
+    {
+        if (_event is not { } competition)
+            return;
+
+        try
+        {
+            var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
+            var course = _courses.FirstOrDefault(course => course.Id == readout.CourseId);
+            details.ShowReadout(readout, punches, course);
+        }
+        catch (SqliteException error)
+        {
+            details.ShowEmpty("Зчитування чипа", "Не вдалося завантажити відмітки");
+            ShowError(error.Message);
+        }
+    }
+
+    private static string ParticipantName(ParticipantRow participant) => $"{participant.FamilyName} {participant.GivenName}";
+}
+
+internal sealed class ReadoutListRow(CardReadout readout)
+{
+    public CardReadout Readout { get; } = readout;
+    public string ReceivedLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM HH:mm:ss", CultureInfo.InvariantCulture);
+    public string ChipLabel => Readout.Chip.ToString(CultureInfo.InvariantCulture);
+    public string ParticipantLabel => Readout.ParticipantName ?? "Без учасника";
+    public string ClassLabel => Readout.ClassName ?? "—";
+    public int PunchCount => Readout.PunchCount;
+    public string HistoryLabel => $"{Readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)} · № {Readout.Id}";
+}

@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:PunchDesk.Views" x:Class="PunchDesk.Views.ReadoutDetails">
+  <Grid RowDefinitions="Auto,*" RowSpacing="10">
+    <StackPanel Spacing="7">
+      <TextBlock x:Name="ReadoutHeading" Classes="section" TextWrapping="Wrap" />
+      <TextBlock x:Name="ReadoutCaption" Classes="muted" TextWrapping="Wrap" />
+      <TextBlock x:Name="OverallStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <Grid x:Name="Timing" ColumnDefinitions="*,*,*" ColumnSpacing="6" IsVisible="False">
+        <StackPanel>
+          <TextBlock Classes="muted" Text="Старт" />
+          <TextBlock x:Name="StartTime" FontWeight="SemiBold" />
+        </StackPanel>
+        <StackPanel Grid.Column="1">
+          <TextBlock Classes="muted" Text="Фініш" />
+          <TextBlock x:Name="FinishTime" FontWeight="SemiBold" />
+        </StackPanel>
+        <StackPanel Grid.Column="2">
+          <TextBlock Classes="muted" Text="Тривалість" />
+          <TextBlock x:Name="ElapsedTime" FontWeight="SemiBold" />
+        </StackPanel>
+      </Grid>
+      <TextBlock x:Name="ReadoutIssues" Classes="error" IsVisible="False" MaxLines="3" TextTrimming="CharacterEllipsis" />
+    </StackPanel>
+    <Grid x:Name="Comparison" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="4" IsVisible="False">
+      <Border Background="#E9F0EA" CornerRadius="5" Padding="6,4">
+        <Grid ColumnDefinitions="70,*,110" ColumnSpacing="5">
+          <TextBlock x:Name="CourseColumn" Text="Дистанція" FontWeight="SemiBold" />
+          <TextBlock Grid.Column="1" Text="На чипі" FontWeight="SemiBold" />
+          <TextBlock Grid.Column="2" Text="Звірка" FontWeight="SemiBold" />
+        </Grid>
+      </Border>
+      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="ComparisonRows" AutomationProperties.Name="Звірка контрольних пунктів">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="views:PunchComparisonRow">
+              <Border BorderBrush="#E9F0EA" BorderThickness="0,0,0,1" Padding="6,5">
+                <Grid ColumnDefinitions="70,*,110" ColumnSpacing="5">
+                  <TextBlock Text="{Binding Expected}" />
+                  <TextBlock Grid.Column="1" Text="{Binding Recorded}" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="2" Text="{Binding Status}" TextWrapping="Wrap" Classes.error="{Binding IsIssue}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
+    <TextBlock x:Name="NoPunches" Grid.Row="1" Classes="muted" Text="На чипі немає відміток КП." IsVisible="False" />
+  </Grid>
+</UserControl>

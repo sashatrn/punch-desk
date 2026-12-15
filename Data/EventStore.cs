@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 
 namespace PunchDesk.Data;
 
-public sealed class EventStore
+public sealed partial class EventStore
 {
     private const int UniqueConstraint = 2067;
     private readonly string _connectionString;
@@ -50,6 +50,7 @@ public sealed class EventStore
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
+        InitializeReadouts(connection, transaction);
 
         using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'is_test'");
         column.Transaction = transaction;

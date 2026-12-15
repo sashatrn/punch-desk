@@ -59,6 +59,13 @@
                 <TextBlock Classes="nav-label" Text="Учасники" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="ReadoutsNav" Classes="nav" Click="ShowReadouts"
+                    AutomationProperties.Name="Зчитування" ToolTip.Tip="Зчитування">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 2,6 V 2 H 6 M 12,2 H 16 V 6 M 16,12 V 16 H 12 M 6,16 H 2 V 12 M 2,9 H 16 M 6,6 V 12 M 9,6 V 12 M 12,6 V 12" />
+                <TextBlock Classes="nav-label" Text="Зчитування" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="ClassesNav" Classes="nav" Click="ShowClasses"
                     AutomationProperties.Name="Групи" ToolTip.Tip="Групи">
               <StackPanel Orientation="Horizontal" Spacing="10">
@@ -98,7 +105,11 @@
 
         <Grid x:Name="Workspace" IsVisible="False">
           <Grid x:Name="ParticipantsPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
-            <TextBlock Classes="heading" Text="Учасники" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="heading" Text="Учасники" />
+              <ToggleButton x:Name="ParticipantReadoutToggle" Grid.Column="1" Content="Зчитування" IsChecked="True"
+                            AutomationProperties.Name="Показувати зчитування вибраного учасника" />
+            </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
               <Button x:Name="AddParticipantButton" Classes="primary" Content="Додати учасника" Click="CreateParticipant" />
               <Button x:Name="PasteButton" Grid.Column="1" Content="Вставити з Excel…" Click="PasteParticipants" />
@@ -107,19 +118,72 @@
               <CheckBox x:Name="WithoutChip" Grid.Column="3" Content="Без чипа" />
             </Grid>
             <TextBlock x:Name="ParticipantsHint" Grid.Row="2" Classes="muted" TextWrapping="Wrap" />
-            <Border Grid.Row="3" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-              <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="False"
-                        CellEditEnded="ParticipantEdited" AutomationProperties.Name="Таблиця учасників">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="Прізвище" Width="1.3*" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                  <DataGridTextColumn Header="Ім’я" Width="*" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                  <DataGridTextColumn Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                  <DataGridTextColumn Header="Клуб / команда" Width="1.4*" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                  <DataGridTextColumn Header="№ чипа" Width="108" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                </DataGrid.Columns>
-              </DataGrid>
-            </Border>
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+              <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="False"
+                          CellEditEnded="ParticipantEdited" SelectionChanged="ParticipantSelected"
+                          AutomationProperties.Name="Таблиця учасників">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="Прізвище" Width="1.3*" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn Header="Ім’я" Width="*" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn Header="Клуб / команда" Width="1.4*" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn Header="№ чипа" Width="108" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </Border>
+              <Border Grid.Column="1" x:Name="ParticipantReadoutPanel" Classes="panel" IsVisible="False"
+                      Width="346" Padding="12" Margin="12,0,0,0">
+                <Grid RowDefinitions="Auto,*" RowSpacing="10">
+                  <ComboBox x:Name="ParticipantReadoutHistory" HorizontalAlignment="Stretch" IsVisible="False"
+                            SelectionChanged="ParticipantReadoutSelected" AutomationProperties.Name="Історія зчитувань чипа">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="views:ReadoutListRow">
+                        <TextBlock Text="{Binding HistoryLabel}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <views:ReadoutDetails Grid.Row="1" x:Name="ParticipantReadoutDetails" />
+                </Grid>
+              </Border>
+            </Grid>
             <TextBlock x:Name="ParticipantCount" Grid.Row="4" Classes="muted" />
+          </Grid>
+
+          <Grid x:Name="ReadoutsPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+            <TextBlock Classes="heading" Text="Зчитування" />
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBox x:Name="ReadoutSearch" PlaceholderText="Прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
+              <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Content="Без учасника" />
+            </Grid>
+            <Grid Grid.Row="2" ColumnDefinitions="*,346" ColumnSpacing="12">
+              <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                <Grid>
+                  <DataGrid x:Name="ReadoutsGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                            SelectionMode="Single" CanUserSortColumns="False" SelectionChanged="JournalReadoutSelected"
+                            AutomationProperties.Name="Журнал зчитувань">
+                    <DataGrid.Columns>
+                      <DataGridTextColumn Header="Зчитано" Width="108" Binding="{Binding ReceivedLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn Header="№ чипа" Width="94" Binding="{Binding ChipLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn Header="Учасник" Width="*" MinWidth="124" Binding="{Binding ParticipantLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn Header="Група" Width="92" Binding="{Binding ClassLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn Header="КП" Width="50" Binding="{Binding PunchCount, DataType=views:ReadoutListRow}" />
+                    </DataGrid.Columns>
+                  </DataGrid>
+                  <TextBlock x:Name="ReadoutsEmpty" Classes="muted" Text="Зчитувань ще немає."
+                             HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10" TextWrapping="Wrap" />
+                </Grid>
+              </Border>
+              <Border Grid.Column="1" Classes="panel" Padding="12">
+                <Grid RowDefinitions="*,Auto" RowSpacing="10">
+                  <views:ReadoutDetails x:Name="JournalReadoutDetails" />
+                  <StackPanel Grid.Row="1" x:Name="LinkReadoutPanel" IsVisible="False" Spacing="6">
+                    <TextBlock x:Name="LinkReadoutHint" Classes="muted" TextWrapping="Wrap" />
+                    <Button x:Name="LinkReadoutButton" Classes="primary" Content="Прив’язати зчитування" Click="LinkSelectedReadout" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </Grid>
           </Grid>
 
           <Grid x:Name="ClassesPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="14">

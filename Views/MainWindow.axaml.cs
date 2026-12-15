@@ -11,7 +11,7 @@ namespace PunchDesk.Views;
 
 public partial class MainWindow : Window
 {
-    private enum Section { Participants, Classes, Courses }
+    private enum Section { Participants, Readouts, Classes, Courses }
 
     private readonly EventStore _store;
     private readonly (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent)? _nativeCompetitionMenu;
@@ -34,6 +34,9 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnPasteShortcut, RoutingStrategies.Tunnel);
         ParticipantSearch.TextChanged += (_, _) => ApplyParticipantFilters();
         WithoutChip.IsCheckedChanged += (_, _) => ApplyParticipantFilters();
+        ParticipantReadoutToggle.IsCheckedChanged += (_, _) => RefreshParticipantReadouts();
+        ReadoutSearch.TextChanged += (_, _) => ApplyReadoutFilters();
+        UnlinkedReadoutsOnly.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
         SetNavigationMode(_store.GetNavigationCollapsed());
 
         var recent = _store.GetRecentCompetitions();
@@ -136,6 +139,8 @@ public partial class MainWindow : Window
 
             _event = competition;
             _participants = participants;
+            ParticipantsGrid.SelectedIndex = -1;
+            ResetReadouts();
             CourseName.Clear();
             ControlCodes.Clear();
             ClassName.Clear();
@@ -158,13 +163,25 @@ public partial class MainWindow : Window
     private void CloseCurrentCompetition()
     {
         _event = null;
+        ResetReadouts();
         Title = "Відмітка";
         Sidebar.IsVisible = Workspace.IsVisible = false;
         EmptyEvent.IsVisible = true;
         Run(RefreshCompetitionMenu);
     }
 
-    private void ShowParticipants(object? sender, RoutedEventArgs e) => ShowSection(Section.Participants);
+    private void ShowParticipants(object? sender, RoutedEventArgs e)
+    {
+        ShowSection(Section.Participants);
+        RefreshParticipantReadouts();
+    }
+
+    private void ShowReadouts(object? sender, RoutedEventArgs e)
+    {
+        ShowSection(Section.Readouts);
+        if (_event is { } competition)
+            Run(() => RefreshJournal(competition.Id));
+    }
 
     private void ShowClasses(object? sender, RoutedEventArgs e) => ShowSection(Section.Classes);
 
@@ -173,9 +190,11 @@ public partial class MainWindow : Window
     private void ShowSection(Section section)
     {
         ParticipantsPage.IsVisible = section == Section.Participants;
+        ReadoutsPage.IsVisible = section == Section.Readouts;
         ClassesPage.IsVisible = section == Section.Classes;
         CoursesPage.IsVisible = section == Section.Courses;
         ParticipantsNav.Classes.Set("active", ParticipantsPage.IsVisible);
+        ReadoutsNav.Classes.Set("active", ReadoutsPage.IsVisible);
         ClassesNav.Classes.Set("active", ClassesPage.IsVisible);
         CoursesNav.Classes.Set("active", CoursesPage.IsVisible);
     }
