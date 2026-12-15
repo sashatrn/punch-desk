@@ -10,21 +10,19 @@ public partial class MainWindow
 {
     private readonly DispatcherTimer _readoutSimulationTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private (long EventId, Guid RunId, Queue<SimulationSample> Pending, int Total)? _simulation;
-    private (NativeMenuItem Start, NativeMenuItem Stop, NativeMenuItem Resume, NativeMenuItem Rollback)? _nativeSimulationMenu;
+    private (NativeMenuItem StartOrResume, NativeMenuItem Stop, NativeMenuItem Rollback)? _nativeSimulationMenu;
     private (bool HasReadouts, bool HasSimulatedReadouts) _simulationReadoutAvailability;
 
     private NativeMenuItem CreateNativeTestingMenu()
     {
-        var start = new NativeMenuItem("Запустити симуляцію") { IsEnabled = false };
+        var startOrResume = new NativeMenuItem("Запустити симуляцію") { IsEnabled = false };
         var stop = new NativeMenuItem("Зупинити симуляцію") { IsEnabled = false };
-        var resume = new NativeMenuItem("Продовжити симуляцію") { IsEnabled = false };
         var rollback = new NativeMenuItem("Відкотити тестові зчитування…") { IsEnabled = false };
-        start.Click += (_, _) => StartReadoutSimulation();
+        startOrResume.Click += (_, _) => StartOrResumeReadoutSimulation();
         stop.Click += (_, _) => PauseReadoutSimulation();
-        resume.Click += (_, _) => ResumeReadoutSimulation();
         rollback.Click += async (_, _) => await RollbackReadoutSimulation();
-        _nativeSimulationMenu = (start, stop, resume, rollback);
-        var menu = new NativeMenu { start, stop, resume, new NativeMenuItemSeparator(), rollback };
+        _nativeSimulationMenu = (startOrResume, stop, rollback);
+        var menu = new NativeMenu { startOrResume, stop, new NativeMenuItemSeparator(), rollback };
         menu.NeedsUpdate += (_, _) => RefreshTestingMenu();
         return new NativeMenuItem("Тестування") { Menu = menu };
     }
@@ -57,7 +55,15 @@ public partial class MainWindow
         }
     }
 
-    private void StartSimulation(object? sender, RoutedEventArgs e) => StartReadoutSimulation();
+    private void StartOrResumeSimulation(object? sender, RoutedEventArgs e) => StartOrResumeReadoutSimulation();
+
+    private void StartOrResumeReadoutSimulation()
+    {
+        if (_simulation.HasValue)
+            ResumeReadoutSimulation();
+        else
+            StartReadoutSimulation();
+    }
 
     private void StartReadoutSimulation()
     {
@@ -138,8 +144,6 @@ public partial class MainWindow
         UpdateSimulationControls();
     }
 
-    private void ResumeSimulation(object? sender, RoutedEventArgs e) => ResumeReadoutSimulation();
-
     private void ResumeReadoutSimulation()
     {
         if (_simulation is not { } active || _event?.Id != active.EventId || _readoutSimulationTimer.IsEnabled)
@@ -192,15 +196,17 @@ public partial class MainWindow
     {
         var running = _simulation.HasValue && _readoutSimulationTimer.IsEnabled;
         var paused = _simulation.HasValue && !running;
-        StartSimulationMenu.IsEnabled = _event is not null && !_simulationReadoutAvailability.HasReadouts && !_simulation.HasValue;
+        var startOrResumeHeader = paused ? "Продовжити симуляцію" : "Запустити симуляцію";
+        var canStart = _event is not null && !_simulationReadoutAvailability.HasReadouts && !_simulation.HasValue;
+        StartOrResumeSimulationMenu.Header = startOrResumeHeader;
+        StartOrResumeSimulationMenu.IsEnabled = paused || canStart;
         StopSimulationMenu.IsEnabled = running;
-        ResumeSimulationMenu.IsEnabled = paused;
         RollbackSimulationMenu.IsEnabled = _simulationReadoutAvailability.HasSimulatedReadouts;
         if (_nativeSimulationMenu is { } native)
         {
-            native.Start.IsEnabled = StartSimulationMenu.IsEnabled;
+            native.StartOrResume.Header = startOrResumeHeader;
+            native.StartOrResume.IsEnabled = StartOrResumeSimulationMenu.IsEnabled;
             native.Stop.IsEnabled = StopSimulationMenu.IsEnabled;
-            native.Resume.IsEnabled = ResumeSimulationMenu.IsEnabled;
             native.Rollback.IsEnabled = RollbackSimulationMenu.IsEnabled;
         }
 

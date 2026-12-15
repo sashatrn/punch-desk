@@ -310,7 +310,8 @@ public sealed class ReadoutTests : IDisposable
             Assert.False(Field<Grid>(window, "ReadoutsPage").IsVisible);
             Assert.True(TestingCommandEnabled(window, "Запустити симуляцію"));
             Assert.False(TestingCommandEnabled(window, "Зупинити симуляцію"));
-            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            var startOrResume = TestingCommand(window, "Запустити симуляцію");
+            Assert.Equal(3, TestingCommands(window).Count());
             ClickTestingCommand(window, "Запустити симуляцію");
             var first = Assert.Single(store.GetReadouts(competition));
             Assert.NotNull(first.SimulationRunId);
@@ -329,15 +330,17 @@ public sealed class ReadoutTests : IDisposable
             var beforeResume = store.GetReadouts(competition).OrderBy(row => row.Id).ToArray();
             await Task.Delay(TimeSpan.FromMilliseconds(1100));
             Assert.Equal(beforeResume.Length, store.GetReadouts(competition).Count);
-            Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
             Assert.False(TestingCommandEnabled(window, "Зупинити симуляцію"));
+            Assert.Same(startOrResume, TestingCommand(window, "Продовжити симуляцію"));
+            Assert.Equal(3, TestingCommands(window).Count());
             Assert.True(TestingCommandEnabled(window, "Продовжити симуляцію"));
             Assert.Contains("Симуляцію зупинено", Field<TextBlock>(window, "SimulationStatus").Text);
 
             Click(window, "CoursesNav");
             ClickTestingCommand(window, "Продовжити симуляцію");
             Assert.True(Field<Grid>(window, "ReadoutsPage").IsVisible);
-            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.Same(startOrResume, TestingCommand(window, "Запустити симуляцію"));
+            Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
 
             using var resumeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             while (store.GetReadouts(competition).Count < 5)
@@ -347,7 +350,7 @@ public sealed class ReadoutTests : IDisposable
             Assert.All(completed, row => Assert.Equal(first.SimulationRunId, row.SimulationRunId));
             Assert.Equal(Enumerable.Range(8_900_001, 5), completed.Select(row => row.Chip));
             Assert.False(TestingCommandEnabled(window, "Зупинити симуляцію"));
-            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
             Assert.False(Field<TextBlock>(window, "SimulationStatus").IsVisible);
         }
         finally
@@ -368,12 +371,13 @@ public sealed class ReadoutTests : IDisposable
             ClickTestingCommand(window, "Запустити симуляцію");
             ClickTestingCommand(window, "Зупинити симуляцію");
             Assert.True(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            var startOrResume = TestingCommand(window, "Продовжити симуляцію");
             ClickTestingCommand(window, "Відкотити тестові зчитування…");
             Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "ConfirmButton");
             await FlushUi();
 
             Assert.Empty(store.GetReadouts(competition));
-            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.Same(startOrResume, TestingCommand(window, "Запустити симуляцію"));
             Assert.True(TestingCommandEnabled(window, "Запустити симуляцію"));
         }
         finally
@@ -395,10 +399,11 @@ public sealed class ReadoutTests : IDisposable
             ClickTestingCommand(window, "Запустити симуляцію");
             ClickTestingCommand(window, "Зупинити симуляцію");
             Assert.True(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            var startOrResume = TestingCommand(window, "Продовжити симуляцію");
 
             Assert.Equal(1, otherStore.RollbackSimulatedReadouts(competition));
             OpenTestingMenu(window);
-            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.Same(startOrResume, TestingCommand(window, "Запустити симуляцію"));
             Assert.False(TestingCommandEnabled(window, "Відкотити тестові зчитування…"));
             Assert.True(TestingCommandEnabled(window, "Запустити симуляцію"));
             Assert.True(Field<TextBlock>(window, "ReadoutsEmpty").IsVisible);
@@ -488,13 +493,21 @@ public sealed class ReadoutTests : IDisposable
         return Assert.Single(menuBar.Items.OfType<MenuItem>(), item => Equals(item.Header, "Тестування"));
     }
 
-    private static AvaloniaObject TestingCommand(Window window, string header)
+    private static IEnumerable<AvaloniaObject> TestingCommands(Window window)
     {
         var menu = TestingMenu(window);
         return menu is NativeMenuItem native
-            ? Assert.Single(native.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == header)
-            : Assert.Single(Assert.IsType<MenuItem>(menu).Items.OfType<MenuItem>(), item => Equals(item.Header, header));
+            ? native.Menu!.Items.Where(item => item is NativeMenuItem and not NativeMenuItemSeparator)
+            : Assert.IsType<MenuItem>(menu).Items.OfType<MenuItem>();
     }
+
+    private static AvaloniaObject TestingCommand(Window window, string header) =>
+        Assert.Single(TestingCommands(window), item => item switch
+        {
+            NativeMenuItem native => native.Header == header,
+            MenuItem inWindow => Equals(inWindow.Header, header),
+            _ => false
+        });
 
     private static void OpenTestingMenu(MainWindow window)
     {

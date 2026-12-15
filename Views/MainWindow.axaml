@@ -45,9 +45,8 @@
           <MenuItem x:Name="RecentCompetitionsMenu" Header="Недавні" />
         </MenuItem>
         <MenuItem Header="Тестування" SubmenuOpened="TestingMenuOpened">
-          <MenuItem x:Name="StartSimulationMenu" Header="Запустити симуляцію" Click="StartSimulation" IsEnabled="False" />
+          <MenuItem x:Name="StartOrResumeSimulationMenu" Header="Запустити симуляцію" Click="StartOrResumeSimulation" IsEnabled="False" />
           <MenuItem x:Name="StopSimulationMenu" Header="Зупинити симуляцію" Click="StopSimulation" IsEnabled="False" />
-          <MenuItem x:Name="ResumeSimulationMenu" Header="Продовжити симуляцію" Click="ResumeSimulation" IsEnabled="False" />
           <Separator />
           <MenuItem x:Name="RollbackSimulationMenu" Header="Відкотити тестові зчитування…" Click="RollbackSimulation" IsEnabled="False" />
         </MenuItem>
