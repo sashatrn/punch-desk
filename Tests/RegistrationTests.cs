@@ -41,7 +41,7 @@ public sealed class RegistrationTests : IDisposable
         {
             if (NativeMenu.GetMenu(window) is { } nativeMenu)
             {
-                var competitionMenu = Assert.IsType<NativeMenuItem>(Assert.Single(nativeMenu.Items));
+                var competitionMenu = Assert.Single(nativeMenu.Items.OfType<NativeMenuItem>(), item => item.Header == "Змагання");
                 var recentMenu = Assert.Single(competitionMenu.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == "Недавні");
                 Assert.False(recentMenu.IsEnabled);
                 Assert.Null(recentMenu.Menu);
@@ -301,8 +301,7 @@ public sealed class RegistrationTests : IDisposable
     {
         if (NativeMenu.GetMenu(window) is { } nativeMenu)
         {
-            var item = Assert.IsType<NativeMenuItem>(Assert.Single(nativeMenu.Items));
-            Assert.Equal("Змагання", item.Header);
+            var item = Assert.Single(nativeMenu.Items.OfType<NativeMenuItem>(), candidate => candidate.Header == "Змагання");
             foreach (var header in headers)
             {
                 item = Assert.Single(item.Menu!.Items.OfType<NativeMenuItem>(), candidate => candidate.Header == header);
@@ -313,8 +312,7 @@ public sealed class RegistrationTests : IDisposable
         }
 
         var menu = Assert.IsType<Menu>(Field<Border>(window, "CompetitionMenuBar").Child);
-        var windowItem = Assert.IsType<MenuItem>(Assert.Single(menu.Items));
-        Assert.Equal("Змагання", windowItem.Header);
+        var windowItem = Assert.Single(menu.Items.OfType<MenuItem>(), candidate => Equals(candidate.Header, "Змагання"));
         foreach (var header in headers)
         {
             windowItem = Assert.Single(windowItem.Items.OfType<MenuItem>(), candidate => Equals(candidate.Header, header));

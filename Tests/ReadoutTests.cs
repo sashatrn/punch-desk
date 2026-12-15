@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -176,6 +177,44 @@ public sealed class ReadoutTests : IDisposable
     }
 
     [Fact]
+    public void SimulatorCanInsertOneUnknownChipForEachFortyAssignedChips()
+    {
+        var participants = Enumerable.Range(1, 80)
+            .Select(chip => new ParticipantRow { Chip = chip.ToString(), ClassName = "Ж21" }).ToArray();
+        var samples = ReadoutSimulation.CreateSamples([new Course(1, "Середня", "31 42 31")],
+            [new RaceClass(1, "Ж21", 1, "Середня")], participants, new EveryFortieth());
+        var order = samples.ToArray();
+
+        Assert.Equal(Enumerable.Range(1, 80), order.Where(sample => !sample.UseUnregisteredChip).Select(sample => sample.Chip));
+        Assert.Equal([40, 81], order.Select((sample, index) => (sample, index))
+            .Where(entry => entry.sample.UseUnregisteredChip).Select(entry => entry.index));
+        Assert.All(order.Where(sample => sample.UseUnregisteredChip), sample => Assert.Equal([31, 42, 31], sample.Controls));
+    }
+
+    [Fact]
+    public void SimulatedUnknownChipsAvoidAssignedAndPreviouslyReadNumbersAtWriteTime()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var other = CreateCompetition(store);
+        AddParticipant(store, other, "Коваль", "8900001");
+        var participant = AddParticipant(store, competition, "Савчук", "8900002");
+        var input = new CardReadoutInput(8_900_001, Start, Start, Start.AddMinutes(15), [new(31, Start)]);
+
+        var (runId, firstId) = store.StartReadoutSimulation(competition, input, useUnregisteredChip: true);
+        AddParticipant(store, competition, "Лисенко", "8900004");
+        var secondId = store.AddSimulatedReadout(competition, runId, input, useUnregisteredChip: true);
+        var realId = store.AddReadout(competition, input with { Chip = 8_900_002 });
+
+        var unknown = store.GetReadouts(competition).Where(readout => readout.SimulationRunId == runId).OrderBy(readout => readout.Id).ToArray();
+        Assert.Equal([firstId, secondId], unknown.Select(readout => readout.Id));
+        Assert.Equal([8_900_003, 8_900_005], unknown.Select(readout => readout.Chip));
+        Assert.All(unknown, readout => Assert.Null(readout.ParticipantId));
+        Assert.Equal(2, store.RollbackSimulatedReadouts(competition));
+        Assert.Equal(realId, Assert.Single(store.GetReadouts(competition, participant.Id)).Id);
+    }
+
+    [Fact]
     public void RollbackAfterReopenDeletesOnlySimulatedReadoutsFromTheSelectedCompetition()
     {
         var store = new EventStore(DatabasePath);
@@ -260,7 +299,7 @@ public sealed class ReadoutTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task JournalStartsAndStopsSimulationForAnEmptyRegularCompetition()
+    public async Task TestingMenuStopsAndResumesTheSameSimulationForAnEmptyRegularCompetition()
     {
         var store = new EventStore(DatabasePath);
         var competition = store.AddCompetition("Порожнє змагання", DateOnly.FromDateTime(Start.DateTime));
@@ -268,27 +307,48 @@ public sealed class ReadoutTests : IDisposable
         window.Show();
         try
         {
-            Click(window, "ReadoutsNav");
-            await FlushUi();
-            Assert.True(Field<Button>(window, "StartSimulationButton").IsEnabled);
-            Click(window, "StartSimulationButton");
+            Assert.False(Field<Grid>(window, "ReadoutsPage").IsVisible);
+            Assert.True(TestingCommandEnabled(window, "Запустити симуляцію"));
+            Assert.False(TestingCommandEnabled(window, "Зупинити симуляцію"));
+            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            ClickTestingCommand(window, "Запустити симуляцію");
             var first = Assert.Single(store.GetReadouts(competition));
             Assert.NotNull(first.SimulationRunId);
             Assert.Null(first.ParticipantId);
             Assert.NotEmpty(store.GetReadoutPunches(competition, first.Id));
-            Assert.True(Field<Button>(window, "StopSimulationButton").IsVisible);
+            Assert.True(Field<Grid>(window, "ReadoutsPage").IsVisible);
+            Assert.True(TestingCommandEnabled(window, "Зупинити симуляцію"));
+            Assert.True(Field<TextBlock>(window, "SimulationStatus").IsVisible);
             await FlushUi();
             Assert.Contains("Тестове", Field<TextBlock>(Field<ReadoutDetails>(window, "JournalReadoutDetails"), "ReadoutCaption").Text);
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             while (store.GetReadouts(competition).Count < 2)
                 await Task.Delay(25, timeout.Token);
-            Click(window, "StopSimulationButton");
-            var stoppedCount = store.GetReadouts(competition).Count;
+            ClickTestingCommand(window, "Зупинити симуляцію");
+            var beforeResume = store.GetReadouts(competition).OrderBy(row => row.Id).ToArray();
             await Task.Delay(TimeSpan.FromMilliseconds(1100));
-            Assert.Equal(stoppedCount, store.GetReadouts(competition).Count);
-            Assert.False(Field<Button>(window, "StartSimulationButton").IsEnabled);
-            Assert.False(Field<Button>(window, "StopSimulationButton").IsVisible);
+            Assert.Equal(beforeResume.Length, store.GetReadouts(competition).Count);
+            Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
+            Assert.False(TestingCommandEnabled(window, "Зупинити симуляцію"));
+            Assert.True(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.Contains("Симуляцію зупинено", Field<TextBlock>(window, "SimulationStatus").Text);
+
+            Click(window, "CoursesNav");
+            ClickTestingCommand(window, "Продовжити симуляцію");
+            Assert.True(Field<Grid>(window, "ReadoutsPage").IsVisible);
+            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+
+            using var resumeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            while (store.GetReadouts(competition).Count < 5)
+                await Task.Delay(25, resumeTimeout.Token);
+            var completed = store.GetReadouts(competition).OrderBy(row => row.Id).ToArray();
+            Assert.Equal(beforeResume.Select(row => row.Id), completed.Take(beforeResume.Length).Select(row => row.Id));
+            Assert.All(completed, row => Assert.Equal(first.SimulationRunId, row.SimulationRunId));
+            Assert.Equal(Enumerable.Range(8_900_001, 5), completed.Select(row => row.Chip));
+            Assert.False(TestingCommandEnabled(window, "Зупинити симуляцію"));
+            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.False(Field<TextBlock>(window, "SimulationStatus").IsVisible);
         }
         finally
         {
@@ -297,7 +357,64 @@ public sealed class ReadoutTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task JournalRollsBackConfirmedTestReadoutsAndKeepsRealReadouts()
+    public async Task RollbackClearsThePausedSimulation()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            ClickTestingCommand(window, "Запустити симуляцію");
+            ClickTestingCommand(window, "Зупинити симуляцію");
+            Assert.True(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            ClickTestingCommand(window, "Відкотити тестові зчитування…");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "ConfirmButton");
+            await FlushUi();
+
+            Assert.Empty(store.GetReadouts(competition));
+            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.True(TestingCommandEnabled(window, "Запустити симуляцію"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void TestingMenuRefreshesAfterAnotherWindowRollsBackThePausedRun()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var otherStore = new EventStore(DatabasePath);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            ClickTestingCommand(window, "Запустити симуляцію");
+            ClickTestingCommand(window, "Зупинити симуляцію");
+            Assert.True(TestingCommandEnabled(window, "Продовжити симуляцію"));
+
+            Assert.Equal(1, otherStore.RollbackSimulatedReadouts(competition));
+            OpenTestingMenu(window);
+            Assert.False(TestingCommandEnabled(window, "Продовжити симуляцію"));
+            Assert.False(TestingCommandEnabled(window, "Відкотити тестові зчитування…"));
+            Assert.True(TestingCommandEnabled(window, "Запустити симуляцію"));
+            Assert.True(Field<TextBlock>(window, "ReadoutsEmpty").IsVisible);
+
+            otherStore.AddReadout(competition, new CardReadoutInput(8000001, Start, null, null, [new(31, Start)]));
+            OpenTestingMenu(window);
+            Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task TestingMenuRollsBackConfirmedTestReadoutsWithoutOpeningTheJournal()
     {
         var store = new EventStore(DatabasePath);
         var competition = CreateCompetition(store);
@@ -306,30 +423,35 @@ public sealed class ReadoutTests : IDisposable
         window.Show();
         try
         {
-            Click(window, "ReadoutsNav");
-            await FlushUi();
-            Click(window, "StartSimulationButton");
+            ClickTestingCommand(window, "Запустити симуляцію");
             var simulated = Assert.Single(store.GetReadouts(competition));
             Assert.NotNull(simulated.SimulationRunId);
             Assert.NotNull(simulated.ParticipantId);
             Assert.Equal([31, 42, 31], store.GetReadoutPunches(competition, simulated.Id).Select(punch => punch.Code));
             var realId = store.AddReadout(competition, new CardReadoutInput(8000001, Start, null, null, [new(31, Start)]));
+            window.Close();
+            window = new MainWindow(new EventStore(DatabasePath));
+            window.Show();
+            Assert.False(Field<Grid>(window, "ReadoutsPage").IsVisible);
+            Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
 
-            Click(window, "RollbackSimulationButton");
+            ClickTestingCommand(window, "Відкотити тестові зчитування…");
             Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "CancelButton");
             await FlushUi();
             Assert.Equal(2, store.GetReadouts(competition).Count);
 
-            Click(window, "RollbackSimulationButton");
+            ClickTestingCommand(window, "Відкотити тестові зчитування…");
             Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "ConfirmButton");
             await FlushUi();
             Assert.Equal(realId, Assert.Single(store.GetReadouts(competition)).Id);
-            Assert.False(Field<Button>(window, "RollbackSimulationButton").IsEnabled);
+            Assert.False(TestingCommandEnabled(window, "Відкотити тестові зчитування…"));
+            Assert.False(Field<Grid>(window, "ReadoutsPage").IsVisible);
 
+            Click(window, "ReadoutsNav");
             Field<TextBox>(window, "ReadoutSearch").Text = "чип якого немає";
             await FlushUi();
             Assert.True(Field<TextBlock>(window, "ReadoutsEmpty").IsVisible);
-            Assert.False(Field<Button>(window, "StartSimulationButton").IsEnabled);
+            Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
         }
         finally
         {
@@ -357,7 +479,60 @@ public sealed class ReadoutTests : IDisposable
     private static void Click(Window window, string name) =>
         Field<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+    private static AvaloniaObject TestingMenu(Window window)
+    {
+        if (NativeMenu.GetMenu(window) is { } nativeMenu)
+            return Assert.Single(nativeMenu.Items.OfType<NativeMenuItem>(), item => item.Header == "Тестування");
+
+        var menuBar = Assert.IsType<Menu>(Field<Border>(window, "CompetitionMenuBar").Child);
+        return Assert.Single(menuBar.Items.OfType<MenuItem>(), item => Equals(item.Header, "Тестування"));
+    }
+
+    private static AvaloniaObject TestingCommand(Window window, string header)
+    {
+        var menu = TestingMenu(window);
+        return menu is NativeMenuItem native
+            ? Assert.Single(native.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == header)
+            : Assert.Single(Assert.IsType<MenuItem>(menu).Items.OfType<MenuItem>(), item => Equals(item.Header, header));
+    }
+
+    private static void OpenTestingMenu(MainWindow window)
+    {
+        var menu = TestingMenu(window);
+        if (menu is NativeMenuItem)
+            window.RefreshTestingMenu();
+        else
+            Assert.IsType<MenuItem>(menu).RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent));
+    }
+
+    private static bool TestingCommandEnabled(Window window, string header) => TestingCommand(window, header) switch
+    {
+        NativeMenuItem item => item.IsEnabled,
+        MenuItem item => item.IsEnabled,
+        _ => false
+    };
+
+    private static void ClickTestingCommand(Window window, string header)
+    {
+        Assert.True(TestingCommandEnabled(window, header));
+        if (TestingCommand(window, header) is INativeMenuItemExporterEventsImplBridge native)
+            native.RaiseClicked();
+        else
+            Assert.IsType<MenuItem>(TestingCommand(window, header)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
     private static async Task FlushUi() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+    private sealed class EveryFortieth : Random
+    {
+        private int _calls;
+
+        public override int Next(int maxValue)
+        {
+            Assert.Equal(40, maxValue);
+            return ++_calls % 40 == 0 ? 0 : 1;
+        }
+    }
 
     public void Dispose() => _directory.Delete(recursive: true);
 }

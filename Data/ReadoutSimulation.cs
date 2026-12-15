@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace PunchDesk.Data;
 
-internal sealed record SimulationSample(int Chip, int[] Controls)
+internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false)
 {
     public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence)
     {
@@ -31,8 +31,11 @@ internal sealed record SimulationSample(int Chip, int[] Controls)
 
 internal static class ReadoutSimulation
 {
+    private const int FirstUnregisteredChip = 8_900_001;
+    private const int UnregisteredChipOdds = 40;
+
     public static Queue<SimulationSample> CreateSamples(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> groups,
-        IReadOnlyList<ParticipantRow> participants)
+        IReadOnlyList<ParticipantRow> participants, Random random)
     {
         var controlsByCourse = courses.ToDictionary(course => course.Id, course => course.GetControlCodes());
         var groupCourses = groups.ToDictionary(group => group.Name, group => group.CourseId, StringComparer.OrdinalIgnoreCase);
@@ -46,12 +49,14 @@ internal static class ReadoutSimulation
             var controls = groupCourses.TryGetValue(participant.ClassName ?? "", out var courseId)
                 && controlsByCourse.TryGetValue(courseId, out var participantControls) ? participantControls : fallbackControls;
             samples.Enqueue(new SimulationSample(chip, controls));
+            if (random.Next(UnregisteredChipOdds) == 0)
+                samples.Enqueue(new SimulationSample(FirstUnregisteredChip, controls, UseUnregisteredChip: true));
         }
 
         if (samples.Count == 0)
         {
-            foreach (var chip in Enumerable.Range(8_900_001, 5))
-                samples.Enqueue(new SimulationSample(chip, fallbackControls));
+            foreach (var chip in Enumerable.Range(FirstUnregisteredChip, 5))
+                samples.Enqueue(new SimulationSample(chip, fallbackControls, UseUnregisteredChip: true));
         }
 
         return samples;

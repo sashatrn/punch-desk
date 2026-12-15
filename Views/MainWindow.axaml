@@ -44,6 +44,13 @@
           <Separator />
           <MenuItem x:Name="RecentCompetitionsMenu" Header="Недавні" />
         </MenuItem>
+        <MenuItem Header="Тестування" SubmenuOpened="TestingMenuOpened">
+          <MenuItem x:Name="StartSimulationMenu" Header="Запустити симуляцію" Click="StartSimulation" IsEnabled="False" />
+          <MenuItem x:Name="StopSimulationMenu" Header="Зупинити симуляцію" Click="StopSimulation" IsEnabled="False" />
+          <MenuItem x:Name="ResumeSimulationMenu" Header="Продовжити симуляцію" Click="ResumeSimulation" IsEnabled="False" />
+          <Separator />
+          <MenuItem x:Name="RollbackSimulationMenu" Header="Відкотити тестові зчитування…" Click="RollbackSimulation" IsEnabled="False" />
+        </MenuItem>
       </Menu>
     </Border>
 
@@ -158,30 +165,17 @@
             <TextBlock x:Name="ParticipantCount" Grid.Row="4" Classes="muted" />
           </Grid>
 
-          <Grid x:Name="ReadoutsPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="12">
-            <TextBlock Classes="heading" Text="Зчитування" />
+          <Grid x:Name="ReadoutsPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="heading" Text="Зчитування" />
+              <TextBlock Grid.Column="1" x:Name="SimulationStatus" Classes="muted" VerticalAlignment="Center"
+                         IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+            </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <TextBox x:Name="ReadoutSearch" PlaceholderText="Прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
               <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Content="Без учасника" />
             </Grid>
-            <Border Grid.Row="2" Classes="panel" Padding="12">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                <StackPanel Spacing="3">
-                  <TextBlock Classes="section" Text="Симуляція" />
-                  <TextBlock x:Name="SimulationStatus" Classes="muted" TextWrapping="Wrap"
-                             AutomationProperties.LiveSetting="Polite" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                  <Button x:Name="StartSimulationButton" Classes="primary" Content="Запустити" Click="StartSimulation"
-                          AutomationProperties.Name="Запустити симуляцію" />
-                  <Button x:Name="StopSimulationButton" Content="Зупинити" Click="StopSimulation" IsVisible="False"
-                          AutomationProperties.Name="Зупинити симуляцію" />
-                  <Button x:Name="RollbackSimulationButton" Content="Відкотити тестові зчитування…" Click="RollbackSimulation"
-                          IsEnabled="False" />
-                </StackPanel>
-              </Grid>
-            </Border>
-            <Grid Grid.Row="3" ColumnDefinitions="*,346" ColumnSpacing="12">
+            <Grid Grid.Row="2" ColumnDefinitions="*,346" ColumnSpacing="12">
               <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                 <Grid>
                   <DataGrid x:Name="ReadoutsGrid" AutoGenerateColumns="False" IsReadOnly="True"

@@ -10,10 +10,11 @@ public partial class MainWindow
 {
     private IReadOnlyList<CardReadout> _readouts = [];
 
-    private void ResetReadouts()
+    private void ResetReadouts(bool hasReadouts = false, bool hasSimulatedReadouts = false)
     {
         _readouts = [];
-        StopReadoutSimulation();
+        _simulationReadoutAvailability = (hasReadouts, hasSimulatedReadouts);
+        EndReadoutSimulation();
         ReadoutSearch.Clear();
         UnlinkedReadoutsOnly.IsChecked = false;
         ApplyReadoutFilters();
@@ -24,7 +25,9 @@ public partial class MainWindow
     private void RefreshJournal(long eventId, long? select = null)
     {
         _readouts = _store.GetReadouts(eventId);
-        ApplyReadoutFilters(select);
+        _simulationReadoutAvailability = (_readouts.Count > 0, _readouts.Any(readout => readout.SimulationRunId.HasValue));
+        if (ReadoutsPage.IsVisible)
+            ApplyReadoutFilters(select);
         UpdateSimulationControls();
     }
 

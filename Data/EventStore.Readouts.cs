@@ -47,7 +47,8 @@ public sealed partial class EventStore
         return readoutId;
     }
 
-    public (Guid RunId, long ReadoutId) StartReadoutSimulation(long eventId, CardReadoutInput firstReadout)
+    public (Guid RunId, long ReadoutId) StartReadoutSimulation(long eventId, CardReadoutInput firstReadout,
+        bool useUnregisteredChip = false)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -59,12 +60,12 @@ public sealed partial class EventStore
             throw new RegistrationException("Симуляцію можна запустити лише з порожнім журналом.");
 
         var runId = Guid.NewGuid();
-        var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, firstReadout);
+        var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, firstReadout, useUnregisteredChip);
         transaction.Commit();
         return (runId, readoutId);
     }
 
-    public long AddSimulatedReadout(long eventId, Guid runId, CardReadoutInput input)
+    public long AddSimulatedReadout(long eventId, Guid runId, CardReadoutInput input, bool useUnregisteredChip = false)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -79,7 +80,7 @@ public sealed partial class EventStore
         if (activeRun.ExecuteScalar() is 0L)
             throw new RegistrationException("Цей запуск симуляції вже відкочено або він належить іншому змаганню.");
 
-        var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, input);
+        var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, input, useUnregisteredChip);
         transaction.Commit();
         return readoutId;
     }
@@ -94,15 +95,46 @@ public sealed partial class EventStore
         return command.ExecuteNonQuery();
     }
 
+    internal (bool HasReadouts, bool HasSimulatedReadouts, bool HasCurrentRun) GetSimulationAvailability(
+        long eventId, Guid? runId = null) => Read("""
+            SELECT EXISTS(SELECT 1 FROM card_readouts WHERE competition_id = $event),
+                   EXISTS(SELECT 1 FROM card_readouts r
+                          JOIN simulated_readouts s ON s.readout_id = r.id WHERE r.competition_id = $event),
+                   EXISTS(SELECT 1 FROM simulated_readouts s
+                          JOIN card_readouts r ON r.id = s.readout_id WHERE s.run_id = $run AND r.competition_id = $event)
+            """, row => (row.GetBoolean(0), row.GetBoolean(1), row.GetBoolean(2)),
+            ("$event", eventId), ("$run", runId?.ToString("D")))[0];
+
     private static long InsertSimulatedReadout(SqliteConnection connection, SqliteTransaction transaction,
-        long eventId, Guid runId, CardReadoutInput input)
+        long eventId, Guid runId, CardReadoutInput input, bool useUnregisteredChip)
     {
+        if (useUnregisteredChip)
+            input = input with { Chip = FindUnregisteredChip(connection, transaction, eventId, input.Chip) };
+
         var readoutId = InsertReadout(connection, transaction, eventId, input);
         using var command = Command(connection, "INSERT INTO simulated_readouts(readout_id, run_id) VALUES ($readout, $run)",
             ("$readout", readoutId), ("$run", runId.ToString("D")));
         command.Transaction = transaction;
         command.ExecuteNonQuery();
         return readoutId;
+    }
+
+    private static int FindUnregisteredChip(SqliteConnection connection, SqliteTransaction transaction, long eventId, int preferredChip)
+    {
+        using var command = Command(connection, """
+            SELECT chip FROM participants WHERE chip >= $chip
+            UNION
+            SELECT chip FROM card_readouts WHERE competition_id = $event AND chip >= $chip
+            ORDER BY chip
+            """, ("$chip", preferredChip), ("$event", eventId));
+        command.Transaction = transaction;
+        using var reader = command.ExecuteReader();
+        long chip = preferredChip;
+        while (reader.Read() && reader.GetInt64(0) == chip)
+            chip++;
+
+        return chip is > 0 and <= int.MaxValue ? (int)chip
+            : throw new RegistrationException("Не вдалося підібрати вільний номер для тестового чипа.");
     }
 
     private static long InsertReadout(SqliteConnection connection, SqliteTransaction transaction, long eventId, CardReadoutInput input)

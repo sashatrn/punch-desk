@@ -31,7 +31,7 @@ public partial class MainWindow : Window
         GridColumnLayout.Attach(this, ReadoutsGrid, store, "readouts");
         if (OperatingSystem.IsMacOS())
         {
-            _nativeCompetitionMenu = InstallNativeCompetitionMenu();
+            _nativeCompetitionMenu = InstallNativeMenus();
             CompetitionMenuBar.IsVisible = false;
         }
 
@@ -42,7 +42,7 @@ public partial class MainWindow : Window
         ReadoutSearch.TextChanged += (_, _) => ApplyReadoutFilters();
         UnlinkedReadoutsOnly.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
         _readoutSimulationTimer.Tick += SimulationTick;
-        Closed += (_, _) => StopReadoutSimulation();
+        Closed += (_, _) => EndReadoutSimulation();
         SetNavigationMode(_store.GetNavigationCollapsed());
 
         var recent = _store.GetRecentCompetitions();
@@ -53,7 +53,7 @@ public partial class MainWindow : Window
             OpenCompetition(competition);
     }
 
-    private (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent) InstallNativeCompetitionMenu()
+    private (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent) InstallNativeMenus()
     {
         var create = new NativeMenuItem("Нове змагання…");
         var createTest = new NativeMenuItem("Створити тестове змагання…");
@@ -70,7 +70,8 @@ public partial class MainWindow : Window
             new NativeMenuItem("Змагання")
             {
                 Menu = new NativeMenu { create, createTest, open, close, new NativeMenuItemSeparator(), recent }
-            }
+            },
+            CreateNativeTestingMenu()
         });
         return (open, close, recent);
     }
@@ -141,12 +142,13 @@ public partial class MainWindow : Window
             var courses = _store.GetCourses(competition.Id);
             var classes = _store.GetClasses(competition.Id);
             var participants = _store.GetParticipants(competition.Id);
+            var availability = _store.GetSimulationAvailability(competition.Id);
             _store.RememberCompetition(competition.Id);
 
             _event = competition;
             _participants = participants;
             ParticipantsGrid.SelectedIndex = -1;
-            ResetReadouts();
+            ResetReadouts(availability.HasReadouts, availability.HasSimulatedReadouts);
             CourseName.Clear();
             ControlCodes.Clear();
             ClassName.Clear();

@@ -12,5 +12,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageReference Include="ProDataGrid" Version="12.2.0.1" />
     <Compile Remove="Tests/**/*.cs" />
+    <InternalsVisibleTo Include="PunchDesk.Tests" />
   </ItemGroup>
 </Project>
