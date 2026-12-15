@@ -37,14 +37,58 @@ public sealed class EventStore
                 FOREIGN KEY(competition_id, class_id) REFERENCES race_classes(competition_id, id),
                 UNIQUE(competition_id, chip)
             );
+            CREATE TABLE IF NOT EXISTS desktop_preferences (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                navigation_collapsed INTEGER NOT NULL CHECK(navigation_collapsed IN (0, 1))
+            );
+            CREATE TABLE IF NOT EXISTS recent_competitions (
+                competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
+                opened_order INTEGER NOT NULL
+            );
             """);
         command.ExecuteNonQuery();
     }
 
     public IReadOnlyList<Competition> GetCompetitions() => Read(
         "SELECT id, name, race_date FROM competitions ORDER BY race_date DESC, id DESC",
-        row => new Competition(row.GetInt64(0), row.GetString(1),
-            DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        ReadCompetition);
+
+    public IReadOnlyList<Competition> GetRecentCompetitions() => Read("""
+        SELECT c.id, c.name, c.race_date FROM recent_competitions r
+        JOIN competitions c ON c.id = r.competition_id
+        ORDER BY r.opened_order DESC LIMIT 5
+        """, ReadCompetition);
+
+    public void RememberCompetition(long eventId)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            INSERT INTO recent_competitions(competition_id, opened_order)
+            VALUES ($event, (SELECT COALESCE(MAX(opened_order), 0) + 1 FROM recent_competitions))
+            ON CONFLICT(competition_id) DO UPDATE SET opened_order = excluded.opened_order
+            """, ("$event", eventId));
+        command.ExecuteNonQuery();
+    }
+
+    public bool GetNavigationCollapsed()
+    {
+        using var connection = Open();
+        using var command = Command(connection, "SELECT navigation_collapsed FROM desktop_preferences WHERE id = 1");
+        return command.ExecuteScalar() is 1L;
+    }
+
+    public void SetNavigationCollapsed(bool collapsed)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            INSERT INTO desktop_preferences(id, navigation_collapsed) VALUES (1, $collapsed)
+            ON CONFLICT(id) DO UPDATE SET navigation_collapsed = excluded.navigation_collapsed
+            """, ("$collapsed", collapsed ? 1 : 0));
+        command.ExecuteNonQuery();
+    }
+
+    private static Competition ReadCompetition(SqliteDataReader row) => new(row.GetInt64(0), row.GetString(1),
+        DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture));
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
         "SELECT id, name, controls FROM courses WHERE competition_id = $event ORDER BY name",

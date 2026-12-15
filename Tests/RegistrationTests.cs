@@ -38,22 +38,25 @@ public sealed class RegistrationTests : IDisposable
         window.Show();
         try
         {
-            Click(window, "Нове змагання");
+            Click(window, "Створити змагання");
             var competitionDialog = Assert.Single(window.OwnedWindows.OfType<CompetitionDialog>());
             Field<TextBox>(competitionDialog, "NameInput").Text = "Тестовий старт";
             Click(competitionDialog, "Створити");
             await FlushUi();
             var competition = Assert.Single(store.GetCompetitions());
+            Assert.Equal("Тестовий старт — Відмітка", window.Title);
+            Assert.True(Field<Grid>(window, "CoursesPage").IsVisible);
 
             Field<TextBox>(window, "CourseName").Text = "Середня";
             Field<TextBox>(window, "ControlCodes").Text = "31, 42  56";
             Click(window, "Додати дистанцію");
+            ClickField(window, "ClassesNav");
             Field<TextBox>(window, "ClassName").Text = "Ж21";
             Click(window, "Додати групу");
             Assert.Equal("31 42 56", Assert.Single(store.GetCourses(competition.Id)).Controls);
             Assert.Equal("Середня", Assert.Single(store.GetClasses(competition.Id)).CourseName);
 
-            Field<TabControl>(window, "Workspace").SelectedItem = Field<TabItem>(window, "ParticipantsTab");
+            ClickField(window, "ParticipantsNav");
             Click(window, "Додати учасника");
             var manual = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
             Field<TextBox>(manual, "FamilyInput").Text = "Шевченко";
@@ -157,7 +160,7 @@ public sealed class RegistrationTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void SwitchingCompetitionsClearsSetupInputs()
+    public async Task SwitchingCompetitionsClearsSetupInputs()
     {
         var store = new EventStore(DatabasePath);
         CreateRace(store, "Перший старт");
@@ -169,12 +172,114 @@ public sealed class RegistrationTests : IDisposable
             Field<TextBox>(window, "CourseName").Text = "Чернетка дистанції";
             Field<TextBox>(window, "ControlCodes").Text = "31 42";
             Field<TextBox>(window, "ClassName").Text = "Чернетка групи";
-            Field<ListBox>(window, "CompetitionList").SelectedItem =
+            Field<MenuItem>(window, "OpenCompetitionMenu").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var picker = Assert.Single(window.OwnedWindows.OfType<CompetitionPickerDialog>());
+            Field<ListBox>(picker, "CompetitionPicker").SelectedItem =
                 store.GetCompetitions().Single(race => race.Id != secondRace);
+            Click(picker, "Відкрити");
+            await FlushUi();
 
+            Assert.Equal("Перший старт — Відмітка", window.Title);
+            Assert.Equal(["Перший старт", "Другий старт"], store.GetRecentCompetitions().Select(race => race.Name));
             Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "CourseName").Text));
             Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "ControlCodes").Text));
             Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "ClassName").Text));
+
+            Field<MenuItem>(window, "CloseCompetitionMenu").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Відмітка", window.Title);
+            Assert.True(Field<Border>(window, "EmptyEvent").IsVisible);
+            Assert.True(Field<Button>(window, "OpenCompetitionButton").IsEnabled);
+            var recentMenu = Field<MenuItem>(window, "RecentCompetitionsMenu");
+            var menuEntry = Assert.IsType<MenuItem>(recentMenu.Items[1]);
+            menuEntry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Другий старт — Відмітка", window.Title);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CollapsedNavigationAndTheLastCompetitionAreRestored()
+    {
+        var store = new EventStore(DatabasePath);
+        var first = CreateRace(store, "Перший старт");
+        CreateRace(store, "Другий старт");
+        store.RememberCompetition(first);
+
+        var firstWindow = new MainWindow(store);
+        firstWindow.Show();
+        try
+        {
+            ClickField(firstWindow, "ToggleNavigation");
+            ClickField(firstWindow, "CoursesNav");
+            await FlushUi();
+            Assert.True(Field<Grid>(firstWindow, "CoursesPage").IsVisible);
+            Assert.Contains("active", Field<Button>(firstWindow, "CoursesNav").Classes);
+            Assert.False(Field<Grid>(firstWindow, "ParticipantsPage").IsVisible);
+        }
+        finally
+        {
+            firstWindow.Close();
+        }
+
+        var reopened = new MainWindow(new EventStore(DatabasePath));
+        reopened.Show();
+        try
+        {
+            Assert.Equal("Перший старт — Відмітка", reopened.Title);
+            var sidebar = Field<Border>(reopened, "Sidebar");
+            Assert.Equal(60, sidebar.Width);
+            var label = Assert.Single(Field<Button>(reopened, "ParticipantsNav")
+                .GetVisualDescendants().OfType<TextBlock>());
+            Assert.False(label.IsVisible);
+            ClickField(reopened, "ToggleNavigation");
+            Assert.True(label.IsVisible);
+        }
+        finally
+        {
+            reopened.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task SearchingAndFilteringByUnassignedChipUpdatesAfterAGridEdit()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Тренування");
+        var registered = Row("Ж21", "8123456");
+        registered.FamilyName = "Коваль";
+        var unassigned = Row("Ж21", "");
+        unassigned.FamilyName = "Коваленко";
+        store.AddParticipants(race, [registered, unassigned]);
+
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            var search = Field<TextBox>(window, "ParticipantSearch");
+            var grid = Field<DataGrid>(window, "ParticipantsGrid");
+            search.Text = "123456";
+            await FlushUi();
+            Assert.Equal("Коваль", Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource)).FamilyName);
+
+            search.Text = "КОВАЛ";
+            Field<CheckBox>(window, "WithoutChip").IsChecked = true;
+            await FlushUi();
+            Assert.Equal("Коваленко", Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource)).FamilyName);
+
+            grid.SelectedIndex = 0;
+            grid.CurrentColumn = grid.Columns[4];
+            Assert.True(grid.BeginEdit());
+            await FlushUi();
+            Assert.Single(grid.GetVisualDescendants().OfType<TextBox>()).Text = "8123457";
+            Assert.True(grid.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true));
+            await FlushUi();
+
+            Assert.Empty(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource));
+            Assert.Equal("Показано 0 з 2", Field<TextBlock>(window, "ParticipantCount").Text);
+            Assert.Equal("8123457", store.GetParticipants(race).Single(row => row.FamilyName == "Коваленко").Chip);
         }
         finally
         {
@@ -221,8 +326,7 @@ public sealed class RegistrationTests : IDisposable
             await FlushUi();
             var participantId = Assert.Single(store.GetParticipants(race)).Id;
 
-            var workspace = Field<TabControl>(window, "Workspace");
-            workspace.SelectedItem = Field<TabItem>(window, "SetupTab");
+            ClickField(window, "CoursesNav");
             await FlushUi();
             Click(window, "Редагувати", (Course course) => course.Id == original.Id);
             var courseDialog = Assert.Single(window.OwnedWindows.OfType<CourseDialog>());
@@ -247,6 +351,8 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal("31 56", copy.Controls);
             Assert.All(store.GetClasses(race), group => Assert.Equal(original.Id, group.CourseId));
 
+            ClickField(window, "ClassesNav");
+            await FlushUi();
             Click(window, "Редагувати", (RaceClass group) => group.Name == "Ж21");
             var classDialog = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
             var courses = Field<ComboBox>(classDialog, "CourseInput");
@@ -267,7 +373,7 @@ public sealed class RegistrationTests : IDisposable
             var participant = Assert.Single(reloaded.GetParticipants(race));
             Assert.Equal(participantId, participant.Id);
             Assert.Equal("Ж20", participant.ClassName);
-            workspace.SelectedItem = Field<TabItem>(window, "ParticipantsTab");
+            ClickField(window, "ParticipantsNav");
             var grid = Field<DataGrid>(window, "ParticipantsGrid");
             Assert.Equal("Ж20", Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource)).ClassName);
         }
@@ -313,12 +419,15 @@ public sealed class RegistrationTests : IDisposable
 
     private static T Field<T>(Window window, string name) where T : Control => window.FindControl<T>(name)!;
 
+    private static void ClickField(Window window, string name) =>
+        Field<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
     private static void Click(Window window, string label) => Assert.Single(window.GetVisualDescendants().OfType<Button>(),
         button => Equals(button.Content, label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static void Click<T>(Window window, string label, Func<T, bool> matches) =>
         Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-            button => Equals(button.Content, label) && button.DataContext is T item && matches(item))
+            button => Equals(button.Content, label) && button.Tag is T item && matches(item))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static async Task FlushUi() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);

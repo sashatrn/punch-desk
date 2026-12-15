@@ -1,122 +1,201 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:data="using:PunchDesk.Data" x:Class="PunchDesk.Views.MainWindow"
+        xmlns:data="using:PunchDesk.Data" xmlns:views="using:PunchDesk.Views"
+        x:Class="PunchDesk.Views.MainWindow"
         Title="Відмітка" Width="1160" Height="740" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen">
+  <Window.Styles>
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Button.nav.active">
+      <Setter Property="Background" Value="#D3EBDE" />
+      <Setter Property="Foreground" Value="#11462F" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.nav.active /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#D3EBDE" />
+      <Setter Property="Foreground" Value="#11462F" />
+    </Style>
+    <Style Selector="Window.compact-nav TextBlock.nav-label">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Path.nav-icon">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Stroke" Value="#285640" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+    </Style>
+  </Window.Styles>
+
   <Grid RowDefinitions="Auto,*">
-    <Border Background="#12382B" Padding="25,17" Grid.Row="0">
-      <TextBlock Text="Відмітка" Foreground="White" FontSize="24" FontWeight="Bold" />
+    <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="0,0,0,1" Padding="8,2">
+      <Menu>
+        <MenuItem Header="Змагання">
+          <MenuItem x:Name="NewCompetitionMenu" Header="Нове змагання…" Click="CreateCompetition" />
+          <MenuItem x:Name="OpenCompetitionMenu" Header="Відкрити інше…" Click="ChooseCompetition" />
+          <MenuItem x:Name="CloseCompetitionMenu" Header="Закрити змагання" Click="CloseCompetition" />
+          <Separator />
+          <MenuItem x:Name="RecentCompetitionsMenu" Header="Недавні" />
+        </MenuItem>
+      </Menu>
     </Border>
 
-    <Grid Grid.Row="1" ColumnDefinitions="220,*">
-      <Border Background="#E9F0EA" BorderBrush="#D8E2DA" BorderThickness="0,0,1,0" Padding="16">
-        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
-          <TextBlock Classes="section" Text="Змагання" />
-          <Button Grid.Row="1" Classes="primary" HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" Content="Нове змагання" Click="CreateCompetition" />
-          <ListBox x:Name="CompetitionList" Grid.Row="2" Background="Transparent"
-                   SelectionChanged="CompetitionChanged" AutomationProperties.Name="Змагання">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="data:Competition">
-                <StackPanel Margin="0,4" Spacing="3">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                  <TextBlock Classes="muted" Text="{Binding DisplayDate}" FontSize="12" />
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+      <Border x:Name="Sidebar" Width="184" IsVisible="False" Background="#E9F0EA"
+              BorderBrush="#D8E2DA" BorderThickness="0,0,1,0" Padding="10,12">
+        <Grid RowDefinitions="*,Auto" RowSpacing="12">
+          <StackPanel Spacing="4">
+            <Button x:Name="ParticipantsNav" Classes="nav" Click="ShowParticipants"
+                    AutomationProperties.Name="Учасники" ToolTip.Tip="Учасники">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 9,8 A 3,3 0 1 1 9,2 A 3,3 0 1 1 9,8 M 3,16 V 14 C 3,9 15,9 15,14 V 16 Z" />
+                <TextBlock Classes="nav-label" Text="Учасники" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ClassesNav" Classes="nav" Click="ShowClasses"
+                    AutomationProperties.Name="Групи" ToolTip.Tip="Групи">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 6,8 A 3,3 0 1 1 6,2 A 3,3 0 1 1 6,8 M 1,16 V 14 C 1,10 11,10 11,14 V 16 Z M 12,2 A 3,3 0 0 1 12,8 M 13,11 C 16,11 17,12 17,14 V 16 H 13" />
+                <TextBlock Classes="nav-label" Text="Групи" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="CoursesNav" Classes="nav" Click="ShowCourses"
+                    AutomationProperties.Name="Дистанції" ToolTip.Tip="Дистанції">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 4,6 A 2,2 0 1 1 4,2 A 2,2 0 1 1 4,6 M 14,16 A 2,2 0 1 1 14,12 A 2,2 0 1 1 14,16 M 6,4 H 13 A 2.5,2.5 0 0 1 13,9 H 5 A 2.5,2.5 0 0 0 5,14 H 12" />
+                <TextBlock Classes="nav-label" Text="Дистанції" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <Button Grid.Row="1" x:Name="ToggleNavigation" Classes="nav" Click="ToggleNavigationMode"
+                  AutomationProperties.Name="Згорнути панель" ToolTip.Tip="Згорнути панель">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Path Classes="nav-icon" Data="M 1,2 H 17 V 16 H 1 Z M 6,2 V 16 M 13,6 L 10,9 L 13,12" />
+              <TextBlock Classes="nav-label" Text="Згорнути панель" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </Grid>
       </Border>
 
-      <Grid Grid.Column="1" Margin="24" RowDefinitions="Auto,*,Auto" RowSpacing="16">
-        <StackPanel Spacing="4">
-          <TextBlock x:Name="EventTitle" Classes="heading" />
-          <TextBlock x:Name="EventDate" Classes="muted" />
-        </StackPanel>
-        <Border x:Name="EmptyEvent" Grid.Row="1" Classes="panel" VerticalAlignment="Top">
-          <TextBlock Text="Створіть змагання, щоб додати дистанції, групи та учасників." TextWrapping="Wrap" />
+      <Grid Grid.Column="1" Margin="24" RowDefinitions="*,Auto" RowSpacing="12">
+        <Border x:Name="EmptyEvent" Classes="panel" Width="430"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="heading" Text="Змагання" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button x:Name="NewCompetitionButton" Classes="primary" Content="Створити змагання" Click="CreateCompetition" />
+              <Button x:Name="OpenCompetitionButton" Content="Відкрити змагання" Click="ChooseCompetition" />
+            </StackPanel>
+          </StackPanel>
         </Border>
-        <TabControl x:Name="Workspace" Grid.Row="1" IsVisible="False">
-          <TabItem Header="Групи й дистанції" x:Name="SetupTab">
-            <ScrollViewer Margin="0,14,0,0">
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
-                <Border Classes="panel" VerticalAlignment="Top">
-                  <StackPanel Spacing="10">
-                    <TextBlock Classes="section" Text="Дистанції" />
-                    <TextBox x:Name="CourseName" PlaceholderText="Назва дистанції" AutomationProperties.Name="Назва дистанції" />
-                    <TextBox x:Name="ControlCodes" PlaceholderText="Коди КП, наприклад 31 42 56" AutomationProperties.Name="Коди КП" />
-                    <Button Content="Додати дистанцію" Click="CreateCourse" />
-                    <ItemsControl x:Name="CourseList">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="data:Course">
-                          <Border BorderBrush="#D8E2DA" BorderThickness="0,1,0,0" Padding="0,8">
-                            <StackPanel Spacing="4">
-                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                              <TextBlock Text="{Binding Controls}" Classes="muted" TextWrapping="Wrap" />
-                              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
-                                <Button Content="Редагувати" Click="EditCourse" />
-                                <Button Content="Створити копію" Click="CopyCourse" />
-                              </WrapPanel>
-                            </StackPanel>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-                <Border Grid.Column="1" Classes="panel" VerticalAlignment="Top">
-                  <StackPanel Spacing="10">
-                    <TextBlock Classes="section" Text="Групи" />
-                    <TextBox x:Name="ClassName" PlaceholderText="Назва групи" AutomationProperties.Name="Назва групи" />
-                    <ComboBox x:Name="ClassCourse" PlaceholderText="Виберіть дистанцію" HorizontalAlignment="Stretch"
-                              AutomationProperties.Name="Дистанція для групи">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="data:Course"><TextBlock Text="{Binding Name}" /></DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Button Content="Додати групу" Click="CreateRaceClass" />
-                    <ItemsControl x:Name="ClassList">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="data:RaceClass">
-                          <Border BorderBrush="#D8E2DA" BorderThickness="0,1,0,0" Padding="0,8">
-                            <StackPanel Spacing="4">
-                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                              <TextBlock Text="{Binding CourseName}" Classes="muted" />
-                              <Button Content="Редагувати" Click="EditRaceClass" />
-                            </StackPanel>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </Grid>
-            </ScrollViewer>
-          </TabItem>
 
-          <TabItem Header="Учасники" x:Name="ParticipantsTab">
-            <Grid Margin="0,14,0,0" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="AddParticipantButton" Classes="primary" Content="Додати учасника" Click="CreateParticipant" />
-                <Button x:Name="PasteButton" Content="Вставити з Excel…" Click="PasteParticipants" />
-              </StackPanel>
-              <TextBlock x:Name="ParticipantsHint" Grid.Row="1" Classes="muted" TextWrapping="Wrap" />
-              <Border Grid.Row="2" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-                <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="False"
-                          CellEditEnded="ParticipantEdited" AutomationProperties.Name="Таблиця учасників">
-                  <DataGrid.Columns>
-                    <DataGridTextColumn Header="Прізвище" Width="1.3*" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="Ім’я" Width="*" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="Клуб / команда" Width="1.4*" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="№ чипа" Width="108" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                  </DataGrid.Columns>
-                </DataGrid>
-              </Border>
-              <TextBlock x:Name="ParticipantCount" Grid.Row="3" Classes="muted" />
+        <Grid x:Name="Workspace" IsVisible="False">
+          <Grid x:Name="ParticipantsPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
+            <TextBlock Classes="heading" Text="Учасники" />
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+              <Button x:Name="AddParticipantButton" Classes="primary" Content="Додати учасника" Click="CreateParticipant" />
+              <Button x:Name="PasteButton" Grid.Column="1" Content="Вставити з Excel…" Click="PasteParticipants" />
+              <TextBox x:Name="ParticipantSearch" Grid.Column="2" PlaceholderText="Прізвище або № чипа"
+                       AutomationProperties.Name="Пошук учасників" />
+              <CheckBox x:Name="WithoutChip" Grid.Column="3" Content="Без чипа" />
             </Grid>
-          </TabItem>
-        </TabControl>
-        <TextBlock x:Name="Status" Grid.Row="2" Classes="error" IsVisible="False" />
+            <TextBlock x:Name="ParticipantsHint" Grid.Row="2" Classes="muted" TextWrapping="Wrap" />
+            <Border Grid.Row="3" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+              <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="False"
+                        CellEditEnded="ParticipantEdited" AutomationProperties.Name="Таблиця учасників">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Прізвище" Width="1.3*" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                  <DataGridTextColumn Header="Ім’я" Width="*" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                  <DataGridTextColumn Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                  <DataGridTextColumn Header="Клуб / команда" Width="1.4*" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                  <DataGridTextColumn Header="№ чипа" Width="108" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </Border>
+            <TextBlock x:Name="ParticipantCount" Grid.Row="4" Classes="muted" />
+          </Grid>
+
+          <Grid x:Name="ClassesPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="14">
+            <TextBlock Classes="heading" Text="Групи" />
+            <Border Grid.Row="1" Classes="panel">
+              <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
+                <TextBox x:Name="ClassName" PlaceholderText="Назва групи" AutomationProperties.Name="Назва групи" />
+                <ComboBox x:Name="ClassCourse" Grid.Column="1" PlaceholderText="Виберіть дистанцію"
+                          HorizontalAlignment="Stretch" AutomationProperties.Name="Дистанція для групи">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="data:Course"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Grid.Column="2" Classes="primary" Content="Додати групу" Click="CreateRaceClass" />
+              </Grid>
+            </Border>
+            <ScrollViewer Grid.Row="2">
+              <ItemsControl x:Name="ClassList">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="views:ClassListRow">
+                    <Border Classes="panel">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Spacing="5">
+                          <TextBlock Classes="section" Text="{Binding Group.Name}" TextWrapping="Wrap" />
+                          <TextBlock Classes="muted" Text="{Binding Group.CourseName, StringFormat='Дистанція: {0}'}" TextWrapping="Wrap" />
+                          <TextBlock Classes="muted" Text="{Binding ParticipantCount, StringFormat='Учасників: {0}'}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" VerticalAlignment="Center" Content="Редагувати"
+                                Tag="{Binding Group}" Click="EditRaceClass" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+
+          <Grid x:Name="CoursesPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="14">
+            <TextBlock Classes="heading" Text="Дистанції" />
+            <Border Grid.Row="1" Classes="panel">
+              <Grid ColumnDefinitions="*,1.4*,Auto" ColumnSpacing="10">
+                <TextBox x:Name="CourseName" PlaceholderText="Назва дистанції" AutomationProperties.Name="Назва дистанції" />
+                <TextBox x:Name="ControlCodes" Grid.Column="1" PlaceholderText="Коди КП, наприклад 31 42 56" AutomationProperties.Name="Коди КП" />
+                <Button Grid.Column="2" Classes="primary" Content="Додати дистанцію" Click="CreateCourse" />
+              </Grid>
+            </Border>
+            <ScrollViewer Grid.Row="2">
+              <ItemsControl x:Name="CourseList">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="views:CourseListRow">
+                    <Border Classes="panel">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Spacing="5">
+                          <TextBlock Classes="section" Text="{Binding Course.Name}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Course.Controls, StringFormat='КП: {0}'}" TextWrapping="Wrap" />
+                          <TextBlock Classes="muted" Text="{Binding Groups, StringFormat='Групи: {0}'}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                          <Button Content="Редагувати" Tag="{Binding Course}" Click="EditCourse" />
+                          <Button Content="Створити копію" Tag="{Binding Course}" Click="CopyCourse" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Grid>
+
+        <TextBlock x:Name="Status" Grid.Row="1" Classes="error" IsVisible="False" />
       </Grid>
     </Grid>
   </Grid>

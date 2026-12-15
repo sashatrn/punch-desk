@@ -1,0 +1,21 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:data="using:PunchDesk.Data" x:Class="PunchDesk.Views.CompetitionPickerDialog"
+        Title="Відкрити змагання" Width="480" Height="390" MinWidth="360" MinHeight="260"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="*,Auto" RowSpacing="12">
+    <ListBox x:Name="CompetitionPicker" AutomationProperties.Name="Змагання" DoubleTapped="Open">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="data:Competition">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,5">
+            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+            <TextBlock Grid.Column="1" Classes="muted" Text="{Binding DisplayDate}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button Classes="primary" Content="Відкрити" IsDefault="True" Click="Open" />
+    </StackPanel>
+  </Grid>
+</Window>

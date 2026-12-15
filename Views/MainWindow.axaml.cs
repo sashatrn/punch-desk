@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -10,9 +11,13 @@ namespace PunchDesk.Views;
 
 public partial class MainWindow : Window
 {
+    private enum Section { Participants, Classes, Courses }
+
     private readonly EventStore _store;
     private Competition? _event;
+    private IReadOnlyList<Course> _courses = [];
     private IReadOnlyList<RaceClass> _classes = [];
+    private IReadOnlyList<ParticipantRow> _participants = [];
     private bool _dialogOpen;
 
     public MainWindow(EventStore store)
@@ -20,70 +25,166 @@ public partial class MainWindow : Window
         _store = store;
         InitializeComponent();
         AddHandler(KeyDownEvent, OnPasteShortcut, RoutingStrategies.Tunnel);
-        RefreshCompetitions();
+        ParticipantSearch.TextChanged += (_, _) => ApplyParticipantFilters();
+        WithoutChip.IsCheckedChanged += (_, _) => ApplyParticipantFilters();
+        SetNavigationMode(_store.GetNavigationCollapsed());
+
+        var recent = _store.GetRecentCompetitions();
+        var competition = recent.FirstOrDefault() ?? _store.GetCompetitions().FirstOrDefault();
+        if (competition is null)
+            RefreshCompetitionMenu();
+        else
+            OpenCompetition(competition);
     }
 
-    private void RefreshCompetitions(long? select = null)
+    private void RefreshCompetitionMenu()
     {
-        var events = _store.GetCompetitions();
-        CompetitionList.ItemsSource = events;
-        CompetitionList.SelectedItem = events.FirstOrDefault(item => item.Id == select) ?? events.FirstOrDefault();
-        if (events.Count == 0)
-            EventTitle.Text = "Змагання";
-    }
-
-    private void CompetitionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        var selected = CompetitionList.SelectedItem as Competition;
-        if (_event?.Id != selected?.Id)
+        var hasCompetitions = _store.GetCompetitions().Count > 0;
+        OpenCompetitionButton.IsEnabled = OpenCompetitionMenu.IsEnabled = hasCompetitions;
+        CloseCompetitionMenu.IsEnabled = _event is not null;
+        OpenCompetitionMenu.Header = _event is null ? "Відкрити змагання…" : "Відкрити інше…";
+        var recent = _store.GetRecentCompetitions();
+        RecentCompetitionsMenu.Items.Clear();
+        foreach (var competition in recent)
         {
-            CourseName.Clear();
-            ControlCodes.Clear();
-            ClassName.Clear();
+            var item = new MenuItem { Header = $"{competition.Name} · {competition.DisplayDate}" };
+            item.Click += (_, _) => OpenCompetition(competition);
+            RecentCompetitionsMenu.Items.Add(item);
         }
+        RecentCompetitionsMenu.IsEnabled = recent.Count > 0;
+    }
 
-        _event = null;
-        Workspace.IsVisible = false;
-        EmptyEvent.IsVisible = selected is null;
-        EventTitle.Text = selected?.Name ?? "Змагання";
-        EventDate.Text = selected?.DisplayDate ?? "";
-        if (selected is null)
+    private async void ChooseCompetition(object? sender, RoutedEventArgs e)
+    {
+        await ShowRegistrationDialog(async () =>
+        {
+            var dialog = new CompetitionPickerDialog(_store.GetCompetitions(), _event?.Id);
+            if (await dialog.ShowDialog<Competition?>(this) is { } selection)
+                OpenCompetition(selection);
+        });
+    }
+
+    private void OpenCompetition(Competition competition)
+    {
+        if (_event?.Id == competition.Id)
             return;
 
         if (Run(() =>
         {
-            RefreshSetup(selected.Id);
-            RefreshParticipants(selected.Id);
-            Workspace.SelectedItem = _classes.Count == 0 ? SetupTab : ParticipantsTab;
+            var courses = _store.GetCourses(competition.Id);
+            var classes = _store.GetClasses(competition.Id);
+            var participants = _store.GetParticipants(competition.Id);
+            _store.RememberCompetition(competition.Id);
+
+            _event = competition;
+            _participants = participants;
+            CourseName.Clear();
+            ControlCodes.Clear();
+            ClassName.Clear();
+            ParticipantSearch.Clear();
+            WithoutChip.IsChecked = false;
+            Title = $"{competition.Name} — Відмітка";
+            UpdateSetup(courses, classes);
+            ApplyParticipantFilters();
+            ShowSection(classes.Count > 0 ? Section.Participants : courses.Count > 0 ? Section.Classes : Section.Courses);
         }))
         {
-            _event = selected;
-            Workspace.IsVisible = true;
+            EmptyEvent.IsVisible = false;
+            Sidebar.IsVisible = Workspace.IsVisible = true;
+            Run(RefreshCompetitionMenu);
         }
     }
 
-    private void RefreshSetup(long eventId, long? selectedCourse = null)
+    private void CloseCompetition(object? sender, RoutedEventArgs e)
     {
-        var courses = _store.GetCourses(eventId);
-        _classes = _store.GetClasses(eventId);
-        CourseList.ItemsSource = courses;
+        _event = null;
+        Title = "Відмітка";
+        Sidebar.IsVisible = Workspace.IsVisible = false;
+        EmptyEvent.IsVisible = true;
+        Run(RefreshCompetitionMenu);
+    }
+
+    private void ShowParticipants(object? sender, RoutedEventArgs e) => ShowSection(Section.Participants);
+
+    private void ShowClasses(object? sender, RoutedEventArgs e) => ShowSection(Section.Classes);
+
+    private void ShowCourses(object? sender, RoutedEventArgs e) => ShowSection(Section.Courses);
+
+    private void ShowSection(Section section)
+    {
+        ParticipantsPage.IsVisible = section == Section.Participants;
+        ClassesPage.IsVisible = section == Section.Classes;
+        CoursesPage.IsVisible = section == Section.Courses;
+        ParticipantsNav.Classes.Set("active", ParticipantsPage.IsVisible);
+        ClassesNav.Classes.Set("active", ClassesPage.IsVisible);
+        CoursesNav.Classes.Set("active", CoursesPage.IsVisible);
+    }
+
+    private void ToggleNavigationMode(object? sender, RoutedEventArgs e)
+    {
+        var collapsed = !Classes.Contains("compact-nav");
+        if (Run(() => _store.SetNavigationCollapsed(collapsed)))
+            SetNavigationMode(collapsed);
+    }
+
+    private void SetNavigationMode(bool collapsed)
+    {
+        Classes.Set("compact-nav", collapsed);
+        Sidebar.Width = collapsed ? 60 : 184;
+        var label = collapsed ? "Розгорнути панель" : "Згорнути панель";
+        ToolTip.SetTip(ToggleNavigation, label);
+        AutomationProperties.SetName(ToggleNavigation, label);
+    }
+
+    private void RefreshSetup(long eventId, long? selectedCourse = null) =>
+        UpdateSetup(_store.GetCourses(eventId), _store.GetClasses(eventId), selectedCourse);
+
+    private void UpdateSetup(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> classes, long? selectedCourse = null)
+    {
+        _courses = courses;
+        _classes = classes;
         ClassCourse.ItemsSource = courses;
         ClassCourse.SelectedItem = courses.FirstOrDefault(course => course.Id == selectedCourse) ?? courses.FirstOrDefault();
-        ClassList.ItemsSource = _classes;
         AddParticipantButton.IsEnabled = PasteButton.IsEnabled = _classes.Count > 0;
         ParticipantsHint.Text = _classes.Count == 0
             ? "Спочатку додайте групу й дистанцію."
             : "Подвійне клацання відкриває клітинку для редагування. Enter зберігає зміну.";
+        UpdateSetupLists();
+    }
+
+    private void UpdateSetupLists()
+    {
+        var groupNames = _classes.ToLookup(group => group.CourseId, group => group.Name);
+        CourseList.ItemsSource = _courses.Select(course => new CourseListRow(course,
+            groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—")).ToArray();
+
+        var counts = _participants.ToLookup(row => row.ClassName, StringComparer.OrdinalIgnoreCase);
+        ClassList.ItemsSource = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count())).ToArray();
     }
 
     private void RefreshParticipants(long eventId, long? select = null)
     {
-        var participants = _store.GetParticipants(eventId);
-        ParticipantsGrid.ItemsSource = participants;
-        if (participants.FirstOrDefault(participant => participant.Id == select) is { } selected)
-            ParticipantsGrid.SelectedItem = selected;
-        ParticipantCount.Text = $"Учасників: {participants.Count}";
+        _participants = _store.GetParticipants(eventId);
+        ApplyParticipantFilters(select);
+        UpdateSetupLists();
     }
+
+    private void ApplyParticipantFilters(long? select = null)
+    {
+        var query = ParticipantSearch.Text?.Trim() ?? "";
+        var withoutChip = WithoutChip.IsChecked == true;
+        var visible = _participants.Where(row => MatchesParticipant(row, query, withoutChip)).ToArray();
+        ParticipantsGrid.ItemsSource = visible;
+        if (visible.FirstOrDefault(participant => participant.Id == select) is { } selected)
+            ParticipantsGrid.SelectedItem = selected;
+        ParticipantCount.Text = query.Length > 0 || withoutChip
+            ? $"Показано {visible.Length} з {_participants.Count}" : $"Учасників: {_participants.Count}";
+    }
+
+    private static bool MatchesParticipant(ParticipantRow row, string query, bool withoutChip) =>
+        (!withoutChip || string.IsNullOrWhiteSpace(row.Chip))
+        && (query.Length == 0 || row.FamilyName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+            || row.Chip?.Contains(query, StringComparison.Ordinal) == true);
 
     private async void CreateCompetition(object? sender, RoutedEventArgs e)
     {
@@ -91,8 +192,8 @@ public partial class MainWindow : Window
         {
             var dialog = new CompetitionDialog(_store);
             var id = await dialog.ShowDialog<long?>(this);
-            if (id.HasValue)
-                RefreshCompetitions(id);
+            if (id.HasValue && _store.GetCompetitions().FirstOrDefault(item => item.Id == id.Value) is { } competition)
+                OpenCompetition(competition);
         });
     }
 
@@ -134,7 +235,7 @@ public partial class MainWindow : Window
 
     private async Task ShowCourseDialog(object? sender, bool copy)
     {
-        if (_event is not { } race || sender is not Button { DataContext: Course course })
+        if (_event is not { } race || sender is not Button { Tag: Course course })
             return;
 
         await ShowRegistrationDialog(async () =>
@@ -148,7 +249,7 @@ public partial class MainWindow : Window
 
     private async void EditRaceClass(object? sender, RoutedEventArgs e)
     {
-        if (_event is not { } race || sender is not Button { DataContext: RaceClass raceClass })
+        if (_event is not { } race || sender is not Button { Tag: RaceClass raceClass })
             return;
 
         await ShowRegistrationDialog(async () =>
@@ -180,7 +281,7 @@ public partial class MainWindow : Window
     private async void OnPasteShortcut(object? sender, KeyEventArgs e)
     {
         var modifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (_event is null || Workspace.SelectedItem != ParticipantsTab || e.Key != Key.V || e.KeyModifiers != modifier ||
+        if (_event is null || !ParticipantsPage.IsVisible || e.Key != Key.V || e.KeyModifiers != modifier ||
             e.Source is TextBox)
             return;
 
@@ -273,3 +374,7 @@ public partial class MainWindow : Window
         Status.IsVisible = message is not null;
     }
 }
+
+internal sealed record CourseListRow(Course Course, string Groups);
+
+internal sealed record ClassListRow(RaceClass Group, int ParticipantCount);
