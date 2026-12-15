@@ -128,6 +128,41 @@ public partial class MainWindow : Window
         });
     }
 
+    private async void EditCourse(object? sender, RoutedEventArgs e) => await ShowCourseDialog(sender, copy: false);
+
+    private async void CopyCourse(object? sender, RoutedEventArgs e) => await ShowCourseDialog(sender, copy: true);
+
+    private async Task ShowCourseDialog(object? sender, bool copy)
+    {
+        if (_event is not { } race || sender is not Button { DataContext: Course course })
+            return;
+
+        await ShowRegistrationDialog(async () =>
+        {
+            var selectedCourse = (ClassCourse.SelectedItem as Course)?.Id;
+            var dialog = new CourseDialog(_store, race.Id, course, copy);
+            if (await dialog.ShowDialog<bool>(this))
+                RefreshSetup(race.Id, selectedCourse);
+        });
+    }
+
+    private async void EditRaceClass(object? sender, RoutedEventArgs e)
+    {
+        if (_event is not { } race || sender is not Button { DataContext: RaceClass raceClass })
+            return;
+
+        await ShowRegistrationDialog(async () =>
+        {
+            var selectedCourse = (ClassCourse.SelectedItem as Course)?.Id;
+            var dialog = new RaceClassDialog(_store, race.Id, raceClass);
+            if (await dialog.ShowDialog<bool>(this))
+            {
+                RefreshSetup(race.Id, selectedCourse);
+                RefreshParticipants(race.Id);
+            }
+        });
+    }
+
     private async void CreateParticipant(object? sender, RoutedEventArgs e)
     {
         if (_event is not { } race || _classes.Count == 0)

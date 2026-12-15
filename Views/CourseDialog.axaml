@@ -1,0 +1,16 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.CourseDialog" Width="490" SizeToContent="Height"
+        CanResize="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="22" Spacing="11">
+    <TextBlock Text="Назва дистанції" />
+    <TextBox x:Name="NameInput" AutomationProperties.Name="Назва дистанції" />
+    <TextBlock Text="Коди КП у порядку проходження" />
+    <TextBox x:Name="ControlsInput" AutomationProperties.Name="Коди КП" />
+    <TextBlock x:Name="Groups" Classes="muted" TextWrapping="Wrap" />
+    <TextBlock x:Name="Error" Classes="error" IsVisible="False" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </StackPanel>
+</Window>

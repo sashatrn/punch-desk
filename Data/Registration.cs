@@ -11,7 +11,7 @@ public sealed record Competition(long Id, string Name, DateOnly Date)
 
 public sealed record Course(long Id, string Name, string Controls);
 
-public sealed record RaceClass(long Id, string Name, string CourseName);
+public sealed record RaceClass(long Id, string Name, long CourseId, string CourseName);
 
 public sealed class ParticipantRow : INotifyPropertyChanged
 {

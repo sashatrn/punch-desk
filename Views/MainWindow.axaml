@@ -52,6 +52,10 @@
                             <StackPanel Spacing="4">
                               <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                               <TextBlock Text="{Binding Controls}" Classes="muted" TextWrapping="Wrap" />
+                              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
+                                <Button Content="Редагувати" Click="EditCourse" />
+                                <Button Content="Створити копію" Click="CopyCourse" />
+                              </WrapPanel>
                             </StackPanel>
                           </Border>
                         </DataTemplate>
@@ -77,6 +81,7 @@
                             <StackPanel Spacing="4">
                               <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                               <TextBlock Text="{Binding CourseName}" Classes="muted" />
+                              <Button Content="Редагувати" Click="EditRaceClass" />
                             </StackPanel>
                           </Border>
                         </DataTemplate>

@@ -5,6 +5,7 @@ namespace PunchDesk.Data;
 
 public sealed class EventStore
 {
+    private const int UniqueConstraint = 2067;
     private readonly string _connectionString;
 
     public EventStore(string databasePath)
@@ -50,10 +51,19 @@ public sealed class EventStore
         row => new Course(row.GetInt64(0), row.GetString(1), row.GetString(2)), ("$event", eventId));
 
     public IReadOnlyList<RaceClass> GetClasses(long eventId) => Read("""
-        SELECT c.id, c.name, d.name FROM race_classes c
+        SELECT c.id, c.name, d.id, d.name FROM race_classes c
         JOIN courses d ON d.id = c.course_id
         WHERE c.competition_id = $event ORDER BY c.name
-        """, row => new RaceClass(row.GetInt64(0), row.GetString(1), row.GetString(2)), ("$event", eventId));
+        """, row => new RaceClass(row.GetInt64(0), row.GetString(1), row.GetInt64(2), row.GetString(3)), ("$event", eventId));
+
+    public long GetParticipantCount(long eventId, long classId)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT COUNT(*) FROM participants WHERE competition_id = $event AND class_id = $class
+            """, ("$event", eventId), ("$class", classId));
+        return (long)command.ExecuteScalar()!;
+    }
 
     public IReadOnlyList<ParticipantRow> GetParticipants(long eventId) => Read("""
         SELECT p.id, p.family_name, p.given_name, c.name, p.club, p.chip FROM participants p
@@ -79,19 +89,34 @@ public sealed class EventStore
     public void AddCourse(long eventId, string name, string controls)
     {
         name = Required(name, "Введіть назву дистанції.");
-        var codes = controls.Split([' ', '\t', '\n', '\r', ',', ';'], StringSplitOptions.RemoveEmptyEntries);
-        if (codes.Length == 0 || codes.Any(code =>
-                !int.TryParse(code, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0))
-            throw new RegistrationException("Введіть коди КП у порядку проходження через пробіл, наприклад 31 42 56.");
-
+        controls = NormalizeControls(controls);
         using var connection = Open();
         using var command = Command(connection, """
             INSERT INTO courses(competition_id, name, controls) VALUES ($event, $name, $controls)
             ON CONFLICT(competition_id, name) DO NOTHING
-            """, ("$event", eventId), ("$name", name), ("$controls", string.Join(' ', codes.Select(code =>
-                int.Parse(code, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)))));
+            """, ("$event", eventId), ("$name", name), ("$controls", controls));
         if (command.ExecuteNonQuery() == 0)
             throw new RegistrationException("Дистанція з такою назвою вже є.");
+    }
+
+    public void UpdateCourse(long eventId, long courseId, string name, string controls)
+    {
+        name = Required(name, "Введіть назву дистанції.");
+        controls = NormalizeControls(controls);
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE courses SET name = $name, controls = $controls
+            WHERE competition_id = $event AND id = $course
+            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$controls", controls));
+        try
+        {
+            if (command.ExecuteNonQuery() == 0)
+                throw new RegistrationException("Дистанції немає в цьому змаганні.");
+        }
+        catch (SqliteException error) when (error.SqliteExtendedErrorCode == UniqueConstraint)
+        {
+            throw new RegistrationException("Дистанція з такою назвою вже є.");
+        }
     }
 
     public void AddClass(long eventId, string name, long courseId)
@@ -105,6 +130,26 @@ public sealed class EventStore
             """, ("$event", eventId), ("$name", name), ("$course", courseId));
         if (command.ExecuteNonQuery() == 0)
             throw new RegistrationException("Виберіть дистанцію цього змагання та унікальну назву групи.");
+    }
+
+    public void UpdateClass(long eventId, long classId, string name, long courseId)
+    {
+        name = Required(name, "Введіть назву групи.");
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE race_classes SET name = $name, course_id = $course
+            WHERE competition_id = $event AND id = $class
+                AND EXISTS (SELECT 1 FROM courses WHERE competition_id = $event AND id = $course)
+            """, ("$event", eventId), ("$class", classId), ("$name", name), ("$course", courseId));
+        try
+        {
+            if (command.ExecuteNonQuery() == 0)
+                throw new RegistrationException("Група й дистанція мають належати до цього змагання.");
+        }
+        catch (SqliteException error) when (error.SqliteExtendedErrorCode == UniqueConstraint)
+        {
+            throw new RegistrationException("Група з такою назвою вже є.");
+        }
     }
 
     public void AddParticipants(long eventId, IReadOnlyList<ParticipantRow> rows) =>
@@ -216,6 +261,21 @@ public sealed class EventStore
             ? chip : null;
 
     private static string Clean(string? value) => value?.Trim() ?? "";
+
+    private static string NormalizeControls(string controls)
+    {
+        var codes = controls.Split([' ', '\t', '\n', '\r', ',', ';'], StringSplitOptions.RemoveEmptyEntries);
+        var normalized = new string[codes.Length];
+        for (var index = 0; index < codes.Length; index++)
+        {
+            if (!int.TryParse(codes[index], NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0)
+                throw new RegistrationException("Кожен код КП має бути цілим додатним числом.");
+
+            normalized[index] = value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return Required(string.Join(' ', normalized), "Введіть коди КП у порядку проходження, наприклад 31 42 56.");
+    }
 
     private static string Required(string value, string message) =>
         !string.IsNullOrWhiteSpace(value) ? value.Trim() : throw new RegistrationException(message);
