@@ -38,6 +38,14 @@ public sealed class RegistrationTests : IDisposable
         window.Show();
         try
         {
+            if (NativeMenu.GetMenu(window) is { } nativeMenu)
+            {
+                var competitionMenu = Assert.IsType<NativeMenuItem>(Assert.Single(nativeMenu.Items));
+                var recentMenu = Assert.Single(competitionMenu.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == "Недавні");
+                Assert.False(recentMenu.IsEnabled);
+                Assert.Null(recentMenu.Menu);
+            }
+
             Click(window, "Створити змагання");
             var competitionDialog = Assert.Single(window.OwnedWindows.OfType<CompetitionDialog>());
             Field<TextBox>(competitionDialog, "NameInput").Text = "Тестовий старт";
@@ -169,10 +177,12 @@ public sealed class RegistrationTests : IDisposable
         window.Show();
         try
         {
+            Assert.Equal(!OperatingSystem.IsMacOS(), Field<Border>(window, "CompetitionMenuBar").IsVisible);
+            Assert.Equal(OperatingSystem.IsMacOS(), NativeMenu.GetMenu(window) is not null);
             Field<TextBox>(window, "CourseName").Text = "Чернетка дистанції";
             Field<TextBox>(window, "ControlCodes").Text = "31 42";
             Field<TextBox>(window, "ClassName").Text = "Чернетка групи";
-            Field<MenuItem>(window, "OpenCompetitionMenu").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            ClickCompetitionMenuItem(window, "Відкрити інше…");
             var picker = Assert.Single(window.OwnedWindows.OfType<CompetitionPickerDialog>());
             Field<ListBox>(picker, "CompetitionPicker").SelectedItem =
                 store.GetCompetitions().Single(race => race.Id != secondRace);
@@ -185,19 +195,45 @@ public sealed class RegistrationTests : IDisposable
             Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "ControlCodes").Text));
             Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "ClassName").Text));
 
-            Field<MenuItem>(window, "CloseCompetitionMenu").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            ClickCompetitionMenuItem(window, "Закрити змагання");
             Assert.Equal("Відмітка", window.Title);
             Assert.True(Field<Border>(window, "EmptyEvent").IsVisible);
             Assert.True(Field<Button>(window, "OpenCompetitionButton").IsEnabled);
-            var recentMenu = Field<MenuItem>(window, "RecentCompetitionsMenu");
-            var menuEntry = Assert.IsType<MenuItem>(recentMenu.Items[1]);
-            menuEntry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var recentRace = store.GetRecentCompetitions()[1];
+            Assert.Equal(secondRace, recentRace.Id);
+            ClickCompetitionMenuItem(window, "Недавні", $"{recentRace.Name} · {recentRace.DisplayDate}");
             Assert.Equal("Другий старт — Відмітка", window.Title);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    private static void ClickCompetitionMenuItem(MainWindow window, params string[] headers)
+    {
+        if (NativeMenu.GetMenu(window) is { } nativeMenu)
+        {
+            var item = Assert.IsType<NativeMenuItem>(Assert.Single(nativeMenu.Items));
+            Assert.Equal("Змагання", item.Header);
+            foreach (var header in headers)
+            {
+                item = Assert.Single(item.Menu!.Items.OfType<NativeMenuItem>(), candidate => candidate.Header == header);
+                Assert.True(item.IsEnabled);
+            }
+            ((INativeMenuItemExporterEventsImplBridge)item).RaiseClicked();
+            return;
+        }
+
+        var menu = Assert.IsType<Menu>(Field<Border>(window, "CompetitionMenuBar").Child);
+        var windowItem = Assert.IsType<MenuItem>(Assert.Single(menu.Items));
+        Assert.Equal("Змагання", windowItem.Header);
+        foreach (var header in headers)
+        {
+            windowItem = Assert.Single(windowItem.Items.OfType<MenuItem>(), candidate => Equals(candidate.Header, header));
+            Assert.True(windowItem.IsEnabled);
+        }
+        windowItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }
 
     [AvaloniaFact]

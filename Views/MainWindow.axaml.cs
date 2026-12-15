@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private enum Section { Participants, Classes, Courses }
 
     private readonly EventStore _store;
+    private readonly (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent)? _nativeCompetitionMenu;
     private Competition? _event;
     private IReadOnlyList<Course> _courses = [];
     private IReadOnlyList<RaceClass> _classes = [];
@@ -24,6 +25,12 @@ public partial class MainWindow : Window
     {
         _store = store;
         InitializeComponent();
+        if (OperatingSystem.IsMacOS())
+        {
+            _nativeCompetitionMenu = InstallNativeCompetitionMenu();
+            CompetitionMenuBar.IsVisible = false;
+        }
+
         AddHandler(KeyDownEvent, OnPasteShortcut, RoutingStrategies.Tunnel);
         ParticipantSearch.TextChanged += (_, _) => ApplyParticipantFilters();
         WithoutChip.IsCheckedChanged += (_, _) => ApplyParticipantFilters();
@@ -37,32 +44,81 @@ public partial class MainWindow : Window
             OpenCompetition(competition);
     }
 
+    private (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent) InstallNativeCompetitionMenu()
+    {
+        var create = new NativeMenuItem("Нове змагання…");
+        var open = new NativeMenuItem();
+        var close = new NativeMenuItem("Закрити змагання");
+        var recent = new NativeMenuItem("Недавні");
+        create.Click += async (_, _) => await CreateCompetitionAsync();
+        open.Click += async (_, _) => await ChooseCompetitionAsync();
+        close.Click += (_, _) => CloseCurrentCompetition();
+
+        NativeMenu.SetMenu(this, new NativeMenu
+        {
+            new NativeMenuItem("Змагання")
+            {
+                Menu = new NativeMenu { create, open, close, new NativeMenuItemSeparator(), recent }
+            }
+        });
+        return (open, close, recent);
+    }
+
     private void RefreshCompetitionMenu()
     {
         var hasCompetitions = _store.GetCompetitions().Count > 0;
-        OpenCompetitionButton.IsEnabled = OpenCompetitionMenu.IsEnabled = hasCompetitions;
-        CloseCompetitionMenu.IsEnabled = _event is not null;
-        OpenCompetitionMenu.Header = _event is null ? "Відкрити змагання…" : "Відкрити інше…";
+        var hasOpenCompetition = _event is not null;
+        var openHeader = hasOpenCompetition ? "Відкрити інше…" : "Відкрити змагання…";
         var recent = _store.GetRecentCompetitions();
+        OpenCompetitionButton.IsEnabled = hasCompetitions;
+
+        if (_nativeCompetitionMenu is { } native)
+        {
+            native.Open.IsEnabled = hasCompetitions;
+            native.Open.Header = openHeader;
+            native.Close.IsEnabled = hasOpenCompetition;
+            native.Recent.IsEnabled = recent.Count > 0;
+            if (recent.Count == 0)
+            {
+                native.Recent.Menu = null;
+                return;
+            }
+
+            var recentMenu = native.Recent.Menu ??= new NativeMenu();
+            recentMenu.Items.Clear();
+            foreach (var competition in recent)
+            {
+                var item = new NativeMenuItem(RecentCompetitionHeader(competition));
+                item.Click += (_, _) => OpenCompetition(competition);
+                recentMenu.Add(item);
+            }
+            return;
+        }
+
+        OpenCompetitionMenu.IsEnabled = hasCompetitions;
+        OpenCompetitionMenu.Header = openHeader;
+        CloseCompetitionMenu.IsEnabled = hasOpenCompetition;
         RecentCompetitionsMenu.Items.Clear();
         foreach (var competition in recent)
         {
-            var item = new MenuItem { Header = $"{competition.Name} · {competition.DisplayDate}" };
+            var item = new MenuItem { Header = RecentCompetitionHeader(competition) };
             item.Click += (_, _) => OpenCompetition(competition);
             RecentCompetitionsMenu.Items.Add(item);
         }
         RecentCompetitionsMenu.IsEnabled = recent.Count > 0;
     }
 
-    private async void ChooseCompetition(object? sender, RoutedEventArgs e)
-    {
-        await ShowRegistrationDialog(async () =>
+    private static string RecentCompetitionHeader(Competition competition) => $"{competition.Name} · {competition.DisplayDate}";
+
+    private async void ChooseCompetition(object? sender, RoutedEventArgs e) => await ChooseCompetitionAsync();
+
+    private Task ChooseCompetitionAsync() =>
+        ShowRegistrationDialog(async () =>
         {
             var dialog = new CompetitionPickerDialog(_store.GetCompetitions(), _event?.Id);
             if (await dialog.ShowDialog<Competition?>(this) is { } selection)
                 OpenCompetition(selection);
         });
-    }
 
     private void OpenCompetition(Competition competition)
     {
@@ -95,7 +151,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CloseCompetition(object? sender, RoutedEventArgs e)
+    private void CloseCompetition(object? sender, RoutedEventArgs e) => CloseCurrentCompetition();
+
+    private void CloseCurrentCompetition()
     {
         _event = null;
         Title = "Відмітка";
@@ -186,16 +244,16 @@ public partial class MainWindow : Window
         && (query.Length == 0 || row.FamilyName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
             || row.Chip?.Contains(query, StringComparison.Ordinal) == true);
 
-    private async void CreateCompetition(object? sender, RoutedEventArgs e)
-    {
-        await ShowRegistrationDialog(async () =>
+    private async void CreateCompetition(object? sender, RoutedEventArgs e) => await CreateCompetitionAsync();
+
+    private Task CreateCompetitionAsync() =>
+        ShowRegistrationDialog(async () =>
         {
             var dialog = new CompetitionDialog(_store);
             var id = await dialog.ShowDialog<long?>(this);
             if (id.HasValue && _store.GetCompetitions().FirstOrDefault(item => item.Id == id.Value) is { } competition)
                 OpenCompetition(competition);
         });
-    }
 
     private void CreateCourse(object? sender, RoutedEventArgs e)
     {

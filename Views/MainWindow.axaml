@@ -34,7 +34,7 @@
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,*">
-    <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="0,0,0,1" Padding="8,2">
+    <Border x:Name="CompetitionMenuBar" Background="White" BorderBrush="#D8E2DA" BorderThickness="0,0,0,1" Padding="8,2">
       <Menu>
         <MenuItem Header="Змагання">
           <MenuItem x:Name="NewCompetitionMenu" Header="Нове змагання…" Click="CreateCompetition" />
