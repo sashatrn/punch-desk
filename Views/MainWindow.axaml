@@ -120,15 +120,23 @@
             <TextBlock x:Name="ParticipantsHint" Grid.Row="2" Classes="muted" TextWrapping="Wrap" />
             <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
               <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-                <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="False"
+                <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="True"
+                          CanUserReorderColumns="True" CanUserResizeColumns="True" IsMultiSortEnabled="False"
+                          SortCycleMode="AscendingDescending" OwnsSortDescriptions="True" Sorting="SortParticipants"
+                          HorizontalScrollBarVisibility="Auto"
                           CellEditEnded="ParticipantEdited" SelectionChanged="ParticipantSelected"
                           AutomationProperties.Name="Таблиця учасників">
                   <DataGrid.Columns>
-                    <DataGridTextColumn Header="Прізвище" Width="1.3*" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="Ім’я" Width="*" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="Клуб / команда" Width="1.4*" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
-                    <DataGridTextColumn Header="№ чипа" Width="108" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn ColumnKey="family-name" Header="Прізвище" Width="220"
+                                        SortMemberPath="FamilyName" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn ColumnKey="given-name" Header="Ім’я" Width="160"
+                                        SortMemberPath="GivenName" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn ColumnKey="group" Header="Група" Width="90"
+                                        SortMemberPath="ClassName" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn ColumnKey="club" Header="Клуб / команда" Width="215"
+                                        SortMemberPath="Club" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="108"
+                                        SortMemberPath="Chip" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
                   </DataGrid.Columns>
                 </DataGrid>
               </Border>
@@ -177,15 +185,16 @@
               <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                 <Grid>
                   <DataGrid x:Name="ReadoutsGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                            CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
                             SelectionMode="Single" CanUserSortColumns="False" SelectionChanged="JournalReadoutSelected"
                             AutomationProperties.Name="Журнал зчитувань">
                     <DataGrid.Columns>
-                      <DataGridTextColumn Header="Зчитано" Width="108" Binding="{Binding ReceivedLabel, DataType=views:ReadoutListRow}" />
-                      <DataGridTextColumn Header="Джерело" Width="84" Binding="{Binding SourceLabel, DataType=views:ReadoutListRow}" />
-                      <DataGridTextColumn Header="№ чипа" Width="94" Binding="{Binding ChipLabel, DataType=views:ReadoutListRow}" />
-                      <DataGridTextColumn Header="Учасник" Width="*" MinWidth="124" Binding="{Binding ParticipantLabel, DataType=views:ReadoutListRow}" />
-                      <DataGridTextColumn Header="Група" Width="92" Binding="{Binding ClassLabel, DataType=views:ReadoutListRow}" />
-                      <DataGridTextColumn Header="КП" Width="50" Binding="{Binding PunchCount, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn ColumnKey="received" Header="Зчитано" Width="108" Binding="{Binding ReceivedLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn ColumnKey="source" Header="Джерело" Width="84" Binding="{Binding SourceLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="94" Binding="{Binding ChipLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn ColumnKey="participant" Header="Учасник" Width="136" MinWidth="124" Binding="{Binding ParticipantLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn ColumnKey="group" Header="Група" Width="92" Binding="{Binding ClassLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTextColumn ColumnKey="punch-count" Header="КП" Width="50" Binding="{Binding PunchCount, DataType=views:ReadoutListRow}" />
                     </DataGrid.Columns>
                   </DataGrid>
                   <TextBlock x:Name="ReadoutsEmpty" Classes="muted" Text="Зчитувань ще немає."

@@ -25,14 +25,15 @@
     </Grid>
     <Border Grid.Row="2" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
       <DataGrid x:Name="Preview" AutoGenerateColumns="False" CanUserSortColumns="False" CellEditEnded="PreviewEdited"
+                CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
                 AutomationProperties.Name="Попередній перегляд учасників">
         <DataGrid.Columns>
-          <DataGridTextColumn Header="Прізвище" Width="*" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-          <DataGridTextColumn Header="Ім’я" Width="*" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-          <DataGridTextColumn Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
-          <DataGridTextColumn Header="Клуб / команда" Width="*" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
-          <DataGridTextColumn Header="№ чипа" Width="100" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
-          <DataGridTemplateColumn Header="Перевірка" Width="1.7*" IsReadOnly="True">
+          <DataGridTextColumn ColumnKey="family-name" Header="Прізвище" Width="150" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTextColumn ColumnKey="given-name" Header="Ім’я" Width="130" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTextColumn ColumnKey="group" Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTextColumn ColumnKey="club" Header="Клуб / команда" Width="160" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="100" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTemplateColumn ColumnKey="validation" Header="Перевірка" Width="265" IsReadOnly="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="data:ParticipantRow">
                 <TextBlock Classes="error" Text="{Binding Error}" VerticalAlignment="Center" Margin="8,4" />

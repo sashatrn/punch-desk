@@ -43,6 +43,10 @@ public sealed partial class EventStore
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 navigation_collapsed INTEGER NOT NULL CHECK(navigation_collapsed IN (0, 1))
             );
+            CREATE TABLE IF NOT EXISTS grid_layouts (
+                grid_key TEXT NOT NULL PRIMARY KEY,
+                layout TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS recent_competitions (
                 competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
                 opened_order INTEGER NOT NULL
@@ -101,6 +105,23 @@ public sealed partial class EventStore
             INSERT INTO desktop_preferences(id, navigation_collapsed) VALUES (1, $collapsed)
             ON CONFLICT(id) DO UPDATE SET navigation_collapsed = excluded.navigation_collapsed
             """, ("$collapsed", collapsed ? 1 : 0));
+        command.ExecuteNonQuery();
+    }
+
+    internal string? GetGridLayout(string gridKey)
+    {
+        using var connection = Open();
+        using var command = Command(connection, "SELECT layout FROM grid_layouts WHERE grid_key = $grid", ("$grid", gridKey));
+        return command.ExecuteScalar() as string;
+    }
+
+    internal void SaveGridLayout(string gridKey, string layout)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            INSERT INTO grid_layouts(grid_key, layout) VALUES ($grid, $layout)
+            ON CONFLICT(grid_key) DO UPDATE SET layout = excluded.layout
+            """, ("$grid", gridKey), ("$layout", layout));
         command.ExecuteNonQuery();
     }
 
@@ -358,7 +379,7 @@ public sealed partial class EventStore
         return classes;
     }
 
-    private static int? ParseChip(string? value) =>
+    internal static int? ParseChip(string? value) =>
         int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var chip) && chip > 0
             ? chip : null;
 

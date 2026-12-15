@@ -630,6 +630,172 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal(otherCourse, Assert.Single(store.GetCourses(otherRace)));
     }
 
+    [AvaloniaFact]
+    public async Task AllThreeTablesRestoreTheirOwnColumnLayout()
+    {
+        var store = new EventStore(DatabasePath);
+        CreateRace(store, "Змагання");
+        var window = new MainWindow(store);
+        window.Show();
+        double participantChipWidth;
+        try
+        {
+            await FlushUi();
+            var participants = Field<DataGrid>(window, "ParticipantsGrid");
+            var chip = Column(participants, "chip");
+            var chipHeader = Header(participants, chip);
+            var resize = chipHeader.TranslatePoint(new Point(chipHeader.Bounds.Width - 2, chipHeader.Bounds.Height / 2), window)!.Value;
+            await DragHeader(window, resize, resize + new Vector(43, 0));
+            participantChipWidth = chip.Width.Value;
+            Assert.True(participantChipWidth > 108);
+
+            chipHeader = Header(participants, chip);
+            var original = chipHeader.TranslatePoint(new Rect(chipHeader.Bounds.Size).Center, window)!.Value;
+            var firstHeader = Header(participants, Column(participants, "family-name"));
+            var destination = firstHeader.TranslatePoint(new Point(8, firstHeader.Bounds.Height / 2), window)!.Value;
+            await DragHeader(window, original, destination);
+            Assert.Equal(0, chip.DisplayIndex);
+            ClickField(window, "ReadoutsNav");
+            var readouts = Field<DataGrid>(window, "ReadoutsGrid");
+            ChangeColumnLayout(readouts, "chip", 1, 163);
+            ClickField(window, "ParticipantsNav");
+            var preview = await OpenExcelPreview(window);
+            ChangeColumnLayout(Field<DataGrid>(preview, "Preview"), "chip", 2, 172);
+            Click(preview, "Скасувати");
+            await FlushUi();
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        var reopened = new MainWindow(new EventStore(DatabasePath));
+        reopened.Show();
+        try
+        {
+            AssertColumnLayout(Field<DataGrid>(reopened, "ParticipantsGrid"), "chip", 0, participantChipWidth);
+            ClickField(reopened, "ReadoutsNav");
+            AssertColumnLayout(Field<DataGrid>(reopened, "ReadoutsGrid"), "chip", 1, 163);
+            ClickField(reopened, "ParticipantsNav");
+            var preview = await OpenExcelPreview(reopened);
+            var grid = Field<DataGrid>(preview, "Preview");
+            AssertColumnLayout(grid, "chip", 2, 172);
+            var row = Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource));
+            Assert.Equal("Коваль", row.FamilyName);
+            Assert.Equal("25", row.Chip);
+            Click(preview, "Скасувати");
+            await FlushUi();
+        }
+        finally
+        {
+            reopened.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ParticipantHeaderSortsChipNumbersAndKeepsEmptyChipsLastAfterFilteringAndEditing()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Змагання");
+        store.AddParticipants(race,
+        [
+            new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21", Chip = "12" },
+            new ParticipantRow { FamilyName = "Ковальчук", GivenName = "Ірина", ClassName = "Ж21", Chip = "" },
+            new ParticipantRow { FamilyName = "Коваленко", GivenName = "Софія", ClassName = "Ж21", Chip = "2" },
+            new ParticipantRow { FamilyName = "Мельник", GivenName = "Марія", ClassName = "Ж21", Chip = "101" }
+        ]);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            await FlushUi();
+            var grid = Field<DataGrid>(window, "ParticipantsGrid");
+            var chip = Column(grid, "chip");
+            await ClickHeader(window, grid, chip);
+            Assert.Equal(["2", "12", "101", ""], grid.CollectionView.Cast<ParticipantRow>().Select(row => row.Chip));
+
+            await ClickHeader(window, grid, chip);
+            Assert.Equal(["101", "12", "2", ""], grid.CollectionView.Cast<ParticipantRow>().Select(row => row.Chip));
+
+            var search = Field<TextBox>(window, "ParticipantSearch");
+            search.Text = "Ков";
+            await FlushUi();
+            Assert.Equal(["12", "2", ""], grid.CollectionView.Cast<ParticipantRow>().Select(row => row.Chip));
+
+            var withoutChip = Field<CheckBox>(window, "WithoutChip");
+            withoutChip.IsChecked = true;
+            Assert.Equal("", Assert.Single(grid.CollectionView.Cast<ParticipantRow>()).Chip);
+            withoutChip.IsChecked = false;
+            search.Clear();
+            await FlushUi();
+            Assert.Equal(["101", "12", "2", ""], grid.CollectionView.Cast<ParticipantRow>().Select(row => row.Chip));
+
+            grid.SelectedIndex = 1;
+            grid.CurrentColumn = chip;
+            Assert.True(grid.BeginEdit());
+            await FlushUi();
+            Assert.Single(grid.GetVisualDescendants().OfType<TextBox>()).Text = "250";
+            Assert.True(grid.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true));
+            await FlushUi();
+            Assert.Equal(["250", "101", "2", ""], grid.CollectionView.Cast<ParticipantRow>().Select(row => row.Chip));
+            Assert.Equal("Коваль", Assert.IsType<ParticipantRow>(grid.SelectedItem).FamilyName);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static async Task<ImportDialog> OpenExcelPreview(Window window)
+    {
+        await window.Clipboard!.SetTextAsync("Прізвище\tІм’я\tГрупа\tЧип\nКоваль\tМарія\tЖ21\t25");
+        ClickField(window, "PasteButton");
+        await FlushUi();
+        return Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
+    }
+
+    private static DataGridColumn Column(DataGrid grid, string key) =>
+        Assert.Single(grid.Columns, column => Equals(key, column.ColumnKey));
+
+    private static void ChangeColumnLayout(DataGrid grid, string key, int displayIndex, double width)
+    {
+        Assert.True(grid.CanUserReorderColumns);
+        Assert.True(grid.CanUserResizeColumns);
+        var column = Column(grid, key);
+        column.DisplayIndex = displayIndex;
+        column.Width = new DataGridLength(width);
+    }
+
+    private static void AssertColumnLayout(DataGrid grid, string key, int displayIndex, double width)
+    {
+        var column = Column(grid, key);
+        Assert.Equal(displayIndex, column.DisplayIndex);
+        Assert.Equal(DataGridLengthUnitType.Pixel, column.Width.UnitType);
+        Assert.Equal(width, column.Width.Value, precision: 2);
+    }
+
+    private static async Task ClickHeader(Window window, DataGrid grid, DataGridColumn column)
+    {
+        var header = Header(grid, column);
+        var point = header.TranslatePoint(new Rect(header.Bounds.Size).Center, window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        await FlushUi();
+    }
+
+    private static DataGridColumnHeader Header(DataGrid grid, DataGridColumn column) =>
+        Assert.Single(grid.GetVisualDescendants().OfType<DataGridColumnHeader>(), header => Equals(header.Content, column.Header));
+
+    private static async Task DragHeader(Window window, Point from, Point to)
+    {
+        window.MouseMove(from);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + (to - from) / 2, RawInputModifiers.LeftMouseButton);
+        window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(to, MouseButton.Left);
+        await FlushUi();
+    }
+
     private static long CreateRace(EventStore store, string name)
     {
         var race = store.AddCompetition(name, new DateOnly(2026, 12, 14));

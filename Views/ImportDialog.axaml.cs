@@ -22,6 +22,7 @@ public partial class ImportDialog : Window
         _eventId = eventId;
         _table = table;
         InitializeComponent();
+        GridColumnLayout.Attach(this, Preview, store, "excel-preview");
         _mapping = [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource];
         HasHeader.IsChecked = table.HasHeader;
         HasHeader.IsCheckedChanged += (_, _) => LoadColumns();

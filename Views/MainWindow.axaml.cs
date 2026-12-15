@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.DataGridSorting;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -25,6 +27,8 @@ public partial class MainWindow : Window
     {
         _store = store;
         InitializeComponent();
+        GridColumnLayout.Attach(this, ParticipantsGrid, store, "participants");
+        GridColumnLayout.Attach(this, ReadoutsGrid, store, "readouts");
         if (OperatingSystem.IsMacOS())
         {
             _nativeCompetitionMenu = InstallNativeCompetitionMenu();
@@ -255,11 +259,35 @@ public partial class MainWindow : Window
         var query = ParticipantSearch.Text?.Trim() ?? "";
         var withoutChip = WithoutChip.IsChecked == true;
         var visible = _participants.Where(row => MatchesParticipant(row, query, withoutChip)).ToArray();
+        var selectedId = select ?? (ParticipantsGrid.SelectedItem as ParticipantRow)?.Id;
         ParticipantsGrid.ItemsSource = visible;
-        if (visible.FirstOrDefault(participant => participant.Id == select) is { } selected)
+        if (visible.FirstOrDefault(participant => participant.Id == selectedId) is { } selected)
             ParticipantsGrid.SelectedItem = selected;
         ParticipantCount.Text = query.Length > 0 || withoutChip
             ? $"Показано {visible.Length} з {_participants.Count}" : $"Учасників: {_participants.Count}";
+    }
+
+    private void SortParticipants(object? sender, DataGridColumnEventArgs e)
+    {
+        if (e.Column.SortMemberPath != nameof(ParticipantRow.Chip))
+            return;
+
+        e.Handled = true;
+        var descending = e.Column.SortDirection == ListSortDirection.Ascending;
+        var direction = descending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        var comparer = Comparer<ParticipantRow>.Create((left, right) => CompareParticipantChips(left, right, descending));
+        ParticipantsGrid.SortingModel.Apply([new SortingDescriptor(e.Column.ColumnKey, direction, e.Column.SortMemberPath, comparer)]);
+    }
+
+    private static int CompareParticipantChips(ParticipantRow? left, ParticipantRow? right, bool descending)
+    {
+        var leftChip = EventStore.ParseChip(left?.Chip);
+        var rightChip = EventStore.ParseChip(right?.Chip);
+        if (leftChip is { } leftNumber && rightChip is { } rightNumber)
+            return leftNumber.CompareTo(rightNumber);
+
+        // The grid reverses the comparison for descending order, including the empty values.
+        return descending ? leftChip.HasValue.CompareTo(rightChip.HasValue) : rightChip.HasValue.CompareTo(leftChip.HasValue);
     }
 
     private static bool MatchesParticipant(ParticipantRow row, string query, bool withoutChip) =>
