@@ -1,0 +1,15 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.ResultScoringDialog" Title="Нарахування балів" Width="400"
+        SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="22" Spacing="12">
+    <TextBlock Classes="section" Text="Нарахування балів" />
+    <ComboBox x:Name="Scoring" HorizontalAlignment="Stretch" AutomationProperties.Name="Правило нарахування балів">
+      <ComboBoxItem Content="Без балів" />
+      <ComboBoxItem Content="1000 балів лідеру" />
+    </ComboBox>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button x:Name="SaveScoring" Classes="primary" Content="Зберегти" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </StackPanel>
+</Window>

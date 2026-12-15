@@ -1,0 +1,202 @@
+using System.Net;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Microsoft.Data.Sqlite;
+using PunchDesk.Data;
+using PunchDesk.LiveResults;
+using PunchDesk.Views;
+using Xunit;
+
+namespace PunchDesk.Tests;
+
+public sealed class LiveResultsTests : IDisposable
+{
+    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("punchdesk-results-");
+    private static readonly DateOnly RaceDate = new(2027, 4, 17);
+    private static readonly DateTimeOffset Start = new(2027, 4, 17, 11, 0, 0, TimeSpan.FromHours(3));
+    private string DatabasePath => Path.Combine(_directory.FullName, "test.db");
+
+    [Fact]
+    public void MigratesExistingCompetitionsAndPersistsTheScoringRulePerCompetition()
+    {
+        var store = new EventStore(DatabasePath);
+        var first = store.AddCompetition("Перший старт", RaceDate);
+        var second = store.AddTestCompetition("Другий старт", RaceDate);
+        store.RememberCompetition(second);
+
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE competitions DROP COLUMN result_scoring";
+            command.ExecuteNonQuery();
+        }
+
+        store = new EventStore(DatabasePath);
+        Assert.All(store.GetCompetitions(), race => Assert.Equal(ResultScoring.None, race.Scoring));
+        store.SetResultScoring(second, ResultScoring.ThousandPoints);
+        store = new EventStore(DatabasePath);
+        Assert.Equal(ResultScoring.ThousandPoints, Assert.Single(store.GetRecentCompetitions()).Scoring);
+        Assert.Equal(ResultScoring.None, store.GetResults(first)!.Competition.Scoring);
+        Assert.True(store.GetResults(second)!.Competition.IsTest);
+    }
+
+    [Fact]
+    public void ResultsChooseLatestValidReadoutRankTiesAndCheckEachClassIndependently()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        store.SetResultScoring(competition, ResultScoring.ThousandPoints);
+        store.AddReadout(competition, Readout(101, minutes: 27));
+        store.AddReadout(competition, Readout(101, minutes: 20) with { ReceivedAt = Start.AddHours(1) });
+        store.AddReadout(competition, Readout(101, minutes: 15, missingControl: true) with { ReceivedAt = Start.AddHours(2) });
+        store.AddReadout(competition, Readout(102, minutes: 20));
+        store.AddReadout(competition, Readout(103, minutes: 25));
+        store.AddReadout(competition, Readout(104, minutes: 5));
+        store.AddReadout(competition, Readout(105, minutes: 0));
+        store.AddReadout(competition, Readout(106, minutes: 15) with { Finish = null });
+
+        var results = store.GetResults(competition)!;
+        var first = Assert.Single(results.Groups, group => group.Name == "Ж21").Rows;
+        Assert.Equal([1, 1, 3, null, null], first.Select(row => row.Place));
+        Assert.Equal([1000, 1000, 800, null, null], first.Select(row => row.Points));
+        Assert.Equal(TimeSpan.FromMinutes(20), Assert.Single(first, row => row.Name == "Коваль Ірина").Elapsed);
+        Assert.Equal(TimeSpan.FromMinutes(5), first[2].Behind);
+        Assert.Equal(ReadoutStatus.InvalidTime, Assert.Single(first, row => row.Name.StartsWith("Нечай")).Status);
+        Assert.Equal(ReadoutStatus.Incomplete, Assert.Single(first, row => row.Name.StartsWith("Ткач")).Status);
+        var second = Assert.Single(Assert.Single(results.Groups, group => group.Name == "Ж35").Rows);
+        Assert.Equal(1, second.Place);
+        Assert.Equal(1000, second.Points);
+    }
+
+    [AvaloniaFact]
+    public async Task ResultsMenuSavesAndReopensTheSelectedScoringMode()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            OpenScoringDialog(window);
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
+            var choices = Assert.IsType<ComboBox>(dialog.FindControl<ComboBox>("Scoring"));
+            Assert.Equal(0, choices.SelectedIndex);
+            choices.SelectedIndex = 1;
+            dialog.FindControl<Button>("SaveScoring")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Equal(ResultScoring.ThousandPoints, store.GetResults(competition)!.Competition.Scoring);
+
+            OpenScoringDialog(window);
+            var reopened = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
+            Assert.Equal(1, reopened.FindControl<ComboBox>("Scoring")!.SelectedIndex);
+            reopened.Close();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void OpenScoringDialog(MainWindow window)
+    {
+        if (NativeMenu.GetMenu(window) is not { } menu)
+        {
+            window.FindControl<MenuItem>("ResultScoringMenu")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            return;
+        }
+
+        var results = Assert.Single(menu.Items.OfType<NativeMenuItem>(), item => item.Header == "Результати");
+        var scoring = Assert.Single(results.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == "Нарахування балів…");
+        Assert.True(scoring.IsEnabled);
+        ((INativeMenuItemExporterEventsImplBridge)scoring).RaiseClicked();
+    }
+
+    [Fact]
+    public async Task OpenWebReportTracksSharedSimulationJournalScoringAndRollback()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        await using var server = await LiveResultsServer.StartAsync(store);
+        using var client = new HttpClient { BaseAddress = server.GetAddress(competition) };
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal("127.0.0.1", client.BaseAddress.Host);
+        Assert.Contains("Живі результати", await client.GetStringAsync("", token));
+        Assert.Contains("standings", await client.GetStringAsync("/assets/results.js", token));
+        Assert.Contains("iof-reports", await client.GetStringAsync("/assets/results.css", token));
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "standings"))
+        {
+            request.Headers.Host = "example.org";
+            using var reply = await client.SendAsync(request, token);
+            Assert.Equal(HttpStatusCode.BadRequest, reply.StatusCode);
+        }
+
+        var before = await Standings(client);
+        Assert.Empty(before.GetProperty("groups").EnumerateArray());
+        Assert.False(before.GetProperty("showPoints").GetBoolean());
+
+        var (run, _) = store.StartReadoutSimulation(competition, Readout(101, minutes: 25));
+        var first = await Standings(client);
+        Assert.Equal(1, first.GetProperty("groups")[0].GetProperty("rows")[0].GetProperty("place").GetInt32());
+        Assert.True(first.GetProperty("simulated").GetBoolean());
+
+        store.SetResultScoring(competition, ResultScoring.ThousandPoints);
+        store.AddSimulatedReadout(competition, run, Readout(102, minutes: 20));
+        store.AddSimulatedReadout(competition, run, Readout(103, minutes: 18, missingControl: true));
+        store.AddSimulatedReadout(competition, run, Readout(104, minutes: 10), useUnregisteredChip: true);
+        var changed = await Standings(client);
+        Assert.True(changed.GetProperty("showPoints").GetBoolean());
+        var rows = Assert.Single(changed.GetProperty("groups").EnumerateArray()).GetProperty("rows");
+        Assert.Equal(3, rows.GetArrayLength());
+        Assert.Equal("Савчук Олена", rows[0].GetProperty("name").GetString());
+        Assert.Equal(1000, rows[0].GetProperty("points").GetInt32());
+        Assert.Equal(2, rows[1].GetProperty("place").GetInt32());
+        Assert.Equal("+05:00", rows[1].GetProperty("behind").GetString());
+        Assert.Equal(800, rows[1].GetProperty("points").GetInt32());
+        Assert.Equal("Помилки на дистанції", rows[2].GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, rows[2].GetProperty("place").ValueKind);
+        Assert.Equal(JsonValueKind.Null, rows[2].GetProperty("points").ValueKind);
+
+        store.AddReadout(competition, Readout(102, minutes: 21));
+        Assert.Equal(4, store.RollbackSimulatedReadouts(competition));
+        var rollback = await Standings(client);
+        Assert.False(rollback.GetProperty("simulated").GetBoolean());
+        var real = Assert.Single(rollback.GetProperty("groups")[0].GetProperty("rows").EnumerateArray());
+        Assert.Equal("21:00", real.GetProperty("time").GetString());
+        Assert.Equal("Савчук Олена", real.GetProperty("name").GetString());
+    }
+
+    private static async Task<JsonElement> Standings(HttpClient client)
+    {
+        using var document = JsonDocument.Parse(await client.GetStringAsync("standings", TestContext.Current.CancellationToken));
+        return document.RootElement.Clone();
+    }
+
+    private static long CreateCompetition(EventStore store)
+    {
+        var id = store.AddCompetition("Весняний старт", RaceDate);
+        store.AddCourse(id, "Середня", "31 42");
+        var course = Assert.Single(store.GetCourses(id));
+        store.AddClass(id, "Ж21", course.Id);
+        store.AddClass(id, "Ж35", course.Id);
+        store.AddParticipants(id,
+        [
+            new() { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Ж21", Club = "Компас", Chip = "101" },
+            new() { FamilyName = "Савчук", GivenName = "Олена", ClassName = "Ж21", Chip = "102" },
+            new() { FamilyName = "Лисенко", GivenName = "Ольга", ClassName = "Ж21", Chip = "103" },
+            new() { FamilyName = "Петренко", GivenName = "Ганна", ClassName = "Ж35", Chip = "104" },
+            new() { FamilyName = "Нечай", GivenName = "Катерина", ClassName = "Ж21", Chip = "105" },
+            new() { FamilyName = "Ткач", GivenName = "Єва", ClassName = "Ж21", Chip = "106" }
+        ]);
+        return id;
+    }
+
+    private static CardReadoutInput Readout(int chip, int minutes, bool missingControl = false) =>
+        new(chip, Start.AddMinutes(minutes + 1), Start, Start.AddMinutes(minutes),
+            missingControl ? [new(31, null)] : [new(31, null), new(42, null)]);
+
+    public void Dispose() => _directory.Delete(recursive: true);
+}

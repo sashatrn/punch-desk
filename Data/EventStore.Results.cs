@@ -1,0 +1,97 @@
+using Microsoft.Data.Sqlite;
+
+namespace PunchDesk.Data;
+
+public sealed partial class EventStore
+{
+    private static void InitializeResults(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var column = Command(connection,
+            "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'result_scoring'");
+        column.Transaction = transaction;
+        if (column.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection,
+                "ALTER TABLE competitions ADD COLUMN result_scoring TEXT NOT NULL DEFAULT 'none'");
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
+    }
+
+    public void SetResultScoring(long eventId, ResultScoring scoring)
+    {
+        var code = scoring switch
+        {
+            ResultScoring.None => "none",
+            ResultScoring.ThousandPoints => "regular",
+            _ => throw new ArgumentOutOfRangeException(nameof(scoring))
+        };
+        using var connection = Open();
+        using var command = Command(connection,
+            "UPDATE competitions SET result_scoring = $scoring WHERE id = $event",
+            ("$scoring", code), ("$event", eventId));
+        if (command.ExecuteNonQuery() != 1)
+            throw new RegistrationException("Змагання вже немає в базі.");
+    }
+
+    private static ResultScoring ReadScoring(string code) => code switch
+    {
+        "none" => ResultScoring.None,
+        "regular" => ResultScoring.ThousandPoints,
+        _ => throw new RegistrationException($"Невідоме правило нарахування балів «{code}».")
+    };
+
+    internal ResultSnapshot? GetResults(long eventId)
+    {
+        Competition competition;
+        var readouts = new List<ResultReadout>();
+        using (var connection = Open())
+        using (var transaction = connection.BeginTransaction(deferred: true))
+        {
+            using (var query = Command(connection,
+                       "SELECT id, name, race_date, is_test, result_scoring FROM competitions WHERE id = $event",
+                       ("$event", eventId)))
+            {
+                query.Transaction = transaction;
+                using var reader = query.ExecuteReader();
+                if (!reader.Read())
+                    return null;
+                competition = ReadCompetition(reader);
+            }
+
+            using var command = Command(connection, """
+                SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
+                       g.id, g.name, c.id, c.name, c.controls, r.start_at, r.finish_at,
+                       s.readout_id IS NOT NULL, punch.code, punch.punched_at
+                FROM card_readouts r
+                JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
+                JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
+                JOIN courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
+                LEFT JOIN simulated_readouts s ON s.readout_id = r.id
+                LEFT JOIN card_punches punch ON punch.readout_id = r.id
+                WHERE r.competition_id = $event
+                ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
+                """, ("$event", eventId));
+            command.Transaction = transaction;
+            using var rows = command.ExecuteReader();
+            ResultReadout? readout = null;
+            while (rows.Read())
+            {
+                var id = rows.GetInt64(0);
+                if (readout?.Id != id)
+                {
+                    var course = new Course(rows.GetInt64(6), rows.GetString(7), rows.GetString(8));
+                    readout = new ResultReadout(id, rows.GetInt64(1), rows.GetString(2), rows.GetString(3),
+                        rows.GetInt64(4), rows.GetString(5), course, ReadTimestamp(rows, 9), ReadTimestamp(rows, 10),
+                        rows.GetBoolean(11), []);
+                    readouts.Add(readout);
+                }
+
+                if (!rows.IsDBNull(12))
+                    readout.Punches.Add(new CardPunch(rows.GetInt32(12), ReadTimestamp(rows, 13)));
+            }
+        }
+
+        return IndividualResults.Build(competition, readouts);
+    }
+}

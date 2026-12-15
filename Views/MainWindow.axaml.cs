@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         UnlinkedReadoutsOnly.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
         _readoutSimulationTimer.Tick += SimulationTick;
         Closed += (_, _) => EndReadoutSimulation();
+        Closed += async (_, _) => await CloseLiveResults();
         SetNavigationMode(_store.GetNavigationCollapsed());
 
         var recent = _store.GetRecentCompetitions();
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
             {
                 Menu = new NativeMenu { create, createTest, open, close, new NativeMenuItemSeparator(), recent }
             },
+            CreateNativeResultsMenu(),
             CreateNativeTestingMenu()
         });
         return (open, close, recent);
@@ -80,6 +82,7 @@ public partial class MainWindow : Window
     {
         var hasCompetitions = _store.GetCompetitions().Count > 0;
         var hasOpenCompetition = _event is not null;
+        UpdateResultsMenu(hasOpenCompetition);
         var openHeader = hasOpenCompetition ? "Відкрити інше…" : "Відкрити змагання…";
         var recent = _store.GetRecentCompetitions();
         OpenCompetitionButton.IsEnabled = hasCompetitions;

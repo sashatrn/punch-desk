@@ -23,16 +23,19 @@ public partial class ReadoutDetails : UserControl
 
     internal void ShowReadout(CardReadout readout, IReadOnlyList<CardPunch> punches, Course? course)
     {
-        var rows = CourseCheck.Compare(course, punches);
+        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches);
+        var rows = assessment.Comparison;
         var issues = new List<string>();
         if (readout.Start is null)
             issues.Add("Немає старту");
         if (readout.Finish is null)
             issues.Add("Немає фінішу");
 
-        var elapsed = readout.Finish - readout.Start;
+        var elapsed = assessment.Elapsed;
         if (elapsed < TimeSpan.Zero)
             issues.Add("Фініш раніше за старт");
+        else if (elapsed == TimeSpan.Zero)
+            issues.Add("Старт і фініш мають однаковий час");
 
         var missing = rows.Where(row => row.Match == PunchMatch.Missing).Select(row => row.ExpectedCode).ToArray();
         var outOfOrder = rows.Where(row => row.Match == PunchMatch.OutOfOrder && row.ExpectedCode.HasValue)
@@ -42,13 +45,13 @@ public partial class ReadoutDetails : UserControl
         if (outOfOrder.Length > 0)
             issues.Add($"Поза порядком КП {string.Join(", ", outOfOrder)}");
 
-        var status = (readout.ParticipantId, course, elapsed) switch
+        var status = assessment.Status switch
         {
-            (null, _, _) => "Чип не прив’язано",
-            (_, null, _) => "Дистанцію не призначено",
-            (_, _, null) => "Неповна зчитка",
-            _ when elapsed < TimeSpan.Zero => "Перевірте час старту й фінішу",
-            _ when missing.Length > 0 || outOfOrder.Length > 0 => "Помилки на дистанції",
+            ReadoutStatus.Unlinked => "Чип не прив’язано",
+            ReadoutStatus.NoCourse => "Дистанцію не призначено",
+            ReadoutStatus.Incomplete => "Неповна зчитка",
+            ReadoutStatus.InvalidTime => "Перевірте час старту й фінішу",
+            ReadoutStatus.CourseError => "Помилки на дистанції",
             _ => "Дистанцію пройдено"
         };
         SetStatus(status, isIssue: issues.Count > 0 || course is null);

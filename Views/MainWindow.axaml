@@ -44,6 +44,10 @@
           <Separator />
           <MenuItem x:Name="RecentCompetitionsMenu" Header="Недавні" />
         </MenuItem>
+        <MenuItem Header="Результати">
+          <MenuItem x:Name="OpenLiveResultsMenu" Header="Відкрити живі результати" Click="ShowLiveResults" />
+          <MenuItem x:Name="ResultScoringMenu" Header="Нарахування балів…" Click="ChangeResultScoring" />
+        </MenuItem>
         <MenuItem Header="Тестування" SubmenuOpened="TestingMenuOpened">
           <MenuItem x:Name="StartOrResumeSimulationMenu" Header="Запустити симуляцію" Click="StartOrResumeSimulation" IsEnabled="False" />
           <MenuItem x:Name="StopSimulationMenu" Header="Зупинити симуляцію" Click="StopSimulation" IsEnabled="False" />

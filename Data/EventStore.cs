@@ -19,7 +19,8 @@ public sealed partial class EventStore
         using var command = Command(connection, """
             CREATE TABLE IF NOT EXISTS competitions (
                 id INTEGER PRIMARY KEY, name TEXT NOT NULL, race_date TEXT NOT NULL,
-                is_test INTEGER NOT NULL DEFAULT 0 CHECK(is_test IN (0, 1))
+                is_test INTEGER NOT NULL DEFAULT 0 CHECK(is_test IN (0, 1)),
+                result_scoring TEXT NOT NULL DEFAULT 'none'
             );
             CREATE TABLE IF NOT EXISTS courses (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
@@ -55,6 +56,7 @@ public sealed partial class EventStore
         command.Transaction = transaction;
         command.ExecuteNonQuery();
         InitializeReadouts(connection, transaction);
+        InitializeResults(connection, transaction);
 
         using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'is_test'");
         column.Transaction = transaction;
@@ -71,11 +73,11 @@ public sealed partial class EventStore
     }
 
     public IReadOnlyList<Competition> GetCompetitions() => Read(
-        "SELECT id, name, race_date, is_test FROM competitions ORDER BY race_date DESC, id DESC",
+        "SELECT id, name, race_date, is_test, result_scoring FROM competitions ORDER BY race_date DESC, id DESC",
         ReadCompetition);
 
     public IReadOnlyList<Competition> GetRecentCompetitions() => Read("""
-        SELECT c.id, c.name, c.race_date, c.is_test FROM recent_competitions r
+        SELECT c.id, c.name, c.race_date, c.is_test, c.result_scoring FROM recent_competitions r
         JOIN competitions c ON c.id = r.competition_id
         ORDER BY r.opened_order DESC LIMIT 5
         """, ReadCompetition);
@@ -126,7 +128,11 @@ public sealed partial class EventStore
     }
 
     private static Competition ReadCompetition(SqliteDataReader row) => new(row.GetInt64(0), row.GetString(1),
-        DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture)) { IsTest = row.GetBoolean(3) };
+        DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture))
+    {
+        IsTest = row.GetBoolean(3),
+        Scoring = ReadScoring(row.GetString(4))
+    };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
         "SELECT id, name, controls FROM courses WHERE competition_id = $event ORDER BY name",

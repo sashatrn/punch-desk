@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Живі результати</title>
+  <link rel="stylesheet" href="/assets/results.css">
+  <script src="/assets/results.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header class="top-content">
+      <h1 id="event-name">Живі результати</h1>
+      <div class="header-row">
+        <span id="event-date"></span>
+        <span id="updated-at"></span>
+      </div>
+      <p id="simulation" hidden>Протокол містить тестові зчитування.</p>
+      <div class="toolbar">
+        <button id="auto-scroll" type="button" aria-pressed="false">Автопрокрутка</button>
+        <button id="fullscreen" type="button" aria-pressed="false" hidden>На весь екран</button>
+      </div>
+    </header>
+    <p id="connection" role="status">Завантаження результатів…</p>
+    <div id="groups"></div>
+  </main>
+</body>
+</html>
