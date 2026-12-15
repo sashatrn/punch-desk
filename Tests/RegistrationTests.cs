@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -101,6 +102,92 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal(3, reopened.Count);
             Assert.Equal("7654321", reopened[0].Chip);
             Assert.Equal("8123456", reopened[1].Chip);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task InvalidTypedCompetitionDateCannotSaveThePreviousSelection()
+    {
+        var store = new EventStore(DatabasePath);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "Створити змагання");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<CompetitionDialog>());
+            await FlushUi();
+
+            Field<TextBox>(dialog, "NameInput").Text = "Тестовий старт";
+            var picker = Field<CalendarDatePicker>(dialog, "DateInput");
+            Assert.Equal(DateTime.Today, picker.SelectedDate);
+            Assert.Equal(DayOfWeek.Monday, picker.FirstDayOfWeek);
+            var textBox = Assert.Single(picker.GetVisualDescendants().OfType<TextBox>());
+            var createButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.IsDefault);
+            var createPoint = createButton.TranslatePoint(new Rect(createButton.Bounds.Size).Center, dialog)!.Value;
+
+            Assert.True(textBox.Focus());
+            textBox.Text = "30.02.2028";
+            dialog.MouseDown(createPoint, MouseButton.Left);
+            await FlushUi();
+            dialog.MouseUp(createPoint, MouseButton.Left);
+
+            Assert.Contains("error", Field<TextBlock>(dialog, "DateHint").Classes);
+            Assert.Empty(store.GetCompetitions());
+
+            Assert.True(textBox.Focus());
+            textBox.Text = "29.02.2028";
+            dialog.MouseDown(createPoint, MouseButton.Left);
+            await FlushUi();
+            Assert.Equal(new DateTime(2028, 2, 29), picker.SelectedDate);
+            dialog.MouseUp(createPoint, MouseButton.Left);
+            await FlushUi();
+
+            Assert.Equal(new DateOnly(2028, 2, 29), Assert.Single(store.GetCompetitions()).Date);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CalendarSelectionReplacesAnInvalidTypedCompetitionDate()
+    {
+        var store = new EventStore(DatabasePath);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "Створити змагання");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<CompetitionDialog>());
+            await FlushUi();
+            Field<TextBox>(dialog, "NameInput").Text = "Тестовий старт";
+            var picker = Field<CalendarDatePicker>(dialog, "DateInput");
+            var textBox = Assert.Single(picker.GetVisualDescendants().OfType<TextBox>());
+            Assert.True(textBox.Focus());
+            textBox.Text = "30.02.2028";
+            var calendarButton = Assert.Single(picker.GetVisualDescendants().OfType<Button>(), button => button.Name == "PART_Button");
+            calendarButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await FlushUi();
+            Assert.True(picker.IsDropDownOpen);
+
+            var calendar = Assert.Single(dialog.GetVisualDescendants().OfType<Calendar>());
+            var selectedDate = DateTime.Today.AddDays(DateTime.Today.Day == 1 ? 1 : -1);
+            var day = Assert.Single(calendar.GetVisualDescendants().OfType<CalendarDayButton>(),
+                button => Equals(button.DataContext, selectedDate));
+            var dayPoint = day.TranslatePoint(new Rect(day.Bounds.Size).Center, dialog)!.Value;
+            dialog.MouseDown(dayPoint, MouseButton.Left);
+            dialog.MouseUp(dayPoint, MouseButton.Left);
+            await FlushUi();
+
+            Assert.False(picker.IsDropDownOpen);
+            Click(dialog, "Створити");
+            await FlushUi();
+            Assert.Equal(DateOnly.FromDateTime(selectedDate), Assert.Single(store.GetCompetitions()).Date);
         }
         finally
         {

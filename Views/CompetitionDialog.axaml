@@ -1,11 +1,26 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="PunchDesk.Views.CompetitionDialog" Title="Нове змагання" Width="430"
         SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="CalendarDatePicker#DateInput /template/ TextBox#PART_TextBox">
+      <Setter Property="AutomationProperties.Name" Value="Дата змагання" />
+    </Style>
+    <Style Selector="CalendarDatePicker#DateInput /template/ Button#PART_Button">
+      <Setter Property="AutomationProperties.Name" Value="Відкрити календар" />
+      <Setter Property="ToolTip.Tip" Value="Відкрити календар" />
+    </Style>
+  </Window.Styles>
   <StackPanel Margin="22" Spacing="11">
     <TextBlock Classes="section" Text="Нове змагання" />
-    <TextBox x:Name="NameInput" PlaceholderText="Назва змагання" AutomationProperties.Name="Назва змагання" />
-    <DatePicker x:Name="DateInput" DayFormat="dd" MonthFormat="MM" YearFormat="yyyy"
-                AutomationProperties.Name="Дата змагання" />
+    <TextBox x:Name="NameInput" MinHeight="34" PlaceholderText="Назва змагання" AutomationProperties.Name="Назва змагання" />
+    <StackPanel Spacing="5">
+      <TextBlock Classes="muted" Text="Дата змагання" />
+      <CalendarDatePicker x:Name="DateInput" MinHeight="34" HorizontalAlignment="Stretch" FirstDayOfWeek="Monday"
+                          SelectedDateFormat="Custom" CustomDateFormatString="dd.MM.yyyy" PlaceholderText="ДД.ММ.РРРР"
+                          AutomationProperties.Name="Дата змагання" />
+      <TextBlock x:Name="DateHint" Classes="muted" Text="Формат ДД.ММ.РРРР" TextWrapping="NoWrap"
+                 AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
