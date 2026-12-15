@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.ServerSentEvents;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -116,39 +117,50 @@ public sealed class LiveResultsTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenWebReportTracksSharedSimulationJournalScoringAndRollback()
+    public async Task OpenWebReportStreamsReadoutScoringLinkAndRollbackAndResendsOnReconnect()
     {
         var store = new EventStore(DatabasePath);
         var competition = CreateCompetition(store);
         await using var server = await LiveResultsServer.StartAsync(store);
         using var client = new HttpClient { BaseAddress = server.GetAddress(competition) };
-        var token = TestContext.Current.CancellationToken;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
         Assert.Equal("127.0.0.1", client.BaseAddress.Host);
         Assert.Contains("Живі результати", await client.GetStringAsync("", token));
-        Assert.Contains("standings", await client.GetStringAsync("/assets/results.js", token));
+        Assert.Contains("new EventSource", await client.GetStringAsync("/assets/results.js", token));
         Assert.Contains("iof-reports", await client.GetStringAsync("/assets/results.css", token));
-        using (var request = new HttpRequestMessage(HttpMethod.Get, "standings"))
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "events"))
         {
             request.Headers.Host = "example.org";
             using var reply = await client.SendAsync(request, token);
             Assert.Equal(HttpStatusCode.BadRequest, reply.StatusCode);
         }
 
-        var before = await Standings(client);
+        using var streamResponse = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead, token);
+        streamResponse.EnsureSuccessStatusCode();
+        Assert.Equal("text/event-stream", streamResponse.Content.Headers.ContentType?.MediaType);
+        await using var stream = await streamResponse.Content.ReadAsStreamAsync(token);
+        await using var updates = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
+        var before = await NextStandings(updates);
         Assert.Empty(before.GetProperty("groups").EnumerateArray());
         Assert.False(before.GetProperty("showPoints").GetBoolean());
 
         var (run, _) = store.StartReadoutSimulation(competition, Readout(101, minutes: 25));
-        var first = await Standings(client);
+        var first = await NextStandings(updates);
         Assert.Equal(1, first.GetProperty("groups")[0].GetProperty("rows")[0].GetProperty("place").GetInt32());
         Assert.True(first.GetProperty("simulated").GetBoolean());
 
         store.SetResultScoring(competition, ResultScoring.ThousandPoints);
+        var scored = await NextStandings(updates);
+        Assert.True(scored.GetProperty("showPoints").GetBoolean());
+        Assert.Equal(1000, scored.GetProperty("groups")[0].GetProperty("rows")[0].GetProperty("points").GetInt32());
+
         store.AddSimulatedReadout(competition, run, Readout(102, minutes: 20));
+        var leaderChanged = await NextStandings(updates);
+        Assert.Equal("Савчук Олена", leaderChanged.GetProperty("groups")[0].GetProperty("rows")[0].GetProperty("name").GetString());
         store.AddSimulatedReadout(competition, run, Readout(103, minutes: 18, missingControl: true));
-        store.AddSimulatedReadout(competition, run, Readout(104, minutes: 10), useUnregisteredChip: true);
-        var changed = await Standings(client);
-        Assert.True(changed.GetProperty("showPoints").GetBoolean());
+        var changed = await NextStandings(updates);
         var rows = Assert.Single(changed.GetProperty("groups").EnumerateArray()).GetProperty("rows");
         Assert.Equal(3, rows.GetArrayLength());
         Assert.Equal("Савчук Олена", rows[0].GetProperty("name").GetString());
@@ -160,18 +172,41 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal(JsonValueKind.Null, rows[2].GetProperty("place").ValueKind);
         Assert.Equal(JsonValueKind.Null, rows[2].GetProperty("points").ValueKind);
 
+        var unknown = store.AddSimulatedReadout(competition, run, Readout(900, minutes: 10), useUnregisteredChip: true);
+        Assert.Single((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
+        var participant = Assert.Single(store.GetParticipants(competition), row => row.Chip == "104");
+        participant.Chip = "900";
+        store.UpdateParticipant(competition, participant);
+        Assert.Single((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
+        store.LinkReadout(competition, unknown, participant.Id);
+        var linked = (await NextStandings(updates)).GetProperty("groups")[1].GetProperty("rows");
+        Assert.Equal("Петренко Ганна", Assert.Single(linked.EnumerateArray()).GetProperty("name").GetString());
+
         store.AddReadout(competition, Readout(102, minutes: 21));
+        var realAdded = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
+        Assert.Equal("21:00", realAdded[0].GetProperty("time").GetString());
         Assert.Equal(4, store.RollbackSimulatedReadouts(competition));
-        var rollback = await Standings(client);
+        var rollback = await NextStandings(updates);
         Assert.False(rollback.GetProperty("simulated").GetBoolean());
         var real = Assert.Single(rollback.GetProperty("groups")[0].GetProperty("rows").EnumerateArray());
         Assert.Equal("21:00", real.GetProperty("time").GetString());
         Assert.Equal("Савчук Олена", real.GetProperty("name").GetString());
+
+        streamResponse.Dispose();
+        store.SetResultScoring(competition, ResultScoring.None);
+        using var reconnected = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead, token);
+        reconnected.EnsureSuccessStatusCode();
+        await using var reconnectedStream = await reconnected.Content.ReadAsStreamAsync(token);
+        await using var reconnectedUpdates = SseParser.Create(reconnectedStream).EnumerateAsync(token).GetAsyncEnumerator(token);
+        var current = await NextStandings(reconnectedUpdates);
+        Assert.False(current.GetProperty("showPoints").GetBoolean());
+        Assert.Single(current.GetProperty("groups")[0].GetProperty("rows").EnumerateArray());
     }
 
-    private static async Task<JsonElement> Standings(HttpClient client)
+    private static async Task<JsonElement> NextStandings(IAsyncEnumerator<SseItem<string>> updates)
     {
-        using var document = JsonDocument.Parse(await client.GetStringAsync("standings", TestContext.Current.CancellationToken));
+        Assert.True(await updates.MoveNextAsync());
+        using var document = JsonDocument.Parse(updates.Current.Data);
         return document.RootElement.Clone();
     }
 

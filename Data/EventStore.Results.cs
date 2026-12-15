@@ -4,6 +4,10 @@ namespace PunchDesk.Data;
 
 public sealed partial class EventStore
 {
+    internal event Action<long>? ResultsChanged;
+
+    private void NotifyResultsChanged(long eventId) => ResultsChanged?.Invoke(eventId);
+
     private static void InitializeResults(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var column = Command(connection,
@@ -32,6 +36,7 @@ public sealed partial class EventStore
             ("$scoring", code), ("$event", eventId));
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Змагання вже немає в базі.");
+        NotifyResultsChanged(eventId);
     }
 
     private static ResultScoring ReadScoring(string code) => code switch

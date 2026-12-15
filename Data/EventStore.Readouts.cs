@@ -44,6 +44,7 @@ public sealed partial class EventStore
         using var transaction = connection.BeginTransaction();
         var readoutId = InsertReadout(connection, transaction, eventId, input);
         transaction.Commit();
+        NotifyResultsChanged(eventId);
         return readoutId;
     }
 
@@ -62,6 +63,7 @@ public sealed partial class EventStore
         var runId = Guid.NewGuid();
         var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, firstReadout, useUnregisteredChip);
         transaction.Commit();
+        NotifyResultsChanged(eventId);
         return (runId, readoutId);
     }
 
@@ -82,6 +84,7 @@ public sealed partial class EventStore
 
         var readoutId = InsertSimulatedReadout(connection, transaction, eventId, runId, input, useUnregisteredChip);
         transaction.Commit();
+        NotifyResultsChanged(eventId);
         return readoutId;
     }
 
@@ -92,7 +95,10 @@ public sealed partial class EventStore
             DELETE FROM card_readouts
             WHERE competition_id = $event AND EXISTS (SELECT 1 FROM simulated_readouts WHERE readout_id = card_readouts.id)
             """, ("$event", eventId));
-        return command.ExecuteNonQuery();
+        var deleted = command.ExecuteNonQuery();
+        if (deleted > 0)
+            NotifyResultsChanged(eventId);
+        return deleted;
     }
 
     internal (bool HasReadouts, bool HasSimulatedReadouts, bool HasCurrentRun) GetSimulationAvailability(
@@ -212,6 +218,7 @@ public sealed partial class EventStore
             """, ("$event", eventId), ("$readout", readoutId), ("$participant", participantId));
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Не вдалося прив’язати зчитування. Перевірте, кому в цьому змаганні призначено чип.");
+        NotifyResultsChanged(eventId);
     }
 
     private static string? WriteTimestamp(DateTimeOffset? value) => value?.ToString("O", CultureInfo.InvariantCulture);

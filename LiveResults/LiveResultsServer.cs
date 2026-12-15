@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -39,7 +40,10 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
             await next(context);
         });
         app.MapGet("/results/{eventId:long}/", () => BrowserAsset("results.html", "text/html"));
-        app.MapGet("/results/{eventId:long}/standings", (long eventId) => GetStandings(store, eventId));
+        app.MapGet("/results/{eventId:long}/standings", IResult (long eventId) =>
+            GetStandings(store, eventId) is { } standings ? Results.Json(standings) : Results.NotFound());
+        app.MapGet("/results/{eventId:long}/events", (HttpContext context, long eventId) =>
+            SendStandings(context, store, eventId, app.Lifetime.ApplicationStopping));
         app.MapGet("/assets/results.css", () => BrowserAsset("results.css", "text/css"));
         app.MapGet("/assets/results.js", () => BrowserAsset("results.js", "text/javascript"));
         app.MapGet("/assets/iof-reports.LICENSE", () => BrowserAsset("iof-reports.LICENSE", "text/plain"));
@@ -60,12 +64,58 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
         typeof(LiveResultsServer).Assembly.GetManifestResourceStream($"PunchDesk.LiveResults.Browser.{name}")!,
         $"{mimeType}; charset=utf-8");
 
-    private static IResult GetStandings(EventStore store, long eventId)
+    private static async Task SendStandings(HttpContext context, EventStore store, long eventId,
+        CancellationToken applicationStopping)
+    {
+        // A waiting update can subsume older notifications because each message contains the full current standings.
+        var changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.DropWrite
+        });
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, applicationStopping);
+        using var stopReading = stop.Token.Register(() => changes.Writer.TryComplete());
+
+        void Notify(long changedEventId)
+        {
+            if (changedEventId == eventId)
+                changes.Writer.TryWrite(true);
+        }
+
+        // Subscribe before reading the initial snapshot so a concurrent commit cannot be lost.
+        store.ResultsChanged += Notify;
+        try
+        {
+            if (GetStandings(store, eventId) is not { } initial)
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            async IAsyncEnumerable<object> ReadStandings()
+            {
+                yield return initial;
+                await foreach (var _ in changes.Reader.ReadAllAsync())
+                {
+                    if (GetStandings(store, eventId) is { } standings)
+                        yield return standings;
+                }
+            }
+
+            await TypedResults.ServerSentEvents(ReadStandings()).ExecuteAsync(context);
+        }
+        finally
+        {
+            store.ResultsChanged -= Notify;
+        }
+    }
+
+    private static object? GetStandings(EventStore store, long eventId)
     {
         if (store.GetResults(eventId) is not { } snapshot)
-            return Results.NotFound();
+            return null;
 
-        return Results.Json(new
+        return new
         {
             title = snapshot.Competition.DisplayName,
             date = snapshot.Competition.DisplayDate,
@@ -89,7 +139,7 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
                     }
                 })
             })
-        });
+        };
     }
 
     private static string? FormatDuration(TimeSpan? value)

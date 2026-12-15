@@ -4,7 +4,7 @@ const connection = document.getElementById("connection");
 const updatedAt = document.getElementById("updated-at");
 const autoScroll = document.getElementById("auto-scroll");
 const fullscreen = document.getElementById("fullscreen");
-const standingsUrl = location.pathname.replace(/\/$/, "") + "/standings";
+const eventsUrl = location.pathname.replace(/\/$/, "") + "/events";
 const clock = new Intl.DateTimeFormat("uk-UA", { timeStyle: "medium" });
 let lastSnapshot;
 
@@ -60,26 +60,6 @@ function render(snapshot) {
   updatedAt.textContent = `Оновлено о ${clock.format(new Date())}`;
   groups.replaceChildren(...snapshot.groups.map(group => buildTable(group, snapshot.showPoints)));
   window.scrollTo(0, scrollTop);
-}
-
-async function refresh() {
-  try {
-    const response = await fetch(standingsUrl, { signal: AbortSignal.timeout(5000) });
-    if (!response.ok) throw new Error(response.status);
-    const payload = await response.text();
-    const snapshot = JSON.parse(payload);
-    if (payload !== lastSnapshot) {
-      render(snapshot);
-      lastSnapshot = payload;
-    }
-    connection.hidden = snapshot.groups.length > 0;
-    connection.textContent = "Результатів ще немає.";
-  } catch {
-    connection.hidden = false;
-    connection.textContent = "Не вдалося оновити результати. Перевірте, чи «Відмітка» відкрита.";
-  } finally {
-    window.setTimeout(refresh, 5000);
-  }
 }
 
 let running = false;
@@ -140,4 +120,19 @@ if (document.fullscreenEnabled) {
   });
 }
 
-refresh();
+const updates = new EventSource(eventsUrl);
+updates.onmessage = ({ data }) => {
+  const snapshot = JSON.parse(data);
+  if (data !== lastSnapshot) {
+    render(snapshot);
+    lastSnapshot = data;
+  }
+  connection.hidden = snapshot.groups.length > 0;
+  connection.textContent = "Результатів ще немає.";
+};
+updates.onerror = () => {
+  connection.hidden = false;
+  connection.textContent = updates.readyState === EventSource.CLOSED
+    ? "Не вдалося відкрити живі результати."
+    : "З’єднання з «Відміткою» втрачено. Очікуємо відновлення…";
+};

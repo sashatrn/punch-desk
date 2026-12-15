@@ -234,6 +234,7 @@ public sealed partial class EventStore
         {
             throw new RegistrationException("Дистанція з такою назвою вже є.");
         }
+        NotifyResultsChanged(eventId);
     }
 
     public void AddClass(long eventId, string name, long courseId)
@@ -274,6 +275,7 @@ public sealed partial class EventStore
         {
             throw new RegistrationException("Група з такою назвою вже є.");
         }
+        NotifyResultsChanged(eventId);
     }
 
     public void AddParticipants(long eventId, IReadOnlyList<ParticipantRow> rows) =>
@@ -296,6 +298,8 @@ public sealed partial class EventStore
         using var transaction = connection.BeginTransaction();
         SaveParticipants(connection, transaction, eventId, rows, update);
         transaction.Commit();
+        if (update)
+            NotifyResultsChanged(eventId);
     }
 
     private static void SaveParticipants(SqliteConnection connection, SqliteTransaction transaction,
