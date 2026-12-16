@@ -3,7 +3,7 @@
         SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
   <StackPanel Margin="22" Spacing="12">
     <TextBlock Classes="section" Text="Нарахування балів" />
-    <ComboBox x:Name="Scoring" HorizontalAlignment="Stretch" AutomationProperties.Name="Правило нарахування балів">
+    <ComboBox x:Name="Scoring" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Правило нарахування балів">
       <ComboBoxItem Content="Без балів" />
       <ComboBoxItem Content="1000 балів лідеру" />
     </ComboBox>

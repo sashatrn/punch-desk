@@ -32,6 +32,53 @@ public sealed class RegistrationTests : IDisposable
     private string DatabasePath => Path.Combine(_directory.FullName, "test.db");
 
     [AvaloniaFact]
+    public async Task StandardActionsAndAdjacentInputsAlignWhileListButtonsStayCompact()
+    {
+        var store = new EventStore(DatabasePath);
+        CreateRace(store, "Змагання");
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            await FlushUi();
+            AssertAligned(Field<Button>(window, "AddParticipantButton"), Field<Button>(window, "PasteButton"),
+                Field<TextBox>(window, "ParticipantSearch"), Field<CheckBox>(window, "WithoutChip"));
+
+            ClickField(window, "AddParticipantButton");
+            var participant = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            await FlushUi();
+            AssertAligned(Field<TextBox>(participant, "ChipInput"), Field<Button>(participant, "ScanChipButton"));
+            var cancel = Assert.Single(participant.GetVisualDescendants().OfType<Button>(), button => button.IsCancel);
+            AssertAligned(Field<Button>(participant, "SaveParticipantButton"), cancel);
+            await ClickControl(participant, cancel);
+
+            ClickField(window, "SettingsNav");
+            await FlushUi();
+            AssertAligned(Field<ComboBox>(window, "ReaderPort"), Field<Button>(window, "RefreshReaderPorts"),
+                Field<Button>(window, "ReaderConnectionButton"));
+
+            ClickField(window, "CoursesNav");
+            await FlushUi();
+            var rowButtons = Field<ItemsControl>(window, "CourseList").GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.Equal(2, rowButtons.Length);
+            Assert.All(rowButtons, button => Assert.InRange(button.Bounds.Height, 1, 37));
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static void AssertAligned(params Control[] controls)
+        {
+            foreach (var control in controls)
+            {
+                Assert.Equal(38, control.Bounds.Height, precision: 2);
+                Assert.Equal(controls[0].Bounds.Top, control.Bounds.Top, precision: 2);
+            }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task RegistrationThroughTheAppImportsExcelAndPersistsGridEdits()
     {
         var store = new EventStore(DatabasePath);
@@ -126,6 +173,11 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal(DateTime.Today, picker.SelectedDate);
             Assert.Equal(DayOfWeek.Monday, picker.FirstDayOfWeek);
             var textBox = Assert.Single(picker.GetVisualDescendants().OfType<TextBox>());
+            Assert.Equal(38, picker.Bounds.Height, precision: 2);
+            Assert.Equal(picker.Bounds.Height, Field<TextBox>(dialog, "NameInput").Bounds.Height, precision: 2);
+            var calendarButton = Assert.Single(picker.GetVisualDescendants().OfType<Button>(), button => button.Name == "PART_Button");
+            var calendarButtonTop = calendarButton.TranslatePoint(new Point(0, 0), picker)!.Value.Y;
+            Assert.InRange(calendarButtonTop, 0, picker.Bounds.Height - calendarButton.Bounds.Height);
             var createButton = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.IsDefault);
             var createPoint = createButton.TranslatePoint(new Rect(createButton.Bounds.Size).Center, dialog)!.Value;
 

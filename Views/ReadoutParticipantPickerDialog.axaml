@@ -4,7 +4,7 @@
         WindowStartupLocation="CenterOwner">
   <Grid Margin="22" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
     <TextBlock x:Name="ChipHeading" Classes="section" />
-    <TextBox Grid.Row="1" x:Name="PickerSearch" PlaceholderText="Ім’я, прізвище, клуб або № чипа"
+    <TextBox Grid.Row="1" x:Name="PickerSearch" Classes="form-control" PlaceholderText="Ім’я, прізвище, клуб або № чипа"
              AutomationProperties.Name="Пошук учасників" />
     <ListBox Grid.Row="2" x:Name="ParticipantPicker" AutomationProperties.Name="Учасники">
       <ListBox.ItemTemplate>

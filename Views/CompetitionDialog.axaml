@@ -12,10 +12,10 @@
   </Window.Styles>
   <StackPanel Margin="22" Spacing="11">
     <TextBlock x:Name="Heading" Classes="section" Text="Нове змагання" />
-    <TextBox x:Name="NameInput" MinHeight="34" PlaceholderText="Назва змагання" AutomationProperties.Name="Назва змагання" />
+    <TextBox x:Name="NameInput" Classes="form-control" PlaceholderText="Назва змагання" AutomationProperties.Name="Назва змагання" />
     <StackPanel Spacing="5">
       <TextBlock Classes="muted" Text="Дата змагання" />
-      <CalendarDatePicker x:Name="DateInput" MinHeight="34" HorizontalAlignment="Stretch" FirstDayOfWeek="Monday"
+      <CalendarDatePicker x:Name="DateInput" Classes="form-control" HorizontalAlignment="Stretch" FirstDayOfWeek="Monday"
                           SelectedDateFormat="Custom" CustomDateFormatString="dd.MM.yyyy" PlaceholderText="ДД.ММ.РРРР"
                           AutomationProperties.Name="Дата змагання" />
       <TextBlock x:Name="DateHint" Classes="muted" Text="Формат ДД.ММ.РРРР" TextWrapping="NoWrap"

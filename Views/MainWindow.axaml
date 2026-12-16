@@ -8,7 +8,6 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="MinHeight" Value="40" />
       <Setter Property="Padding" Value="10,6" />
       <Setter Property="CornerRadius" Value="8" />
     </Style>
@@ -61,7 +60,7 @@
     <Border Grid.Row="1" x:Name="ReaderStrip" Background="#E7F3EB" BorderBrush="#D8E2DA"
             BorderThickness="0,0,0,1" Padding="12,8">
       <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8">
-        <ComboBox x:Name="ReaderMode" Width="185" AutomationProperties.Name="Режим зчитування SPORTident">
+        <ComboBox x:Name="ReaderMode" Classes="form-control" Width="185" AutomationProperties.Name="Режим зчитування SPORTident">
           <ComboBoxItem Content="Зчитування дистанції" />
           <ComboBoxItem Content="Привласнення чипів" />
         </ComboBox>
@@ -157,16 +156,16 @@
           <Grid x:Name="ParticipantsPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Classes="heading" Text="Учасники" />
-              <ToggleButton x:Name="ParticipantReadoutToggle" Grid.Column="1" Content="Зчитування" IsChecked="True"
+              <ToggleButton x:Name="ParticipantReadoutToggle" Grid.Column="1" Classes="form-control" Content="Зчитування" IsChecked="True"
                             AutomationProperties.Name="Показувати зчитування вибраного учасника" />
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
               <Button x:Name="AddParticipantButton" Classes="primary" Content="Додати учасника" Click="CreateParticipant" />
               <Button x:Name="EditParticipantButton" Grid.Column="1" Content="Редагувати…" Click="EditParticipant" IsEnabled="False" />
               <Button x:Name="PasteButton" Grid.Column="2" Content="Вставити з Excel…" Click="PasteParticipants" />
-              <TextBox x:Name="ParticipantSearch" Grid.Column="3" PlaceholderText="Прізвище або № чипа"
+              <TextBox x:Name="ParticipantSearch" Grid.Column="3" Classes="form-control" PlaceholderText="Прізвище або № чипа"
                        AutomationProperties.Name="Пошук учасників" />
-              <CheckBox x:Name="WithoutChip" Grid.Column="4" Content="Без чипа" />
+              <CheckBox x:Name="WithoutChip" Grid.Column="4" Classes="form-control" Content="Без чипа" />
             </Grid>
             <TextBlock x:Name="ParticipantsHint" Grid.Row="2" Classes="muted" TextWrapping="Wrap" />
             <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
@@ -204,7 +203,7 @@
               <Border Grid.Column="1" x:Name="ParticipantReadoutPanel" Classes="panel" IsVisible="False"
                       Width="346" Padding="12" Margin="12,0,0,0">
                 <Grid RowDefinitions="Auto,*" RowSpacing="10">
-                  <ComboBox x:Name="ParticipantReadoutHistory" HorizontalAlignment="Stretch" IsVisible="False"
+                  <ComboBox x:Name="ParticipantReadoutHistory" Classes="form-control" HorizontalAlignment="Stretch" IsVisible="False"
                             SelectionChanged="ParticipantReadoutSelected" AutomationProperties.Name="Історія зчитувань чипа">
                     <ComboBox.ItemTemplate>
                       <DataTemplate x:DataType="views:ReadoutListRow">
@@ -226,8 +225,8 @@
                          IsVisible="False" AutomationProperties.LiveSetting="Polite" />
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-              <TextBox x:Name="ReadoutSearch" PlaceholderText="Прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
-              <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Content="Без учасника" />
+              <TextBox x:Name="ReadoutSearch" Classes="form-control" PlaceholderText="Прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
+              <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Classes="form-control" Content="Без учасника" />
             </Grid>
             <Grid Grid.Row="2" ColumnDefinitions="*,346" ColumnSpacing="12">
               <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
@@ -282,8 +281,8 @@
             <TextBlock Classes="heading" Text="Групи" />
             <Border Grid.Row="1" Classes="panel">
               <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
-                <TextBox x:Name="ClassName" PlaceholderText="Назва групи" AutomationProperties.Name="Назва групи" />
-                <ComboBox x:Name="ClassCourse" Grid.Column="1" PlaceholderText="Виберіть дистанцію"
+                <TextBox x:Name="ClassName" Classes="form-control" PlaceholderText="Назва групи" AutomationProperties.Name="Назва групи" />
+                <ComboBox x:Name="ClassCourse" Grid.Column="1" Classes="form-control" PlaceholderText="Виберіть дистанцію"
                           HorizontalAlignment="Stretch" AutomationProperties.Name="Дистанція для групи">
                   <ComboBox.ItemTemplate>
                     <DataTemplate x:DataType="data:Course"><TextBlock Text="{Binding Name}" /></DataTemplate>
@@ -306,7 +305,7 @@
                           <TextBlock Classes="muted" Text="{Binding Group.CourseName, StringFormat='Дистанція: {0}'}" TextWrapping="Wrap" />
                           <TextBlock Classes="muted" Text="{Binding ParticipantCount, StringFormat='Учасників: {0}'}" />
                         </StackPanel>
-                        <Button Grid.Column="1" VerticalAlignment="Center" Content="Редагувати"
+                        <Button Grid.Column="1" Classes="compact" VerticalAlignment="Center" Content="Редагувати"
                                 Tag="{Binding Group}" Click="EditRaceClass" />
                       </Grid>
                     </Border>
@@ -323,8 +322,8 @@
             </Grid>
             <Border Grid.Row="1" Classes="panel">
               <Grid ColumnDefinitions="*,1.4*,Auto" ColumnSpacing="10">
-                <TextBox x:Name="CourseName" PlaceholderText="Назва дистанції" AutomationProperties.Name="Назва дистанції" />
-                <TextBox x:Name="ControlCodes" Grid.Column="1" PlaceholderText="Коди КП, наприклад 31 42 56" AutomationProperties.Name="Коди КП" />
+                <TextBox x:Name="CourseName" Classes="form-control" PlaceholderText="Назва дистанції" AutomationProperties.Name="Назва дистанції" />
+                <TextBox x:Name="ControlCodes" Grid.Column="1" Classes="form-control" PlaceholderText="Коди КП, наприклад 31 42 56" AutomationProperties.Name="Коди КП" />
                 <Button Grid.Column="2" Classes="primary" Content="Додати дистанцію" Click="CreateCourse" />
               </Grid>
             </Border>
@@ -345,8 +344,8 @@
                           <TextBlock Classes="muted" Text="{Binding Groups, StringFormat='Групи: {0}'}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                          <Button Content="Редагувати" Tag="{Binding Course}" Click="EditCourse" />
-                          <Button Content="Створити копію" Tag="{Binding Course}" Click="CopyCourse" />
+                          <Button Classes="compact" Content="Редагувати" Tag="{Binding Course}" Click="EditCourse" />
+                          <Button Classes="compact" Content="Створити копію" Tag="{Binding Course}" Click="CopyCourse" />
                         </StackPanel>
                       </Grid>
                     </Border>
@@ -365,7 +364,7 @@
                 <TextBlock Classes="section" Text="Станція SPORTident" />
                 <TextBlock Text="Порт BSM7-USB" />
                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                  <ComboBox x:Name="ReaderPort" HorizontalAlignment="Stretch" PlaceholderText="Виберіть порт"
+                  <ComboBox x:Name="ReaderPort" Classes="form-control" HorizontalAlignment="Stretch" PlaceholderText="Виберіть порт"
                             AutomationProperties.Name="Порт BSM7-USB" />
                   <Button Grid.Column="1" x:Name="RefreshReaderPorts" Content="Оновити порти" Click="RefreshSiPorts" />
                   <Button Grid.Column="2" x:Name="ReaderConnectionButton" Content="Підключити" Click="ToggleSiReader" />

@@ -8,19 +8,19 @@
     </StackPanel>
     <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="10">
       <StackPanel Spacing="4">
-        <TextBlock Text="Прізвище" /><ComboBox x:Name="FamilySource" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець прізвища" />
+        <TextBlock Text="Прізвище" /><ComboBox x:Name="FamilySource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець прізвища" />
       </StackPanel>
       <StackPanel Grid.Column="1" Spacing="4">
-        <TextBlock Text="Ім’я" /><ComboBox x:Name="GivenSource" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець імені" />
+        <TextBlock Text="Ім’я" /><ComboBox x:Name="GivenSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець імені" />
       </StackPanel>
       <StackPanel Grid.Column="2" Spacing="4">
-        <TextBlock Text="Група" /><ComboBox x:Name="ClassSource" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець групи" />
+        <TextBlock Text="Група" /><ComboBox x:Name="ClassSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець групи" />
       </StackPanel>
       <StackPanel Grid.Column="3" Spacing="4">
-        <TextBlock Text="Клуб / команда" /><ComboBox x:Name="ClubSource" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець клубу" />
+        <TextBlock Text="Клуб / команда" /><ComboBox x:Name="ClubSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець клубу" />
       </StackPanel>
       <StackPanel Grid.Column="4" Spacing="4">
-        <TextBlock Text="№ чипа" /><ComboBox x:Name="ChipSource" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець номера чипа" />
+        <TextBlock Text="№ чипа" /><ComboBox x:Name="ChipSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець номера чипа" />
       </StackPanel>
     </Grid>
     <Border Grid.Row="2" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">

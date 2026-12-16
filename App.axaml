@@ -30,6 +30,9 @@
       <Setter Property="Foreground" Value="#A12D27" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
+    <Style Selector="Button:not(.compact), :is(Control).form-control">
+      <Setter Property="Height" Value="38" />
+    </Style>
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="#176348" />
       <Setter Property="Foreground" Value="White" />
