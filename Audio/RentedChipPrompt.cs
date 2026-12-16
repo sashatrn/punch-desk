@@ -10,7 +10,7 @@ internal static class RentedChipPrompt
 {
     private static readonly SemaphoreSlim Playback = new(1, 1);
 
-    public static Task PlayAsync() => Task.Run(async () =>
+    public static Task<bool> PlayAsync(int volume) => Task.Run(async () =>
     {
         await Playback.WaitAsync().ConfigureAwait(false);
         try
@@ -23,7 +23,7 @@ internal static class RentedChipPrompt
             var format = AudioFormat.DvdHq;
             using var device = engine.InitializePlaybackDevice(null, format);
             using var provider = new StreamDataProvider(engine, format, clip);
-            using var player = new SoundPlayer(engine, format, provider);
+            using var player = new SoundPlayer(engine, format, provider) { Volume = volume / 100f };
             var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             player.PlaybackEnded += (_, _) => ended.TrySetResult();
             device.MasterMixer.AddComponent(player);
@@ -32,6 +32,7 @@ internal static class RentedChipPrompt
                 device.Start();
                 player.Play();
                 await ended.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                return true;
             }
             finally
             {
@@ -43,6 +44,7 @@ internal static class RentedChipPrompt
             or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)
         {
             Trace.TraceWarning("Could not play the rented-chip prompt: {0}", error.Message);
+            return false;
         }
         finally
         {

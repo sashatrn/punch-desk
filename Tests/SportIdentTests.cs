@@ -146,24 +146,28 @@ public sealed class SportIdentTests : IDisposable
         store.AddParticipants(race,
             [new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21", IsChipRented = false }]);
         using var station = new FakeStation();
-        var prompts = 0;
-        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], () =>
+        var prompts = new List<int>();
+        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], volume =>
         {
-            prompts++;
-            return Task.CompletedTask;
+            prompts.Add(volume);
+            return Task.FromResult(true);
         });
         window.Show();
         var token = TestContext.Current.CancellationToken;
         try
         {
+            Click(window, "SettingsNav");
             window.FindControl<ComboBox>("ReaderPort")!.SelectedIndex = 0;
+            window.FindControl<Slider>("RentalPromptVolume")!.Value = 35;
             Click(window, "ReaderConnectionButton");
             await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text!.Contains("підключена ·"), token);
 
+            Click(window, "ParticipantsNav");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             window.FindControl<ComboBox>("ReaderMode")!.SelectedIndex = 1;
             var participants = window.FindControl<DataGrid>("ParticipantsGrid")!;
             participants.SelectedIndex = 0;
-            Assert.Contains("Коваль Олена", window.FindControl<TextBlock>("ReaderDestination")!.Text);
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderDestination")!.Text!.Contains("Коваль Олена"), token);
             station.Insert(8503953);
             await WaitFor(() => store.GetParticipants(race)[0].Chip == "8503953", token);
             Assert.Empty(store.GetReadouts(race));
@@ -180,7 +184,7 @@ public sealed class SportIdentTests : IDisposable
             station.Insert(8503954);
             await WaitFor(() => store.GetReadouts(race).Count == 1, token);
             Assert.Equal([31, 42, 31], store.GetReadoutPunches(race, store.GetReadouts(race)[0].Id).Select(punch => punch.Code));
-            Assert.Equal(0, prompts);
+            Assert.Empty(prompts);
 
             Click(window, "AddParticipantButton");
             var add = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
@@ -210,12 +214,12 @@ public sealed class SportIdentTests : IDisposable
             Assert.Single(store.GetReadouts(race));
             Assert.Equal("Коваль", store.GetParticipants(race)[0].FamilyName);
             Assert.True(store.GetParticipants(race)[0].IsChipRented);
-            Assert.Equal(0, prompts);
+            Assert.Empty(prompts);
 
             station.Remove();
             station.Insert(8503956);
             await WaitFor(() => store.GetReadouts(race).Count == 2, token);
-            Assert.Equal(1, prompts);
+            Assert.Equal([35], prompts);
             Click(window, "ReadoutsNav");
             var details = window.FindControl<ReadoutDetails>("JournalReadoutDetails")!;
             var badge = details.FindControl<Border>("RentedChipBadge")!;
@@ -223,12 +227,84 @@ public sealed class SportIdentTests : IDisposable
             var journal = window.FindControl<DataGrid>("ReadoutsGrid")!;
             journal.SelectedIndex = 1;
             await WaitFor(() => !badge.IsVisible, token);
+            Click(window, "SettingsNav");
+            window.FindControl<CheckBox>("RentalPromptEnabled")!.IsChecked = false;
+            Click(window, "ReadoutsNav");
+            station.Remove();
+            station.Insert(8503956);
+            await WaitFor(() => store.GetReadouts(race).Count == 3, token);
+            Assert.Equal([35], prompts);
+            Assert.True(store.GetReadouts(race)[0].IsChipRented);
+            Click(window, "SettingsNav");
             Click(window, "ReaderConnectionButton");
             await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text == "BSM7-USB від’єднана", token);
         }
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void SettingsWorkWithoutACompetitionAndRestoreSoundAndPortWhenAvailable()
+    {
+        var database = Path.Combine(_directory.FullName, "test.db");
+        var store = new EventStore(database);
+        string[] ports = ["BSM7 test", "other"];
+        var previewVolumes = new List<int>();
+        var window = new MainWindow(store, _ => throw new InvalidOperationException(), () => ports, volume =>
+        {
+            previewVolumes.Add(volume);
+            return Task.FromResult(false);
+        });
+        window.Show();
+        try
+        {
+            Click(window, "SettingsNav");
+            Assert.True(window.FindControl<ScrollViewer>("SettingsPage")!.IsVisible);
+            var port = window.FindControl<ComboBox>("ReaderPort")!;
+            var enabled = window.FindControl<CheckBox>("RentalPromptEnabled")!;
+            var volume = window.FindControl<Slider>("RentalPromptVolume")!;
+            Assert.True(enabled.IsChecked);
+            Assert.Equal(100, volume.Value);
+            port.SelectedItem = "BSM7 test";
+            enabled.IsChecked = false;
+            volume.Value = 37;
+            Click(window, "TestRentalPromptButton");
+            Assert.Equal([37], previewVolumes);
+            Assert.Contains("Не вдалося відтворити звук", window.FindControl<TextBlock>("Status")!.Text);
+            volume.Value = 0;
+            Assert.False(window.FindControl<Button>("TestRentalPromptButton")!.IsEnabled);
+            volume.Value = 37;
+
+            ports = ["other"];
+            Click(window, "RefreshReaderPorts");
+            Assert.Null(port.SelectedItem);
+            Assert.True(window.FindControl<TextBlock>("UnavailableReaderPort")!.IsVisible);
+            Click(window, "EmptyCompetitionNav");
+            Assert.True(window.FindControl<Border>("EmptyEvent")!.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        var reopened = new MainWindow(new EventStore(database), _ => throw new InvalidOperationException(), () => ports);
+        reopened.Show();
+        try
+        {
+            Click(reopened, "SettingsNav");
+            Assert.False(reopened.FindControl<CheckBox>("RentalPromptEnabled")!.IsChecked);
+            Assert.Equal(37, reopened.FindControl<Slider>("RentalPromptVolume")!.Value);
+            var port = reopened.FindControl<ComboBox>("ReaderPort")!;
+            Assert.Null(port.SelectedItem);
+            ports = ["other", "BSM7 test"];
+            Click(reopened, "RefreshReaderPorts");
+            Assert.Equal("BSM7 test", port.SelectedItem);
+        }
+        finally
+        {
+            reopened.Close();
         }
     }
 

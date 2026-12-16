@@ -60,7 +60,7 @@
 
     <Border Grid.Row="1" x:Name="ReaderStrip" Background="#E7F3EB" BorderBrush="#D8E2DA"
             BorderThickness="0,0,0,1" Padding="12,8">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8">
         <ComboBox x:Name="ReaderMode" Width="185" AutomationProperties.Name="Режим зчитування SPORTident">
           <ComboBoxItem Content="Зчитування дистанції" />
           <ComboBoxItem Content="Привласнення чипів" />
@@ -70,11 +70,7 @@
           <TextBlock x:Name="ReaderConnection" Classes="muted" TextTrimming="CharacterEllipsis"
                      AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
-        <ComboBox Grid.Column="2" x:Name="ReaderPort" Width="158" PlaceholderText="Порт BSM7-USB"
-                  AutomationProperties.Name="Порт BSM7-USB" />
-        <Button Grid.Column="3" x:Name="RefreshReaderPorts" Content="Оновити порти" Click="RefreshSiPorts" />
-        <Button Grid.Column="4" x:Name="ReaderConnectionButton" Content="Підключити" Click="ToggleSiReader" />
-        <Grid Grid.Row="1" Grid.ColumnSpan="5" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
           <TextBlock x:Name="ReaderFeedback" IsVisible="False" TextWrapping="Wrap" VerticalAlignment="Center"
                      Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" />
           <Button Grid.Column="1" x:Name="ConfirmChipReplacement" IsVisible="False" Content="Замінити чип"
@@ -86,10 +82,10 @@
     </Border>
 
     <Grid Grid.Row="2" ColumnDefinitions="Auto,*">
-      <Border x:Name="Sidebar" Width="184" IsVisible="False" Background="#E9F0EA"
+      <Border x:Name="Sidebar" Width="184" Background="#E9F0EA"
               BorderBrush="#D8E2DA" BorderThickness="0,0,1,0" Padding="10,12">
         <Grid RowDefinitions="*,Auto" RowSpacing="12">
-          <StackPanel Spacing="4">
+          <StackPanel x:Name="CompetitionNavigation" Spacing="4" IsVisible="False">
             <Button x:Name="ParticipantsNav" Classes="nav" Click="ShowParticipants"
                     AutomationProperties.Name="Учасники" ToolTip.Tip="Учасники">
               <StackPanel Orientation="Horizontal" Spacing="10">
@@ -119,13 +115,29 @@
               </StackPanel>
             </Button>
           </StackPanel>
-          <Button Grid.Row="1" x:Name="ToggleNavigation" Classes="nav" Click="ToggleNavigationMode"
-                  AutomationProperties.Name="Згорнути панель" ToolTip.Tip="Згорнути панель">
+          <Button x:Name="EmptyCompetitionNav" Classes="nav active" Click="ShowEmptyCompetition"
+                  AutomationProperties.Name="Змагання" ToolTip.Tip="Змагання" VerticalAlignment="Top">
             <StackPanel Orientation="Horizontal" Spacing="10">
-              <Path Classes="nav-icon" Data="M 1,2 H 17 V 16 H 1 Z M 6,2 V 16 M 13,6 L 10,9 L 13,12" />
-              <TextBlock Classes="nav-label" Text="Згорнути панель" VerticalAlignment="Center" />
+              <Path Classes="nav-icon" Data="M 4,17 V 2 M 4,3 H 15 L 12,7 L 15,11 H 4" />
+              <TextBlock Classes="nav-label" Text="Змагання" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <StackPanel Grid.Row="1" Spacing="4">
+            <Button x:Name="SettingsNav" Classes="nav" Click="ShowSettings"
+                    AutomationProperties.Name="Налаштування" ToolTip.Tip="Налаштування">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 2,4 H 7 M 11,4 H 16 M 7,2 V 6 H 11 V 2 Z M 2,9 H 4 M 8,9 H 16 M 4,7 V 11 H 8 V 7 Z M 2,14 H 10 M 14,14 H 16 M 10,12 V 16 H 14 V 12 Z" />
+                <TextBlock Classes="nav-label" Text="Налаштування" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ToggleNavigation" Classes="nav" Click="ToggleNavigationMode"
+                    AutomationProperties.Name="Згорнути панель" ToolTip.Tip="Згорнути панель">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 1,2 H 17 V 16 H 1 Z M 6,2 V 16 M 13,6 L 10,9 L 13,12" />
+                <TextBlock Classes="nav-label" Text="Згорнути панель" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
         </Grid>
       </Border>
 
@@ -336,6 +348,39 @@
             </ScrollViewer>
           </Grid>
         </Grid>
+
+        <ScrollViewer x:Name="SettingsPage" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="14" MaxWidth="720" HorizontalAlignment="Stretch">
+            <TextBlock Classes="heading" Text="Налаштування" />
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="section" Text="Станція SPORTident" />
+                <TextBlock Text="Порт BSM7-USB" />
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                  <ComboBox x:Name="ReaderPort" HorizontalAlignment="Stretch" PlaceholderText="Виберіть порт"
+                            AutomationProperties.Name="Порт BSM7-USB" />
+                  <Button Grid.Column="1" x:Name="RefreshReaderPorts" Content="Оновити порти" Click="RefreshSiPorts" />
+                  <Button Grid.Column="2" x:Name="ReaderConnectionButton" Content="Підключити" Click="ToggleSiReader" />
+                </Grid>
+                <TextBlock x:Name="UnavailableReaderPort" Classes="muted" IsVisible="False" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="section" Text="Звук" />
+                <CheckBox x:Name="RentalPromptEnabled" Content="Озвучувати «Здайте чип!»" />
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="Гучність" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" x:Name="RentalPromptVolume" Minimum="0" Maximum="100" TickFrequency="1"
+                          IsSnapToTickEnabled="True" AutomationProperties.Name="Гучність нагадування про чип" />
+                  <TextBlock Grid.Column="2" x:Name="RentalPromptVolumeLabel" MinWidth="42"
+                             TextAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+                <Button x:Name="TestRentalPromptButton" Content="Відтворити тест" Click="TestRentalPrompt" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
 
         <TextBlock x:Name="Status" Grid.Row="1" Classes="error" IsVisible="False" />
       </Grid>

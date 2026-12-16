@@ -45,6 +45,12 @@ public sealed partial class EventStore
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 navigation_collapsed INTEGER NOT NULL CHECK(navigation_collapsed IN (0, 1))
             );
+            CREATE TABLE IF NOT EXISTS reader_preferences (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                port_name TEXT,
+                rental_prompt_enabled INTEGER NOT NULL CHECK(rental_prompt_enabled IN (0, 1)),
+                rental_prompt_volume INTEGER NOT NULL CHECK(rental_prompt_volume BETWEEN 0 AND 100)
+            );
             CREATE TABLE IF NOT EXISTS grid_layouts (
                 grid_key TEXT NOT NULL PRIMARY KEY,
                 layout TEXT NOT NULL

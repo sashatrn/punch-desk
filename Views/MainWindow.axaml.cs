@@ -15,7 +15,7 @@ namespace PunchDesk.Views;
 
 public partial class MainWindow : Window
 {
-    private enum Section { Participants, Readouts, Classes, Courses }
+    private enum Section { EmptyCompetition, Participants, Readouts, Classes, Courses, Settings }
 
     private readonly EventStore _store;
     private readonly (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent)? _nativeCompetitionMenu;
@@ -30,13 +30,14 @@ public partial class MainWindow : Window
     }
 
     internal MainWindow(EventStore store, Func<string, ISiTransport> openSiPort, Func<string[]> getSiPorts,
-        Func<Task>? playRentedChipPrompt = null)
+        Func<int, Task<bool>>? playRentedChipPrompt = null)
     {
         _store = store;
         _openSiPort = openSiPort;
         _getSiPorts = getSiPorts;
         _playRentedChipPrompt = playRentedChipPrompt ?? RentedChipPrompt.PlayAsync;
         InitializeComponent();
+        InitializeReaderPreferences();
         InitializeSiReader();
         GridColumnLayout.Attach(this, ParticipantsGrid, store, "participants");
         GridColumnLayout.Attach(this, ReadoutsGrid, store, "readouts");
@@ -174,11 +175,7 @@ public partial class MainWindow : Window
             ApplyParticipantFilters();
             ShowSection(classes.Count > 0 ? Section.Participants : courses.Count > 0 ? Section.Classes : Section.Courses);
         }))
-        {
-            EmptyEvent.IsVisible = false;
-            Sidebar.IsVisible = Workspace.IsVisible = true;
             Run(RefreshCompetitionMenu);
-        }
     }
 
     private void CloseCompetition(object? sender, RoutedEventArgs e) => CloseCurrentCompetition();
@@ -189,8 +186,7 @@ public partial class MainWindow : Window
         ResetSiTarget();
         ResetReadouts();
         Title = "Відмітка";
-        Sidebar.IsVisible = Workspace.IsVisible = false;
-        EmptyEvent.IsVisible = true;
+        ShowSection(SettingsPage.IsVisible ? Section.Settings : Section.EmptyCompetition);
         Run(RefreshCompetitionMenu);
     }
 
@@ -211,8 +207,16 @@ public partial class MainWindow : Window
 
     private void ShowCourses(object? sender, RoutedEventArgs e) => ShowSection(Section.Courses);
 
+    private void ShowEmptyCompetition(object? sender, RoutedEventArgs e) => ShowSection(Section.EmptyCompetition);
+
     private void ShowSection(Section section)
     {
+        var hasCompetition = _event is not null;
+        SettingsPage.IsVisible = section == Section.Settings;
+        EmptyEvent.IsVisible = !hasCompetition && !SettingsPage.IsVisible;
+        Workspace.IsVisible = hasCompetition && !SettingsPage.IsVisible;
+        CompetitionNavigation.IsVisible = hasCompetition;
+        EmptyCompetitionNav.IsVisible = !hasCompetition;
         ParticipantsPage.IsVisible = section == Section.Participants;
         ReadoutsPage.IsVisible = section == Section.Readouts;
         ClassesPage.IsVisible = section == Section.Classes;
@@ -221,6 +225,8 @@ public partial class MainWindow : Window
         ReadoutsNav.Classes.Set("active", ReadoutsPage.IsVisible);
         ClassesNav.Classes.Set("active", ClassesPage.IsVisible);
         CoursesNav.Classes.Set("active", CoursesPage.IsVisible);
+        EmptyCompetitionNav.Classes.Set("active", EmptyEvent.IsVisible);
+        SettingsNav.Classes.Set("active", SettingsPage.IsVisible);
         if (IsChipAssignment)
             ResetSiTarget();
         else

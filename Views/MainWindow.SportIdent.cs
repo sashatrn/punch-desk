@@ -15,9 +15,10 @@ public partial class MainWindow
 
     private readonly Func<string, ISiTransport> _openSiPort;
     private readonly Func<string[]> _getSiPorts;
-    private readonly Func<Task> _playRentedChipPrompt;
+    private readonly Func<int, Task<bool>> _playRentedChipPrompt;
     private CancellationTokenSource? _readerStop;
     private bool _readerConnected;
+    private bool _loadingSiPorts;
     private long _readerTargetVersion;
     private ParticipantDialog? _siParticipantDialog;
     private PendingChip? _pendingChip;
@@ -32,7 +33,15 @@ public partial class MainWindow
             ResetSiTarget();
             _siParticipantDialog?.SetChipReaderAvailable(_readerConnected && !IsChipAssignment);
         };
-        ReaderPort.SelectionChanged += (_, _) => UpdateSiStrip();
+        ReaderPort.SelectionChanged += (_, _) =>
+        {
+            if (_loadingSiPorts)
+                return;
+            if (ReaderPort.SelectedItem is string port && !SaveReaderPreferences(_readerPreferences with { PortName = port }))
+                LoadSiPorts();
+            else
+                UpdateSiStrip();
+        };
         Closed += (_, _) => _readerStop?.Cancel();
         LoadSiPorts();
         UpdateSiStrip();
@@ -44,17 +53,21 @@ public partial class MainWindow
     {
         if (_readerStop is not null)
             return;
+        _loadingSiPorts = true;
         try
         {
-            var selected = ReaderPort.SelectedItem as string;
             var ports = _getSiPorts();
             ReaderPort.ItemsSource = ports;
-            if (selected is not null && ports.Contains(selected))
-                ReaderPort.SelectedItem = selected;
+            ReaderPort.SelectedItem = ports.FirstOrDefault(port => port == _readerPreferences.PortName);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
             ShowSiFeedback($"Не вдалося знайти порти SPORTident. {error.Message}", error: true);
+        }
+        finally
+        {
+            _loadingSiPorts = false;
+            UpdateSiStrip();
         }
     }
 
@@ -152,8 +165,8 @@ public partial class MainWindow
             if (result is null)
                 return false;
             var (id, isChipRented) = _store.RecordReadout(competition.Id, result);
-            if (isChipRented)
-                _ = _playRentedChipPrompt();
+            if (isChipRented && _readerPreferences is { RentalPromptEnabled: true, RentalPromptVolume: > 0 } settings)
+                _ = _playRentedChipPrompt(settings.RentalPromptVolume);
             try
             {
                 RefreshJournal(competition.Id, id);
@@ -276,8 +289,11 @@ public partial class MainWindow
         if (_readerStop is null)
             ReaderConnection.Text = "BSM7-USB від’єднана";
         ReaderConnectionButton.Content = _readerStop is null ? "Підключити" : "Від’єднати";
-        ReaderConnectionButton.IsEnabled = _readerStop is not null || ReaderPort.SelectedItem is string;
+        ReaderConnectionButton.IsEnabled = _readerStop is { } stop ? !stop.IsCancellationRequested : ReaderPort.SelectedItem is string;
         ReaderPort.IsEnabled = RefreshReaderPorts.IsEnabled = _readerStop is null;
+        UnavailableReaderPort.IsVisible = ReaderPort.SelectedItem is null && _readerPreferences.PortName is not null;
+        UnavailableReaderPort.Text = UnavailableReaderPort.IsVisible
+            ? $"Збережений порт {_readerPreferences.PortName} зараз недоступний." : null;
         ConfirmChipReplacement.IsVisible = CancelChipReplacement.IsVisible = _pendingChip is not null;
         EditParticipantButton.IsEnabled = ParticipantsGrid.SelectedItem is ParticipantRow;
     }
