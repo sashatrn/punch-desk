@@ -64,26 +64,73 @@ public partial class MainWindow
         LinkReadoutPanel.IsVisible = row.Readout.ParticipantId is null;
         if (LinkReadoutPanel.IsVisible)
         {
-            var owner = FindChipOwner(row);
-            LinkReadoutButton.IsEnabled = owner is not null;
-            LinkReadoutHint.Text = owner is null
-                ? "Призначте цей чип учаснику в таблиці «Учасники»."
-                : $"Учасник із цим чипом: {ParticipantName(owner)}";
+            var owner = FindChipOwner(_participants, row.Readout.Chip);
+            LinkReadoutButton.Content = owner is null ? "Вибрати учасника…" : "Прив’язати зчитування";
+            LinkReadoutButton.IsEnabled = _participants.Count > 0;
+            AddReadoutParticipantButton.IsVisible = owner is null;
+            AddReadoutParticipantButton.IsEnabled = _classes.Count > 0;
+            LinkReadoutHint.Text = owner is not null
+                ? $"Учасник із цим чипом: {ParticipantName(owner)}"
+                : _classes.Count == 0 ? "Щоб створити учасника, спочатку додайте групу."
+                : $"Чип {row.Readout.Chip} не зареєстровано.";
         }
     }
 
-    private void LinkSelectedReadout(object? sender, RoutedEventArgs e)
+    private async void LinkSelectedReadout(object? sender, RoutedEventArgs e)
     {
-        if (_event is not { } competition || ReadoutsGrid.SelectedItem is not ReadoutListRow row
-            || row.Readout.ParticipantId.HasValue || FindChipOwner(row) is not { } owner)
+        if (_event is not { } competition || SelectedUnlinkedReadout() is not { } readout)
             return;
 
-        if (Run(() => _store.LinkReadout(competition.Id, row.Readout.Id, owner.Id)))
-            Run(() => RefreshJournal(competition.Id, row.Readout.Id));
+        await ShowRegistrationDialog(async () =>
+        {
+            var participants = _store.GetParticipants(competition.Id);
+            if (FindChipOwner(participants, readout.Chip) is { } owner)
+            {
+                _store.LinkReadout(competition.Id, readout.Id, owner.Id);
+                RefreshLinkedReadout(competition.Id, readout.Id, owner.Id);
+                return;
+            }
+
+            if (participants.Count == 0)
+                throw new RegistrationException("У цьому змаганні ще немає учасників.");
+
+            var dialog = new ReadoutParticipantPickerDialog(participants, readout.Chip);
+            if (await dialog.ShowDialog<ParticipantRow?>(this) is { } participant && _event?.Id == competition.Id)
+            {
+                _store.AssignReadoutChip(competition.Id, readout.Id, participant.Id, EventStore.ParseChip(participant.Chip));
+                RefreshLinkedReadout(competition.Id, readout.Id, participant.Id);
+            }
+        });
     }
 
-    private ParticipantRow? FindChipOwner(ReadoutListRow row) => _participants.FirstOrDefault(participant =>
-        int.TryParse(participant.Chip, NumberStyles.None, CultureInfo.InvariantCulture, out var chip) && chip == row.Readout.Chip);
+    private async void AddReadoutParticipant(object? sender, RoutedEventArgs e)
+    {
+        if (_event is not { } competition || SelectedUnlinkedReadout() is not { } readout)
+            return;
+
+        await ShowRegistrationDialog(async () =>
+        {
+            var classes = _store.GetClasses(competition.Id);
+            if (classes.Count == 0)
+                throw new RegistrationException("Щоб створити учасника, спочатку додайте групу.");
+
+            var dialog = new ParticipantDialog(_store, competition.Id, classes, readout);
+            if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
+                RefreshLinkedReadout(competition.Id, readout.Id);
+        });
+    }
+
+    private CardReadout? SelectedUnlinkedReadout() =>
+        ReadoutsGrid.SelectedItem is ReadoutListRow { Readout: { ParticipantId: null } readout } ? readout : null;
+
+    private static ParticipantRow? FindChipOwner(IReadOnlyList<ParticipantRow> participants, int chip) =>
+        participants.FirstOrDefault(participant => EventStore.ParseChip(participant.Chip) == chip);
+
+    private void RefreshLinkedReadout(long eventId, long readoutId, long? participantId = null)
+    {
+        RefreshParticipants(eventId, participantId);
+        RefreshJournal(eventId, readoutId);
+    }
 
     private void ParticipantSelected(object? sender, SelectionChangedEventArgs e)
     {

@@ -210,15 +210,61 @@ public sealed partial class EventStore
     public void LinkReadout(long eventId, long readoutId, long participantId)
     {
         using var connection = Open();
+        LinkReadout(connection, null, eventId, readoutId, participantId);
+        NotifyResultsChanged(eventId);
+    }
+
+    internal void AssignReadoutChip(long eventId, long readoutId, long participantId, int? previousChip)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var chip = GetUnlinkedReadoutChip(connection, transaction, eventId, readoutId);
+        AssignChip(connection, transaction, eventId, participantId, previousChip, chip);
+        LinkReadout(connection, transaction, eventId, readoutId, participantId);
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+    }
+
+    internal void AddParticipantForReadout(long eventId, long readoutId, ParticipantRow row)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var chip = GetUnlinkedReadoutChip(connection, transaction, eventId, readoutId);
+        row.Chip = chip.ToString(CultureInfo.InvariantCulture);
+        SaveParticipants(connection, transaction, eventId, [row], update: false);
+
+        using var participant = Command(connection, "SELECT id FROM participants WHERE competition_id = $event AND chip = $chip",
+            ("$event", eventId), ("$chip", chip));
+        participant.Transaction = transaction;
+        var participantId = (long)participant.ExecuteScalar()!;
+        LinkReadout(connection, transaction, eventId, readoutId, participantId);
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+    }
+
+    private static int GetUnlinkedReadoutChip(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, long readoutId)
+    {
+        using var query = Command(connection, """
+            SELECT chip FROM card_readouts WHERE competition_id = $event AND id = $readout AND participant_id IS NULL
+            """, ("$event", eventId), ("$readout", readoutId));
+        query.Transaction = transaction;
+        return query.ExecuteScalar() is long chip ? (int)chip
+            : throw new RegistrationException("Цю зчитку вже прив’язано або її немає в журналі.");
+    }
+
+    private static void LinkReadout(SqliteConnection connection, SqliteTransaction? transaction,
+        long eventId, long readoutId, long participantId)
+    {
         using var command = Command(connection, """
             UPDATE card_readouts SET participant_id = $participant
             WHERE competition_id = $event AND id = $readout AND participant_id IS NULL
                 AND EXISTS (SELECT 1 FROM participants
                     WHERE competition_id = $event AND id = $participant AND chip = card_readouts.chip)
             """, ("$event", eventId), ("$readout", readoutId), ("$participant", participantId));
+        command.Transaction = transaction;
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Не вдалося прив’язати зчитування. Перевірте, кому в цьому змаганні призначено чип.");
-        NotifyResultsChanged(eventId);
     }
 
     private static string? WriteTimestamp(DateTimeOffset? value) => value?.ToString("O", CultureInfo.InvariantCulture);

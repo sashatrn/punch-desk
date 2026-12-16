@@ -11,6 +11,7 @@ public partial class ParticipantDialog : Window
     private readonly EventStore _store;
     private readonly long _eventId;
     private readonly long? _participantId;
+    private readonly long? _readoutId;
 
     public ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, ParticipantRow? participant = null)
     {
@@ -32,6 +33,16 @@ public partial class ParticipantDialog : Window
             ClassInput.SelectedItem = classes.FirstOrDefault(item => item.Name == participant.ClassName);
         }
         Opened += (_, _) => FamilyInput.Focus();
+    }
+
+    internal ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, CardReadout readout)
+        : this(store, eventId, classes)
+    {
+        _readoutId = readout.Id;
+        ChipInput.Text = readout.Chip.ToString(CultureInfo.InvariantCulture);
+        ChipInput.IsReadOnly = true;
+        ScanChipButton.IsVisible = false;
+        SaveParticipantButton.Content = "Додати й прив’язати";
     }
 
     internal bool AwaitingChip { get; private set; }
@@ -96,7 +107,9 @@ public partial class ParticipantDialog : Window
                 ClassName = (ClassInput.SelectedItem as RaceClass)?.Name ?? "",
                 Club = ClubInput.Text ?? "", Chip = ChipInput.Text ?? "",
             };
-            if (_participantId.HasValue)
+            if (_readoutId is { } readoutId)
+                _store.AddParticipantForReadout(_eventId, readoutId, row);
+            else if (_participantId.HasValue)
                 _store.UpdateParticipant(_eventId, row);
             else
                 _store.AddParticipants(_eventId, [row]);

@@ -1,0 +1,36 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:data="using:PunchDesk.Data" x:Class="PunchDesk.Views.ReadoutParticipantPickerDialog"
+        Title="Вибрати учасника" Width="530" Height="460" MinWidth="420" MinHeight="350"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
+    <TextBlock x:Name="ChipHeading" Classes="section" />
+    <TextBox Grid.Row="1" x:Name="PickerSearch" PlaceholderText="Ім’я, прізвище, клуб або № чипа"
+             AutomationProperties.Name="Пошук учасників" />
+    <ListBox Grid.Row="2" x:Name="ParticipantPicker" AutomationProperties.Name="Учасники">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="data:ParticipantRow">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,4">
+            <StackPanel>
+              <TextBlock>
+                <Run Text="{Binding FamilyName}" /><Run Text=" " /><Run Text="{Binding GivenName}" />
+              </TextBlock>
+              <TextBlock Classes="muted">
+                <Run Text="{Binding ClassName}" /><Run Text="  " /><Run Text="{Binding Club}" />
+              </TextBlock>
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="{Binding Chip}" Classes="muted" VerticalAlignment="Center" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock Grid.Row="2" x:Name="PickerEmpty" Text="Учасників за цим запитом немає."
+               Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+    <TextBlock Grid.Row="3" x:Name="ReplacementHint" TextWrapping="Wrap" IsVisible="False"
+               AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelLinkButton" Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button x:Name="ConfirmLinkButton" Classes="primary" Content="Прив’язати зчитування"
+              IsEnabled="False" Click="Confirm" />
+    </StackPanel>
+  </Grid>
+</Window>

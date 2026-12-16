@@ -176,6 +176,124 @@ public sealed class ReadoutTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task JournalSearchesParticipantsAndRequiresConfirmationToReplaceAChip()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var participant = AddParticipant(store, competition, "Коваль", "8000001");
+        AddParticipant(store, competition, "Савчук", "");
+        var input = new CardReadoutInput(8000001, Start.AddMinutes(20), Start, Start.AddMinutes(19),
+            [new(31, null), new(42, null), new(31, null)]);
+        var oldId = store.AddReadout(competition, input);
+        var readoutId = store.AddReadout(competition, input with { Chip = 8000002 });
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ReadoutsNav");
+            await FlushUi();
+            Click(window, "LinkReadoutButton");
+            var picker = Assert.Single(window.OwnedWindows.OfType<ReadoutParticipantPickerDialog>());
+            var list = Field<ListBox>(picker, "ParticipantPicker");
+            Assert.False(Field<Button>(picker, "ConfirmLinkButton").IsEnabled);
+            Field<TextBox>(picker, "PickerSearch").Text = "коваль";
+            await FlushUi();
+            Assert.Equal(participant.Id, Assert.IsType<ParticipantRow>(Assert.Single(list.Items)).Id);
+            list.SelectedIndex = 0;
+            Assert.Contains("Замінити чип 8000001 на 8000002", Field<TextBlock>(picker, "ReplacementHint").Text);
+            Assert.Equal("Замінити чип і прив’язати", Field<Button>(picker, "ConfirmLinkButton").Content);
+            Click(picker, "CancelLinkButton");
+            await FlushUi();
+            Assert.Equal(oldId, Assert.Single(store.GetReadouts(competition, participant.Id)).Id);
+            Assert.Contains(store.GetParticipants(competition), row => row.Id == participant.Id && row.Chip == "8000001");
+
+            Click(window, "LinkReadoutButton");
+            picker = Assert.Single(window.OwnedWindows.OfType<ReadoutParticipantPickerDialog>());
+            list = Field<ListBox>(picker, "ParticipantPicker");
+            list.SelectedIndex = 0;
+            Click(picker, "ConfirmLinkButton");
+            await FlushUi();
+
+            Assert.Equal("8000002", Assert.Single(store.GetParticipants(competition), row => row.Id == participant.Id).Chip);
+            Assert.Equal([readoutId, oldId], store.GetReadouts(competition, participant.Id).Select(row => row.Id));
+            Assert.False(Field<StackPanel>(window, "LinkReadoutPanel").IsVisible);
+            var details = Field<ReadoutDetails>(window, "JournalReadoutDetails");
+            Assert.Equal("Дистанцію пройдено", Field<TextBlock>(details, "OverallStatus").Text);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task JournalCreatesAParticipantWithTheReadoutChipAndShowsTheResult()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var readoutId = store.AddReadout(competition,
+            new CardReadoutInput(8000002, Start.AddMinutes(12), Start, Start.AddMinutes(12),
+                [new(31, null), new(42, null), new(31, null)]));
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ReadoutsNav");
+            await FlushUi();
+            Assert.False(Field<Button>(window, "LinkReadoutButton").IsEnabled);
+            Click(window, "AddReadoutParticipantButton");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            var chip = Field<TextBox>(dialog, "ChipInput");
+            Assert.Equal("8000002", chip.Text);
+            Assert.True(chip.IsReadOnly);
+            Assert.False(Field<Button>(dialog, "ScanChipButton").IsVisible);
+            Field<TextBox>(dialog, "FamilyInput").Text = "Савчук";
+            Field<TextBox>(dialog, "GivenInput").Text = "Олена";
+            Click(dialog, "SaveParticipantButton");
+            await FlushUi();
+
+            var participant = Assert.Single(store.GetParticipants(competition));
+            Assert.Equal("8000002", participant.Chip);
+            Assert.Equal(readoutId, Assert.Single(store.GetReadouts(competition, participant.Id)).Id);
+            Assert.False(Field<StackPanel>(window, "LinkReadoutPanel").IsVisible);
+            var details = Field<ReadoutDetails>(window, "JournalReadoutDetails");
+            Assert.Equal("Дистанцію пройдено", Field<TextBlock>(details, "OverallStatus").Text);
+            Assert.Equal(1, Assert.Single(Assert.Single(store.GetResults(competition)!.Groups).Rows).Place);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void ReadoutRegistrationRollsBackBothKindsOfChangesWhenLinkingFails()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var participant = AddParticipant(store, competition, "Коваль", "8000001");
+        var readoutId = store.AddReadout(competition, new CardReadoutInput(8000002, Start, null, null, []));
+        var newcomer = new ParticipantRow { FamilyName = "Савчук", GivenName = "Олена", ClassName = "Ж21" };
+
+        Assert.Throws<RegistrationException>(() => store.AssignReadoutChip(competition, readoutId, participant.Id, null));
+        using var connection = new SqliteConnection($"Data Source={DatabasePath}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_readout_link BEFORE UPDATE OF participant_id ON card_readouts
+            BEGIN SELECT RAISE(ABORT, 'Test readout link rejected'); END;
+            """;
+        command.ExecuteNonQuery();
+        var notifications = new List<long>();
+        store.ResultsChanged += notifications.Add;
+        Assert.Throws<SqliteException>(() => store.AssignReadoutChip(competition, readoutId, participant.Id, 8000001));
+        Assert.Throws<SqliteException>(() => store.AddParticipantForReadout(competition, readoutId, newcomer));
+        Assert.Empty(notifications);
+        Assert.Equal("8000001", Assert.Single(store.GetParticipants(competition)).Chip);
+        Assert.Null(Assert.Single(store.GetReadouts(competition)).ParticipantId);
+    }
+
     [Fact]
     public void SimulatorCanInsertOneUnknownChipForEachFortyAssignedChips()
     {

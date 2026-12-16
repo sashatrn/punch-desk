@@ -8,6 +8,14 @@ public sealed partial class EventStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        AssignChip(connection, transaction, eventId, participantId, previousChip, chip);
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+    }
+
+    private static void AssignChip(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, long participantId, int? previousChip, int chip)
+    {
         using var owner = Command(connection, """
             SELECT family_name || ' ' || given_name FROM participants
             WHERE competition_id = $event AND chip = $chip AND id <> $participant
@@ -22,8 +30,6 @@ public sealed partial class EventStore
             """, ("$event", eventId), ("$participant", participantId), ("$chip", chip), ("$previous", previousChip));
         update.Transaction = transaction;
         if (update.ExecuteNonQuery() != 1)
-            throw new RegistrationException("Номер чипа учасника змінився. Зчитайте чип знову.");
-        transaction.Commit();
-        NotifyResultsChanged(eventId);
+            throw new RegistrationException("Дані учасника змінилися. Виберіть його знову.");
     }
 }

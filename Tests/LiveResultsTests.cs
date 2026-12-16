@@ -175,10 +175,7 @@ public sealed class LiveResultsTests : IDisposable
         var unknown = store.AddSimulatedReadout(competition, run, Readout(900, minutes: 10), useUnregisteredChip: true);
         Assert.Single((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
         var participant = Assert.Single(store.GetParticipants(competition), row => row.Chip == "104");
-        participant.Chip = "900";
-        store.UpdateParticipant(competition, participant);
-        Assert.Single((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
-        store.LinkReadout(competition, unknown, participant.Id);
+        store.AssignReadoutChip(competition, unknown, participant.Id, previousChip: 104);
         var linked = (await NextStandings(updates)).GetProperty("groups")[1].GetProperty("rows");
         Assert.Equal("Петренко Ганна", Assert.Single(linked.EnumerateArray()).GetProperty("name").GetString());
 
@@ -203,6 +200,15 @@ public sealed class LiveResultsTests : IDisposable
         var current = await NextStandings(reconnectedUpdates);
         Assert.False(current.GetProperty("showPoints").GetBoolean());
         Assert.Single(current.GetProperty("groups")[0].GetProperty("rows").EnumerateArray());
+
+        var newcomer = store.AddReadout(competition, Readout(901, minutes: 18));
+        Assert.Single((await NextStandings(reconnectedUpdates)).GetProperty("groups")[0].GetProperty("rows").EnumerateArray());
+        store.AddParticipantForReadout(competition, newcomer,
+            new ParticipantRow { FamilyName = "Шевченко", GivenName = "Анна", ClassName = "Ж21" });
+        var withNewcomer = (await NextStandings(reconnectedUpdates)).GetProperty("groups")[0].GetProperty("rows");
+        Assert.Equal(2, withNewcomer.GetArrayLength());
+        Assert.Equal("Шевченко Анна", withNewcomer[0].GetProperty("name").GetString());
+        Assert.Equal("OK", withNewcomer[0].GetProperty("status").GetString());
     }
 
     private static async Task<JsonElement> NextStandings(IAsyncEnumerator<SseItem<string>> updates)

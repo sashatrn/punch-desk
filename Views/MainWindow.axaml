@@ -233,6 +233,7 @@
                   <StackPanel Grid.Row="1" x:Name="LinkReadoutPanel" IsVisible="False" Spacing="6">
                     <TextBlock x:Name="LinkReadoutHint" Classes="muted" TextWrapping="Wrap" />
                     <Button x:Name="LinkReadoutButton" Classes="primary" Content="Прив’язати зчитування" Click="LinkSelectedReadout" />
+                    <Button x:Name="AddReadoutParticipantButton" Content="Створити учасника…" Click="AddReadoutParticipant" />
                   </StackPanel>
                 </Grid>
               </Border>
