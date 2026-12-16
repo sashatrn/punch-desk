@@ -10,4 +10,5 @@ public sealed record CardReadout(long Id, int Chip, DateTimeOffset ReceivedAt, D
 {
     public Guid? SimulationRunId { get; init; }
     public bool IsChipRented { get; init; }
+    public bool IsDeleted { get; init; }
 }

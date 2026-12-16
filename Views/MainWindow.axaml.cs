@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         ParticipantReadoutToggle.IsCheckedChanged += (_, _) => RefreshParticipantReadouts();
         ReadoutSearch.TextChanged += (_, _) => ApplyReadoutFilters();
         UnlinkedReadoutsOnly.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
+        ShowDeletedReadouts.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
         _readoutSimulationTimer.Tick += SimulationTick;
         Closed += (_, _) => EndReadoutSimulation();
         Closed += async (_, _) => await CloseLiveResults();

@@ -18,6 +18,7 @@ public sealed partial class EventStore
                 start_at TEXT,
                 finish_at TEXT,
                 chip_rented INTEGER NOT NULL DEFAULT 0 CHECK(chip_rented IN (0, 1)),
+                is_deleted INTEGER NOT NULL DEFAULT 0 CHECK(is_deleted IN (0, 1)),
                 FOREIGN KEY(competition_id, participant_id) REFERENCES participants(competition_id, id)
             );
             CREATE INDEX IF NOT EXISTS card_readouts_by_competition ON card_readouts(competition_id, received_at DESC, id DESC);
@@ -37,6 +38,17 @@ public sealed partial class EventStore
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
+
+        using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('card_readouts') WHERE name = 'is_deleted'");
+        column.Transaction = transaction;
+        if (column.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, """
+                ALTER TABLE card_readouts ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0 CHECK(is_deleted IN (0, 1))
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
     }
 
     public long AddReadout(long eventId, CardReadoutInput input) => RecordReadout(eventId, input).Id;
@@ -188,18 +200,18 @@ public sealed partial class EventStore
         return (readoutId, rented);
     }
 
-    public IReadOnlyList<CardReadout> GetReadouts(long eventId, long? participantId = null)
+    public IReadOnlyList<CardReadout> GetReadouts(long eventId, long? participantId = null, bool includeDeleted = false)
     {
         var participantFilter = participantId.HasValue ? " AND r.participant_id = $participant" : "";
         return Read($"""
             SELECT r.id, r.chip, r.received_at, r.start_at, r.finish_at, r.participant_id,
                    p.family_name || ' ' || p.given_name, g.name, g.course_id,
-                   (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id, r.chip_rented
+                   (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id, r.chip_rented, r.is_deleted
             FROM card_readouts r
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
             LEFT JOIN race_classes g ON g.id = p.class_id AND g.competition_id = r.competition_id
             LEFT JOIN simulated_readouts s ON s.readout_id = r.id
-            WHERE r.competition_id = $event{participantFilter}
+            WHERE r.competition_id = $event{participantFilter} AND ($includeDeleted OR r.is_deleted = 0)
             ORDER BY r.received_at DESC, r.id DESC
             """, row => new CardReadout(row.GetInt64(0), row.GetInt32(1), ReadTimestamp(row, 2)!.Value,
                 ReadTimestamp(row, 3), ReadTimestamp(row, 4), row.IsDBNull(5) ? null : row.GetInt64(5),
@@ -207,9 +219,22 @@ public sealed partial class EventStore
                 row.IsDBNull(8) ? null : row.GetInt64(8), row.GetInt32(9))
             {
                 SimulationRunId = row.IsDBNull(10) ? null : Guid.ParseExact(row.GetString(10), "D"),
-                IsChipRented = row.GetBoolean(11)
+                IsChipRented = row.GetBoolean(11),
+                IsDeleted = row.GetBoolean(12)
             },
-            ("$event", eventId), ("$participant", participantId));
+            ("$event", eventId), ("$participant", participantId), ("$includeDeleted", includeDeleted));
+    }
+
+    internal void SetReadoutDeleted(long eventId, long readoutId, bool deleted)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE card_readouts SET is_deleted = $deleted
+            WHERE competition_id = $event AND id = $readout AND is_deleted <> $deleted
+            """, ("$event", eventId), ("$readout", readoutId), ("$deleted", deleted));
+        if (command.ExecuteNonQuery() != 1)
+            throw new RegistrationException("Стан зчитки вже змінився або запису немає в журналі.");
+        NotifyResultsChanged(eventId);
     }
 
     public IReadOnlyList<CardPunch> GetReadoutPunches(long eventId, long readoutId) => Read("""
@@ -258,11 +283,12 @@ public sealed partial class EventStore
         long eventId, long readoutId)
     {
         using var query = Command(connection, """
-            SELECT chip FROM card_readouts WHERE competition_id = $event AND id = $readout AND participant_id IS NULL
+            SELECT chip FROM card_readouts
+            WHERE competition_id = $event AND id = $readout AND participant_id IS NULL AND is_deleted = 0
             """, ("$event", eventId), ("$readout", readoutId));
         query.Transaction = transaction;
         return query.ExecuteScalar() is long chip ? (int)chip
-            : throw new RegistrationException("Цю зчитку вже прив’язано або її немає в журналі.");
+            : throw new RegistrationException("Цю зчитку вже прив’язано, видалено або її немає в журналі.");
     }
 
     private static void LinkReadout(SqliteConnection connection, SqliteTransaction? transaction,
@@ -271,7 +297,7 @@ public sealed partial class EventStore
         using var command = Command(connection, """
             UPDATE card_readouts SET participant_id = $participant, chip_rented = (
                 SELECT chip_rented FROM participants WHERE competition_id = $event AND id = $participant)
-            WHERE competition_id = $event AND id = $readout AND participant_id IS NULL
+            WHERE competition_id = $event AND id = $readout AND participant_id IS NULL AND is_deleted = 0
                 AND EXISTS (SELECT 1 FROM participants
                     WHERE competition_id = $event AND id = $participant AND chip = card_readouts.chip)
             """, ("$event", eventId), ("$readout", readoutId), ("$participant", participantId));

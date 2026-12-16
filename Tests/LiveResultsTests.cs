@@ -46,14 +46,13 @@ public sealed class LiveResultsTests : IDisposable
     }
 
     [Fact]
-    public void ResultsChooseLatestValidReadoutRankTiesAndCheckEachClassIndependently()
+    public void ResultsChooseLatestReadoutRegardlessOfStatusAndRankEachClassIndependently()
     {
         var store = new EventStore(DatabasePath);
         var competition = CreateCompetition(store);
         store.SetResultScoring(competition, ResultScoring.ThousandPoints);
         store.AddReadout(competition, Readout(101, minutes: 27));
         store.AddReadout(competition, Readout(101, minutes: 20) with { ReceivedAt = Start.AddHours(1) });
-        store.AddReadout(competition, Readout(101, minutes: 15, missingControl: true) with { ReceivedAt = Start.AddHours(2) });
         store.AddReadout(competition, Readout(102, minutes: 20));
         store.AddReadout(competition, Readout(103, minutes: 25));
         store.AddReadout(competition, Readout(104, minutes: 5));
@@ -71,6 +70,15 @@ public sealed class LiveResultsTests : IDisposable
         var second = Assert.Single(Assert.Single(results.Groups, group => group.Name == "Ж35").Rows);
         Assert.Equal(1, second.Place);
         Assert.Equal(1000, second.Points);
+
+        store.AddReadout(competition, Readout(101, minutes: 15, missingControl: true) with { ReceivedAt = Start.AddHours(2) });
+        var updated = Assert.Single(store.GetResults(competition)!.Groups, group => group.Name == "Ж21").Rows;
+        var latest = Assert.Single(updated, row => row.Name == "Коваль Ірина");
+        Assert.Equal(ReadoutStatus.CourseError, latest.Status);
+        Assert.Equal(TimeSpan.FromMinutes(15), latest.Elapsed);
+        Assert.Null(latest.Place);
+        Assert.Null(latest.Points);
+        Assert.Equal([1, 2], updated.Where(row => row.Place.HasValue).Select(row => row.Place));
     }
 
     [AvaloniaFact]
@@ -117,7 +125,7 @@ public sealed class LiveResultsTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenWebReportStreamsReadoutScoringLinkAndRollbackAndResendsOnReconnect()
+    public async Task OpenWebReportStreamsReadoutScoringLinkDeletionRestorationAndRollback()
     {
         var store = new EventStore(DatabasePath);
         var competition = CreateCompetition(store);
@@ -180,7 +188,7 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal("Петренко Ганна", Assert.Single(linked.EnumerateArray()).GetProperty("name").GetString());
 
         var realReadout = Readout(102, minutes: 21) with { Finish = Start.AddMinutes(21).AddMilliseconds(500) };
-        store.AddReadout(competition, realReadout);
+        var realReadoutId = store.AddReadout(competition, realReadout);
         var realAdded = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
         Assert.Equal("21:01", realAdded[0].GetProperty("time").GetString());
         Assert.Equal("OK", realAdded[0].GetProperty("status").GetString());
@@ -190,6 +198,12 @@ public sealed class LiveResultsTests : IDisposable
         var real = Assert.Single(rollback.GetProperty("groups")[0].GetProperty("rows").EnumerateArray());
         Assert.Equal("21:01", real.GetProperty("time").GetString());
         Assert.Equal("Савчук Олена", real.GetProperty("name").GetString());
+
+        store.SetReadoutDeleted(competition, realReadoutId, deleted: true);
+        Assert.Empty((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
+        store.SetReadoutDeleted(competition, realReadoutId, deleted: false);
+        var restored = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
+        Assert.Equal("21:01", Assert.Single(restored.EnumerateArray()).GetProperty("time").GetString());
 
         streamResponse.Dispose();
         store.SetResultScoring(competition, ResultScoring.None);

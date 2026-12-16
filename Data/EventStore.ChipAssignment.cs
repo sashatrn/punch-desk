@@ -23,14 +23,19 @@ public sealed partial class EventStore
     private static bool HasLatestChipReadout(SqliteConnection connection, SqliteTransaction? transaction,
         long eventId, long participantId, int chip)
     {
-        // A former owner's older readout cannot authorize another handoff of the same chip.
+        // Only an active readout from the current ownership can authorize a handoff.
         using var readout = Command(connection, """
-            SELECT participant_id FROM card_readouts
-            WHERE competition_id = $event AND chip = $chip AND participant_id IS NOT NULL
-            ORDER BY id DESC LIMIT 1
-            """, ("$event", eventId), ("$chip", chip));
+            SELECT EXISTS(
+                SELECT 1 FROM card_readouts
+                WHERE competition_id = $event AND chip = $chip AND participant_id = $participant AND is_deleted = 0
+                    AND id > COALESCE((
+                        SELECT MAX(id) FROM card_readouts
+                        WHERE competition_id = $event AND chip = $chip AND participant_id <> $participant
+                    ), 0)
+            )
+            """, ("$event", eventId), ("$chip", chip), ("$participant", participantId));
         readout.Transaction = transaction;
-        return readout.ExecuteScalar() is long ownerId && ownerId == participantId;
+        return readout.ExecuteScalar() is 1L;
     }
 
     private static void AssignChip(SqliteConnection connection, SqliteTransaction transaction,

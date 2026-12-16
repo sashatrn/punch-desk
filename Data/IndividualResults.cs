@@ -18,7 +18,7 @@ internal static class IndividualResults
     {
         var groups = newestFirst.GroupBy(readout => readout.ClassId).Select(group =>
         {
-            var results = group.GroupBy(readout => readout.ParticipantId).Select(ChooseResult)
+            var results = group.GroupBy(readout => readout.ParticipantId).Select(history => Evaluate(history.First()))
                 .OrderBy(result => result.Status != ReadoutStatus.Ok)
                 .ThenBy(result => result.Status == ReadoutStatus.Ok ? result.Elapsed : null)
                 .ThenBy(result => result.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
@@ -50,20 +50,10 @@ internal static class IndividualResults
         return new ResultSnapshot(competition, newestFirst.Any(readout => readout.IsSimulated), groups);
     }
 
-    private static IndividualResult ChooseResult(IEnumerable<ResultReadout> newestFirst)
+    private static IndividualResult Evaluate(ResultReadout readout)
     {
-        // A later incomplete or incorrect readout must not displace a valid result.
-        IndividualResult? latest = null;
-        foreach (var readout in newestFirst)
-        {
-            var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches);
-            var result = new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed);
-            if (result.Status == ReadoutStatus.Ok)
-                return result;
-            latest ??= result;
-        }
-
-        return latest!;
+        var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches);
+        return new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed);
     }
 
     private static int? CalculatePoints(ResultScoring scoring, TimeSpan leader, TimeSpan elapsed) => scoring switch

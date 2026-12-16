@@ -17,6 +17,7 @@ public partial class MainWindow
         EndReadoutSimulation();
         ReadoutSearch.Clear();
         UnlinkedReadoutsOnly.IsChecked = false;
+        ShowDeletedReadouts.IsChecked = false;
         ApplyReadoutFilters();
         ParticipantReadoutPanel.IsVisible = false;
         ParticipantReadoutHistory.ItemsSource = null;
@@ -24,7 +25,7 @@ public partial class MainWindow
 
     private void RefreshJournal(long eventId, long? select = null)
     {
-        _readouts = _store.GetReadouts(eventId);
+        _readouts = _store.GetReadouts(eventId, includeDeleted: true);
         _simulationReadoutAvailability = (_readouts.Count > 0, _readouts.Any(readout => readout.SimulationRunId.HasValue));
         if (ReadoutsPage.IsVisible)
             ApplyReadoutFilters(select);
@@ -36,7 +37,9 @@ public partial class MainWindow
         var selectedId = select ?? (ReadoutsGrid.SelectedItem as ReadoutListRow)?.Readout.Id;
         var query = ReadoutSearch.Text?.Trim() ?? "";
         var onlyUnlinked = UnlinkedReadoutsOnly.IsChecked == true;
+        var showDeleted = ShowDeletedReadouts.IsChecked == true;
         var rows = _readouts
+            .Where(readout => showDeleted || !readout.IsDeleted)
             .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
             .Select(readout => new ReadoutListRow(readout))
             .Where(row => query.Length == 0 || row.ChipLabel.Contains(query, StringComparison.Ordinal)
@@ -57,11 +60,14 @@ public partial class MainWindow
         {
             JournalReadoutDetails.ShowEmpty("Зчитування чипа", "Виберіть зчитування");
             LinkReadoutPanel.IsVisible = false;
+            ChangeReadoutStateButton.IsVisible = false;
             return;
         }
 
         DisplayReadout(JournalReadoutDetails, row.Readout);
-        LinkReadoutPanel.IsVisible = row.Readout.ParticipantId is null;
+        ChangeReadoutStateButton.IsVisible = true;
+        ChangeReadoutStateButton.Content = row.Readout.IsDeleted ? "Відновити зчитку" : "Видалити зчитку…";
+        LinkReadoutPanel.IsVisible = row.Readout is { ParticipantId: null, IsDeleted: false };
         if (LinkReadoutPanel.IsVisible)
         {
             var owner = FindChipOwner(_participants, row.Readout.Chip);
@@ -74,6 +80,28 @@ public partial class MainWindow
                 : _classes.Count == 0 ? "Щоб створити учасника, спочатку додайте групу."
                 : $"Чип {row.Readout.Chip} не зареєстровано.";
         }
+    }
+
+    private async void ChangeSelectedReadoutState(object? sender, RoutedEventArgs e)
+    {
+        if (_event is not { } competition || ReadoutsGrid.SelectedItem is not ReadoutListRow row)
+            return;
+
+        await ShowRegistrationDialog(async () =>
+        {
+            var delete = !row.Readout.IsDeleted;
+            if (delete)
+            {
+                var dialog = new ReadoutConfirmationDialog("Видалити зчитку",
+                    $"Видалити зчитку чипа {row.ChipLabel} від {row.ReceivedLabel}? Вона зникне з результатів. Її можна буде відновити в журналі.",
+                    "Видалити");
+                if (!await dialog.ShowDialog<bool>(this) || _event?.Id != competition.Id)
+                    return;
+            }
+
+            _store.SetReadoutDeleted(competition.Id, row.Readout.Id, delete);
+            RefreshJournal(competition.Id, row.Readout.Id);
+        });
     }
 
     private async void LinkSelectedReadout(object? sender, RoutedEventArgs e)
@@ -121,7 +149,7 @@ public partial class MainWindow
     }
 
     private CardReadout? SelectedUnlinkedReadout() =>
-        ReadoutsGrid.SelectedItem is ReadoutListRow { Readout: { ParticipantId: null } readout } ? readout : null;
+        ReadoutsGrid.SelectedItem is ReadoutListRow { Readout: { ParticipantId: null, IsDeleted: false } readout } ? readout : null;
 
     private static ParticipantRow? FindChipOwner(IReadOnlyList<ParticipantRow> participants, int chip) =>
         participants.FirstOrDefault(participant => EventStore.ParseChip(participant.Chip) == chip);
@@ -211,6 +239,6 @@ internal sealed class ReadoutListRow(CardReadout readout)
     public string ParticipantLabel => Readout.ParticipantName ?? "Без учасника";
     public string ClassLabel => Readout.ClassName ?? "—";
     public int PunchCount => Readout.PunchCount;
-    public string HistoryLabel => $"{Readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)} · № {Readout.Id}"
+    public string HistoryLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)
         + (Readout.SimulationRunId.HasValue ? " · Тестове" : "");
 }

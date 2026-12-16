@@ -139,6 +139,7 @@ public sealed class ReadoutTests : IDisposable
             var history = Field<ComboBox>(window, "ParticipantReadoutHistory");
             Assert.True(history.IsVisible);
             Assert.Equal(0, history.SelectedIndex);
+            Assert.All(history.Items.OfType<ReadoutListRow>(), row => Assert.DoesNotContain("№", row.HistoryLabel));
 
             var details = Field<ReadoutDetails>(window, "ParticipantReadoutDetails");
             Assert.Equal("Дистанцію пройдено", Field<TextBlock>(details, "OverallStatus").Text);
@@ -206,6 +207,102 @@ public sealed class ReadoutTests : IDisposable
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task JournalConfirmsDeletionShowsDeletedReadoutsAndRestoresTheLatestResult()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var participant = AddParticipant(store, competition, "Коваль", "8000001");
+        var input = new CardReadoutInput(8000001, Start.AddMinutes(20), Start, Start.AddMinutes(19),
+            [new(31, null), new(42, null), new(31, null)]);
+        var earlier = store.AddReadout(competition, input);
+        var latest = store.AddReadout(competition, input with { ReceivedAt = input.ReceivedAt.AddMinutes(1), Punches = [new(31, null)] });
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ReadoutsNav");
+            await FlushUi();
+            var journal = Field<DataGrid>(window, "ReadoutsGrid");
+            var showDeleted = Field<CheckBox>(window, "ShowDeletedReadouts");
+            var action = Field<Button>(window, "ChangeReadoutStateButton");
+            Assert.False(showDeleted.IsChecked);
+            Assert.Equal(latest, Assert.IsType<ReadoutListRow>(journal.SelectedItem).Readout.Id);
+            Assert.Equal(ReadoutStatus.CourseError, CurrentResult().Status);
+
+            Click(window, "ChangeReadoutStateButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>()), "CancelButton");
+            await FlushUi();
+            Assert.Equal(2, Rows().Count());
+
+            Click(window, "ChangeReadoutStateButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>()), "ConfirmButton");
+            await FlushUi();
+            Assert.Equal(earlier, Assert.Single(Rows()).Readout.Id);
+            Assert.Equal(earlier, Assert.Single(store.GetReadouts(competition, participant.Id)).Id);
+            Assert.Equal(ReadoutStatus.Ok, CurrentResult().Status);
+
+            showDeleted.IsChecked = true;
+            await FlushUi();
+            journal.SelectedItem = Assert.Single(Rows(), row => row.Readout.IsDeleted);
+            await FlushUi();
+            Assert.Equal("Відновити зчитку", action.Content);
+            Assert.Equal(latest, Assert.IsType<ReadoutListRow>(journal.SelectedItem).Readout.Id);
+            Click(window, "ChangeReadoutStateButton");
+            await FlushUi();
+            Assert.Equal(latest, Assert.IsType<ReadoutListRow>(journal.SelectedItem).Readout.Id);
+            Assert.All(Rows(), row => Assert.False(row.Readout.IsDeleted));
+            Assert.Equal(ReadoutStatus.CourseError, CurrentResult().Status);
+            showDeleted.IsChecked = false;
+            Assert.Equal(2, Rows().Count());
+
+            IEnumerable<ReadoutListRow> Rows() => journal.ItemsSource!.Cast<ReadoutListRow>();
+            IndividualResult CurrentResult() => Assert.Single(Assert.Single(store.GetResults(competition)!.Groups).Rows);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void ExistingReadoutsCanBeDeletedAndRestoredAfterReopenWithoutLosingTheirPunches()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var participant = AddParticipant(store, competition, "Коваль", "8000001");
+        var input = new CardReadoutInput(8000001, Start, null, null, [new(31, Start)]);
+        var linked = store.AddReadout(competition, input);
+        var unknown = store.AddReadout(competition, input with { Chip = 8000002 });
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE card_readouts DROP COLUMN is_deleted";
+            command.ExecuteNonQuery();
+        }
+
+        store = new EventStore(DatabasePath);
+        Assert.Equal(2, store.GetReadouts(competition).Count);
+        Assert.All(store.GetReadouts(competition), readout => Assert.False(readout.IsDeleted));
+        store.SetReadoutDeleted(competition, linked, deleted: true);
+        store.SetReadoutDeleted(competition, unknown, deleted: true);
+        store = new EventStore(DatabasePath);
+        Assert.Empty(store.GetReadouts(competition));
+        Assert.Empty(store.GetResults(competition)!.Groups);
+        Assert.False(store.HasLatestChipReadout(competition, participant.Id, input.Chip));
+        Assert.Throws<RegistrationException>(() => store.AssignReadoutChip(competition, unknown, participant.Id, input.Chip));
+        Assert.All(store.GetReadouts(competition, includeDeleted: true), readout => Assert.True(readout.IsDeleted));
+        Assert.Equal(input.Punches, store.GetReadoutPunches(competition, linked));
+
+        store.SetReadoutDeleted(competition, linked, deleted: false);
+        var restored = Assert.Single(store.GetReadouts(competition, participant.Id));
+        Assert.Equal(linked, restored.Id);
+        Assert.False(restored.IsDeleted);
+        Assert.True(store.HasLatestChipReadout(competition, participant.Id, input.Chip));
+        Assert.Equal(input.Punches, store.GetReadoutPunches(competition, restored.Id));
     }
 
     [AvaloniaFact]
@@ -348,9 +445,10 @@ public sealed class ReadoutTests : IDisposable
         store.AssignScannedChip(competition, next.Id, 8000002, chip, first.Id);
         Assert.Equal(readout, Assert.Single(store.GetReadouts(competition, first.Id)).Id);
         Assert.Throws<RegistrationException>(() => store.AssignScannedChip(competition, first.Id, null, chip, next.Id));
-        store.AddReadout(competition, input);
+        var nextReadout = store.AddReadout(competition, input);
         store.AssignScannedChip(competition, first.Id, null, chip, next.Id);
 
+        store.SetReadoutDeleted(competition, nextReadout, deleted: true);
         Assert.Throws<RegistrationException>(() => store.AssignScannedChip(competition, next.Id, null, chip, first.Id));
         Assert.Equal(["8000001", ""], store.GetParticipants(competition).Select(row => row.Chip));
     }
@@ -552,7 +650,7 @@ public sealed class ReadoutTests : IDisposable
             Assert.True(TestingCommandEnabled(window, "Продовжити симуляцію"));
             var startOrResume = TestingCommand(window, "Продовжити симуляцію");
             ClickTestingCommand(window, "Відкотити тестові зчитування…");
-            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "ConfirmButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>()), "ConfirmButton");
             await FlushUi();
 
             Assert.Empty(store.GetReadouts(competition));
@@ -620,12 +718,12 @@ public sealed class ReadoutTests : IDisposable
             Assert.False(TestingCommandEnabled(window, "Запустити симуляцію"));
 
             ClickTestingCommand(window, "Відкотити тестові зчитування…");
-            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "CancelButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>()), "CancelButton");
             await FlushUi();
             Assert.Equal(2, store.GetReadouts(competition).Count);
 
             ClickTestingCommand(window, "Відкотити тестові зчитування…");
-            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutRollbackDialog>()), "ConfirmButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>()), "ConfirmButton");
             await FlushUi();
             Assert.Equal(realId, Assert.Single(store.GetReadouts(competition)).Id);
             Assert.False(TestingCommandEnabled(window, "Відкотити тестові зчитування…"));

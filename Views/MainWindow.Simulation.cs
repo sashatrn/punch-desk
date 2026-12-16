@@ -110,7 +110,8 @@ public partial class MainWindow
 
             if (ReadoutsPage.IsVisible)
             {
-                var followNewest = (ReadoutsGrid.SelectedItem as ReadoutListRow)?.Readout.Id == _readouts.FirstOrDefault()?.Id;
+                var newest = _readouts.FirstOrDefault(readout => !readout.IsDeleted || ShowDeletedReadouts.IsChecked == true);
+                var followNewest = (ReadoutsGrid.SelectedItem as ReadoutListRow)?.Readout.Id == newest?.Id;
                 RefreshJournal(simulation.EventId, followNewest ? readoutId : null);
             }
             else if (ParticipantsPage.IsVisible)
@@ -180,7 +181,10 @@ public partial class MainWindow
 
         return ShowRegistrationDialog(async () =>
         {
-            if (!await new ReadoutRollbackDialog().ShowDialog<bool>(this) || _event?.Id != competition.Id)
+            var dialog = new ReadoutConfirmationDialog("Відкотити тестові зчитування",
+                "Тестові зчитування цього змагання та їхні відмітки буде видалено. Реальні зчитування залишаться в журналі.",
+                "Відкотити");
+            if (!await dialog.ShowDialog<bool>(this) || _event?.Id != competition.Id)
                 return;
 
             PauseReadoutSimulation();

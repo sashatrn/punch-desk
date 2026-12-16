@@ -74,7 +74,7 @@ public sealed partial class EventStore
                 JOIN courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
                 LEFT JOIN simulated_readouts s ON s.readout_id = r.id
                 LEFT JOIN card_punches punch ON punch.readout_id = r.id
-                WHERE r.competition_id = $event
+                WHERE r.competition_id = $event AND r.is_deleted = 0
                 ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
                 """, ("$event", eventId));
             command.Transaction = transaction;
