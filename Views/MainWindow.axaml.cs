@@ -154,6 +154,7 @@ public partial class MainWindow : Window
             ResetReadouts(availability.HasReadouts, availability.HasSimulatedReadouts);
             CourseName.Clear();
             ControlCodes.Clear();
+            CourseImportFeedback.IsVisible = false;
             ClassName.Clear();
             ParticipantSearch.Clear();
             WithoutChip.IsChecked = false;

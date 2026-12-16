@@ -218,13 +218,21 @@ public sealed partial class EventStore
 
     public void UpdateCourse(long eventId, long courseId, string name, string controls)
     {
+        using var connection = Open();
+        UpdateCourse(connection, eventId, courseId, name, controls);
+        NotifyResultsChanged(eventId);
+    }
+
+    private static void UpdateCourse(SqliteConnection connection, long eventId, long courseId, string name, string controls,
+        SqliteTransaction? transaction = null)
+    {
         name = Required(name, "Введіть назву дистанції.");
         controls = NormalizeControls(controls);
-        using var connection = Open();
         using var command = Command(connection, """
             UPDATE courses SET name = $name, controls = $controls
             WHERE competition_id = $event AND id = $course
             """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$controls", controls));
+        command.Transaction = transaction;
         try
         {
             if (command.ExecuteNonQuery() == 0)
@@ -234,7 +242,6 @@ public sealed partial class EventStore
         {
             throw new RegistrationException("Дистанція з такою назвою вже є.");
         }
-        NotifyResultsChanged(eventId);
     }
 
     public void AddClass(long eventId, string name, long courseId)

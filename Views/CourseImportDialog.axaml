@@ -1,0 +1,55 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:PunchDesk.Views"
+        x:Class="PunchDesk.Views.CourseImportDialog"
+        Title="Імпорт дистанцій з IOF XML" Width="800" Height="580" MinWidth="620" MinHeight="390"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="heading" Text="Імпорт дистанцій" />
+      <TextBlock x:Name="ImportSource" Classes="muted" TextWrapping="Wrap" />
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="Preview">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="views:CourseImportRow">
+            <Border Classes="panel" Padding="12">
+              <Grid ColumnDefinitions="*,225" ColumnSpacing="16" RowDefinitions="Auto,Auto">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="section" Text="{Binding DisplayName}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding ImportedControls}" IsVisible="{Binding HasControls}" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted" Text="{Binding Detail}" IsVisible="{Binding HasDetail}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6" IsVisible="{Binding CanChoose}">
+                  <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Options}"
+                            SelectedItem="{Binding Choice, Mode=TwoWay}" AutomationProperties.Name="{Binding DisplayName}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="views:CourseImportOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBox Text="{Binding NewName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"
+                           PlaceholderText="Нова назва дистанції" AutomationProperties.Name="Нова назва дистанції" />
+                </StackPanel>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="error" Margin="0,6,0,0"
+                           IsVisible="{Binding WarnAboutReadouts}"
+                           Text="Для цієї дистанції вже є зчитки. Заміна може змінити звірку КП та результати." />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <TextBlock x:Name="ImportError" Grid.Row="2" Classes="error" IsVisible="False"
+               AutomationProperties.LiveSetting="Polite" />
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="ImportSummary" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Polite" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+        <Button x:Name="ImportButton" Classes="primary" Content="Імпортувати" IsDefault="True" Click="Import" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

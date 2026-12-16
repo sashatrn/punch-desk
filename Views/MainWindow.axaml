@@ -249,8 +249,11 @@
             </ScrollViewer>
           </Grid>
 
-          <Grid x:Name="CoursesPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="14">
-            <TextBlock Classes="heading" Text="Дистанції" />
+          <Grid x:Name="CoursesPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="heading" Text="Дистанції" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="Імпортувати IOF XML…" Click="ImportCoursesXml" />
+            </Grid>
             <Border Grid.Row="1" Classes="panel">
               <Grid ColumnDefinitions="*,1.4*,Auto" ColumnSpacing="10">
                 <TextBox x:Name="CourseName" PlaceholderText="Назва дистанції" AutomationProperties.Name="Назва дистанції" />
@@ -258,7 +261,9 @@
                 <Button Grid.Column="2" Classes="primary" Content="Додати дистанцію" Click="CreateCourse" />
               </Grid>
             </Border>
-            <ScrollViewer Grid.Row="2">
+            <TextBlock x:Name="CourseImportFeedback" Grid.Row="2" Classes="muted" IsVisible="False"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <ScrollViewer Grid.Row="3">
               <ItemsControl x:Name="CourseList">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
