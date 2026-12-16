@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
+using PunchDesk.Audio;
 using PunchDesk.Data;
 using PunchDesk.SportIdent;
 
@@ -28,11 +29,13 @@ public partial class MainWindow : Window
     {
     }
 
-    internal MainWindow(EventStore store, Func<string, ISiTransport> openSiPort, Func<string[]> getSiPorts)
+    internal MainWindow(EventStore store, Func<string, ISiTransport> openSiPort, Func<string[]> getSiPorts,
+        Func<Task>? playRentedChipPrompt = null)
     {
         _store = store;
         _openSiPort = openSiPort;
         _getSiPorts = getSiPorts;
+        _playRentedChipPrompt = playRentedChipPrompt ?? RentedChipPrompt.PlayAsync;
         InitializeComponent();
         InitializeSiReader();
         GridColumnLayout.Attach(this, ParticipantsGrid, store, "participants");

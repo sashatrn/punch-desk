@@ -88,6 +88,38 @@ public sealed class ReadoutTests : IDisposable
         Assert.Equal(0L, command.ExecuteScalar());
     }
 
+    [Fact]
+    public void LegacyEntriesStayUnmarkedAndNewReadoutsCaptureRentalStatus()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var participant = AddParticipant(store, competition, "Коваль", "8000001");
+        var input = new CardReadoutInput(8000001, Start, null, null, []);
+        store.AddReadout(competition, input);
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            connection.CreateCollation("UNICODE_NOCASE", StringComparer.OrdinalIgnoreCase.Compare);
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                ALTER TABLE participants DROP COLUMN chip_rented;
+                ALTER TABLE card_readouts DROP COLUMN chip_rented;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        store = new EventStore(DatabasePath);
+        participant = Assert.Single(store.GetParticipants(competition));
+        Assert.False(participant.IsChipRented);
+        Assert.False(Assert.Single(store.GetReadouts(competition)).IsChipRented);
+        participant.IsChipRented = true;
+        store.UpdateParticipant(competition, participant);
+        Assert.True(store.RecordReadout(competition, input with { ReceivedAt = Start.AddMinutes(1) }).IsChipRented);
+        participant.IsChipRented = false;
+        store.UpdateParticipant(competition, participant);
+        Assert.Equal([true, false], store.GetReadouts(competition).Select(row => row.IsChipRented));
+    }
+
     [AvaloniaFact]
     public async Task ParticipantHistoryAndJournalShowTheSameTimingAndComparison()
     {
@@ -247,6 +279,7 @@ public sealed class ReadoutTests : IDisposable
             var chip = Field<TextBox>(dialog, "ChipInput");
             Assert.Equal("8000002", chip.Text);
             Assert.True(chip.IsReadOnly);
+            Assert.True(Field<CheckBox>(dialog, "RentedChipInput").IsChecked);
             Assert.False(Field<Button>(dialog, "ScanChipButton").IsVisible);
             Field<TextBox>(dialog, "FamilyInput").Text = "Савчук";
             Field<TextBox>(dialog, "GivenInput").Text = "Олена";
@@ -255,7 +288,9 @@ public sealed class ReadoutTests : IDisposable
 
             var participant = Assert.Single(store.GetParticipants(competition));
             Assert.Equal("8000002", participant.Chip);
-            Assert.Equal(readoutId, Assert.Single(store.GetReadouts(competition, participant.Id)).Id);
+            var linked = Assert.Single(store.GetReadouts(competition, participant.Id));
+            Assert.Equal(readoutId, linked.Id);
+            Assert.True(linked.IsChipRented);
             Assert.False(Field<StackPanel>(window, "LinkReadoutPanel").IsVisible);
             var details = Field<ReadoutDetails>(window, "JournalReadoutDetails");
             Assert.Equal("Дистанцію пройдено", Field<TextBlock>(details, "OverallStatus").Text);

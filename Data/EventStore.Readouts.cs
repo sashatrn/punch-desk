@@ -17,6 +17,7 @@ public sealed partial class EventStore
                 received_at TEXT NOT NULL,
                 start_at TEXT,
                 finish_at TEXT,
+                chip_rented INTEGER NOT NULL DEFAULT 0 CHECK(chip_rented IN (0, 1)),
                 FOREIGN KEY(competition_id, participant_id) REFERENCES participants(competition_id, id)
             );
             CREATE INDEX IF NOT EXISTS card_readouts_by_competition ON card_readouts(competition_id, received_at DESC, id DESC);
@@ -38,14 +39,16 @@ public sealed partial class EventStore
         command.ExecuteNonQuery();
     }
 
-    public long AddReadout(long eventId, CardReadoutInput input)
+    public long AddReadout(long eventId, CardReadoutInput input) => RecordReadout(eventId, input).Id;
+
+    internal (long Id, bool IsChipRented) RecordReadout(long eventId, CardReadoutInput input)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        var readoutId = InsertReadout(connection, transaction, eventId, input);
+        var readout = InsertReadout(connection, transaction, eventId, input);
         transaction.Commit();
         NotifyResultsChanged(eventId);
-        return readoutId;
+        return readout;
     }
 
     public (Guid RunId, long ReadoutId) StartReadoutSimulation(long eventId, CardReadoutInput firstReadout,
@@ -117,7 +120,7 @@ public sealed partial class EventStore
         if (useUnregisteredChip)
             input = input with { Chip = FindUnregisteredChip(connection, transaction, eventId, input.Chip) };
 
-        var readoutId = InsertReadout(connection, transaction, eventId, input);
+        var (readoutId, _) = InsertReadout(connection, transaction, eventId, input);
         using var command = Command(connection, "INSERT INTO simulated_readouts(readout_id, run_id) VALUES ($readout, $run)",
             ("$readout", readoutId), ("$run", runId.ToString("D")));
         command.Transaction = transaction;
@@ -143,21 +146,29 @@ public sealed partial class EventStore
             : throw new RegistrationException("Не вдалося підібрати вільний номер для тестового чипа.");
     }
 
-    private static long InsertReadout(SqliteConnection connection, SqliteTransaction transaction, long eventId, CardReadoutInput input)
+    private static (long Id, bool IsChipRented) InsertReadout(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, CardReadoutInput input)
     {
         var punches = input.Punches.ToArray();
         if (input.Chip <= 0 || punches.Any(punch => punch.Code <= 0))
             throw new RegistrationException("Номер чипа й коди КП мають бути додатними числами.");
 
         using var readout = Command(connection, """
-            INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at)
-            VALUES ($event, (SELECT id FROM participants WHERE competition_id = $event AND chip = $chip),
-                    $chip, $received, $start, $finish)
-            RETURNING id
+            INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at, chip_rented)
+            SELECT $event, p.id, $chip, $received, $start, $finish, COALESCE(p.chip_rented, 0)
+            FROM (SELECT 1) LEFT JOIN participants p ON p.competition_id = $event AND p.chip = $chip
+            RETURNING id, chip_rented
             """, ("$event", eventId), ("$chip", input.Chip), ("$received", WriteTimestamp(input.ReceivedAt.ToUniversalTime())),
             ("$start", WriteTimestamp(input.Start)), ("$finish", WriteTimestamp(input.Finish)));
         readout.Transaction = transaction;
-        var readoutId = (long)readout.ExecuteScalar()!;
+        long readoutId;
+        bool rented;
+        using (var row = readout.ExecuteReader())
+        {
+            row.Read();
+            readoutId = row.GetInt64(0);
+            rented = row.GetBoolean(1);
+        }
 
         using var insertPunch = Command(connection, """
             INSERT INTO card_punches(readout_id, position, code, punched_at) VALUES ($readout, $position, $code, $time)
@@ -174,7 +185,7 @@ public sealed partial class EventStore
             insertPunch.ExecuteNonQuery();
         }
 
-        return readoutId;
+        return (readoutId, rented);
     }
 
     public IReadOnlyList<CardReadout> GetReadouts(long eventId, long? participantId = null)
@@ -183,7 +194,7 @@ public sealed partial class EventStore
         return Read($"""
             SELECT r.id, r.chip, r.received_at, r.start_at, r.finish_at, r.participant_id,
                    p.family_name || ' ' || p.given_name, g.name, g.course_id,
-                   (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id
+                   (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id, r.chip_rented
             FROM card_readouts r
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
             LEFT JOIN race_classes g ON g.id = p.class_id AND g.competition_id = r.competition_id
@@ -195,7 +206,8 @@ public sealed partial class EventStore
                 row.IsDBNull(6) ? null : row.GetString(6), row.IsDBNull(7) ? null : row.GetString(7),
                 row.IsDBNull(8) ? null : row.GetInt64(8), row.GetInt32(9))
             {
-                SimulationRunId = row.IsDBNull(10) ? null : Guid.ParseExact(row.GetString(10), "D")
+                SimulationRunId = row.IsDBNull(10) ? null : Guid.ParseExact(row.GetString(10), "D"),
+                IsChipRented = row.GetBoolean(11)
             },
             ("$event", eventId), ("$participant", participantId));
     }
@@ -257,7 +269,8 @@ public sealed partial class EventStore
         long eventId, long readoutId, long participantId)
     {
         using var command = Command(connection, """
-            UPDATE card_readouts SET participant_id = $participant
+            UPDATE card_readouts SET participant_id = $participant, chip_rented = (
+                SELECT chip_rented FROM participants WHERE competition_id = $event AND id = $participant)
             WHERE competition_id = $event AND id = $readout AND participant_id IS NULL
                 AND EXISTS (SELECT 1 FROM participants
                     WHERE competition_id = $event AND id = $participant AND chip = card_readouts.chip)

@@ -143,9 +143,15 @@ public sealed class SportIdentTests : IDisposable
         var race = store.AddCompetition("Тест BSM7", new DateOnly(2026, 12, 18));
         store.AddCourse(race, "Середня", "31 42 31");
         store.AddClass(race, "Ж21", Assert.Single(store.GetCourses(race)).Id);
-        store.AddParticipants(race, [new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21" }]);
+        store.AddParticipants(race,
+            [new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21", IsChipRented = false }]);
         using var station = new FakeStation();
-        var window = new MainWindow(store, _ => station, () => ["BSM7 test"]);
+        var prompts = 0;
+        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], () =>
+        {
+            prompts++;
+            return Task.CompletedTask;
+        });
         window.Show();
         var token = TestContext.Current.CancellationToken;
         try
@@ -174,9 +180,11 @@ public sealed class SportIdentTests : IDisposable
             station.Insert(8503954);
             await WaitFor(() => store.GetReadouts(race).Count == 1, token);
             Assert.Equal([31, 42, 31], store.GetReadoutPunches(race, store.GetReadouts(race)[0].Id).Select(punch => punch.Code));
+            Assert.Equal(0, prompts);
 
             Click(window, "AddParticipantButton");
             var add = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            Assert.True(add.FindControl<CheckBox>("RentedChipInput")!.IsChecked);
             Click(add, "ScanChipButton");
             station.Remove();
             station.Insert(8503955);
@@ -190,6 +198,9 @@ public sealed class SportIdentTests : IDisposable
             Click(window, "EditParticipantButton");
             var edit = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
             Assert.Equal("8503954", edit.FindControl<TextBox>("ChipInput")!.Text);
+            var rental = edit.FindControl<CheckBox>("RentedChipInput")!;
+            Assert.False(rental.IsChecked);
+            rental.IsChecked = true;
             Click(edit, "ScanChipButton");
             station.Remove();
             station.Insert(8503956);
@@ -198,10 +209,20 @@ public sealed class SportIdentTests : IDisposable
             await WaitFor(() => !edit.IsVisible && store.GetParticipants(race)[0].Chip == "8503956", token);
             Assert.Single(store.GetReadouts(race));
             Assert.Equal("Коваль", store.GetParticipants(race)[0].FamilyName);
+            Assert.True(store.GetParticipants(race)[0].IsChipRented);
+            Assert.Equal(0, prompts);
 
             station.Remove();
             station.Insert(8503956);
             await WaitFor(() => store.GetReadouts(race).Count == 2, token);
+            Assert.Equal(1, prompts);
+            Click(window, "ReadoutsNav");
+            var details = window.FindControl<ReadoutDetails>("JournalReadoutDetails")!;
+            var badge = details.FindControl<Border>("RentedChipBadge")!;
+            await WaitFor(() => badge.IsVisible, token);
+            var journal = window.FindControl<DataGrid>("ReadoutsGrid")!;
+            journal.SelectedIndex = 1;
+            await WaitFor(() => !badge.IsVisible, token);
             Click(window, "ReaderConnectionButton");
             await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text == "BSM7-USB від’єднана", token);
         }

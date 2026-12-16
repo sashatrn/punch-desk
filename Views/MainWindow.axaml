@@ -176,6 +176,8 @@
                                         SortMemberPath="Club" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
                     <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="108"
                                         SortMemberPath="Chip" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                    <DataGridCheckBoxColumn ColumnKey="chip-rented" Header="Оренда" Width="92"
+                                            SortMemberPath="IsChipRented" Binding="{Binding IsChipRented, DataType=data:ParticipantRow, Mode=TwoWay}" />
                   </DataGrid.Columns>
                 </DataGrid>
               </Border>
@@ -217,7 +219,23 @@
                     <DataGrid.Columns>
                       <DataGridTextColumn ColumnKey="received" Header="Зчитано" Width="108" Binding="{Binding ReceivedLabel, DataType=views:ReadoutListRow}" />
                       <DataGridTextColumn ColumnKey="source" Header="Джерело" Width="84" Binding="{Binding SourceLabel, DataType=views:ReadoutListRow}" />
-                      <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="94" Binding="{Binding ChipLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTemplateColumn ColumnKey="chip" Header="№ чипа" Width="94">
+                        <DataGridTemplateColumn.CellTemplate>
+                          <DataTemplate x:DataType="views:ReadoutListRow">
+                            <Border Classes.rented="{Binding Readout.IsChipRented}" CornerRadius="4"
+                                    Padding="5,2" Margin="3,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                              <Border.Styles>
+                                <Style Selector="Border.rented">
+                                  <Setter Property="Background" Value="#FFF0D0" />
+                                  <Setter Property="ToolTip.Tip" Value="Орендований чип" />
+                                  <Setter Property="AutomationProperties.HelpText" Value="Орендований чип" />
+                                </Style>
+                              </Border.Styles>
+                              <TextBlock Text="{Binding ChipLabel}" />
+                            </Border>
+                          </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                      </DataGridTemplateColumn>
                       <DataGridTextColumn ColumnKey="participant" Header="Учасник" Width="136" MinWidth="124" Binding="{Binding ParticipantLabel, DataType=views:ReadoutListRow}" />
                       <DataGridTextColumn ColumnKey="group" Header="Група" Width="92" Binding="{Binding ClassLabel, DataType=views:ReadoutListRow}" />
                       <DataGridTextColumn ColumnKey="punch-count" Header="КП" Width="50" Binding="{Binding PunchCount, DataType=views:ReadoutListRow}" />

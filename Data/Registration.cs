@@ -30,6 +30,7 @@ public sealed class ParticipantRow : INotifyPropertyChanged
     public string? ClassName { get; set; } = "";
     public string? Club { get; set; } = "";
     public string? Chip { get; set; } = "";
+    public bool IsChipRented { get; set; } = true;
 
     public string Error
     {

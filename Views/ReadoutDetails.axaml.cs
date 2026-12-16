@@ -16,6 +16,7 @@ public partial class ReadoutDetails : UserControl
     {
         ReadoutHeading.Text = heading;
         ReadoutCaption.IsVisible = false;
+        RentedChipBadge.IsVisible = false;
         SetStatus(status, isIssue: false);
         Timing.IsVisible = Comparison.IsVisible = NoPunches.IsVisible = ReadoutIssues.IsVisible = false;
         ComparisonRows.ItemsSource = null;
@@ -63,6 +64,7 @@ public partial class ReadoutDetails : UserControl
         if (course is not null)
             ReadoutCaption.Text += $"\n{readout.ClassName} · {course.Name}";
         ReadoutCaption.IsVisible = true;
+        RentedChipBadge.IsVisible = readout.IsChipRented;
         StartTime.Text = FormatTime(readout.Start);
         FinishTime.Text = FormatTime(readout.Finish);
         ToolTip.SetTip(StartTime, readout.Start?.ToString("dd.MM.yyyy HH:mm:ss zzz", CultureInfo.InvariantCulture));

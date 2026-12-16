@@ -10,6 +10,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <EmbeddedResource Include="LiveResults/Browser/*" />
     <EmbeddedResource Include="Reports/Fonts/LiberationSans-*.ttf" />
+    <EmbeddedResource Include="Audio/return-rented-card.wav" />
     <None Update="Reports/Fonts/LICENSE" Link="LiberationSans-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="SportIdent/sportident-rs.LICENSE"
@@ -19,6 +20,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <PackageReference Include="ProDataGrid" Version="12.2.0.1" />
+    <PackageReference Include="SoundFlow" Version="1.4.2" />
     <PackageReference Include="System.IO.Ports" Version="10.0.16" />
     <!-- Use a patched version of PDFsharp's transitive PKCS dependency. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />

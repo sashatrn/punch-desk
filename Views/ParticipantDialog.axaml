@@ -14,6 +14,7 @@
       <Button x:Name="ScanChipButton" Grid.Column="1" Content="Зчитати номер чипа"
               Click="ToggleChipCapture" IsEnabled="False" />
     </Grid>
+    <CheckBox x:Name="RentedChipInput" Content="Орендований чип" IsChecked="True" />
     <TextBlock x:Name="ChipCaptureStatus" Classes="muted" TextWrapping="Wrap" IsVisible="False"
                AutomationProperties.LiveSetting="Polite" />
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" />

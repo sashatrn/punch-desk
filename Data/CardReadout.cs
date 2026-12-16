@@ -9,4 +9,5 @@ public sealed record CardReadout(long Id, int Chip, DateTimeOffset ReceivedAt, D
     DateTimeOffset? Finish, long? ParticipantId, string? ParticipantName, string? ClassName, long? CourseId, int PunchCount)
 {
     public Guid? SimulationRunId { get; init; }
+    public bool IsChipRented { get; init; }
 }

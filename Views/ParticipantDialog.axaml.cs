@@ -30,6 +30,7 @@ public partial class ParticipantDialog : Window
             GivenInput.Text = participant.GivenName;
             ClubInput.Text = participant.Club;
             ChipInput.Text = participant.Chip;
+            RentedChipInput.IsChecked = participant.IsChipRented;
             ClassInput.SelectedItem = classes.FirstOrDefault(item => item.Name == participant.ClassName);
         }
         Opened += (_, _) => FamilyInput.Focus();
@@ -106,6 +107,7 @@ public partial class ParticipantDialog : Window
                 FamilyName = FamilyInput.Text ?? "", GivenName = GivenInput.Text ?? "",
                 ClassName = (ClassInput.SelectedItem as RaceClass)?.Name ?? "",
                 Club = ClubInput.Text ?? "", Chip = ChipInput.Text ?? "",
+                IsChipRented = RentedChipInput.IsChecked == true,
             };
             if (_readoutId is { } readoutId)
                 _store.AddParticipantForReadout(_eventId, readoutId, row);

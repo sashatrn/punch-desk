@@ -37,6 +37,7 @@ public sealed partial class EventStore
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
                 class_id INTEGER NOT NULL, family_name TEXT NOT NULL,
                 given_name TEXT NOT NULL, club TEXT NOT NULL, chip INTEGER CHECK(chip > 0),
+                chip_rented INTEGER NOT NULL DEFAULT 0 CHECK(chip_rented IN (0, 1)),
                 FOREIGN KEY(competition_id, class_id) REFERENCES race_classes(competition_id, id),
                 UNIQUE(competition_id, chip)
             );
@@ -69,7 +70,25 @@ public sealed partial class EventStore
             migrate.ExecuteNonQuery();
         }
 
+        InitializeChipRental(connection, transaction);
         transaction.Commit();
+    }
+
+    private static void InitializeChipRental(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        foreach (var table in new[] { "participants", "card_readouts" })
+        {
+            using var column = Command(connection, $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = 'chip_rented'");
+            column.Transaction = transaction;
+            if (column.ExecuteScalar() is 0L)
+            {
+                using var migrate = Command(connection, $"""
+                    ALTER TABLE {table} ADD COLUMN chip_rented INTEGER NOT NULL DEFAULT 0 CHECK(chip_rented IN (0, 1))
+                    """);
+                migrate.Transaction = transaction;
+                migrate.ExecuteNonQuery();
+            }
+        }
     }
 
     public IReadOnlyList<Competition> GetCompetitions() => Read(
@@ -154,7 +173,7 @@ public sealed partial class EventStore
     }
 
     public IReadOnlyList<ParticipantRow> GetParticipants(long eventId) => Read("""
-        SELECT p.id, p.family_name, p.given_name, c.name, p.club, p.chip FROM participants p
+        SELECT p.id, p.family_name, p.given_name, c.name, p.club, p.chip, p.chip_rented FROM participants p
         JOIN race_classes c ON c.id = p.class_id
         WHERE p.competition_id = $event ORDER BY p.id
         """, row => new ParticipantRow
@@ -162,6 +181,7 @@ public sealed partial class EventStore
             Id = row.GetInt64(0), FamilyName = row.GetString(1), GivenName = row.GetString(2),
             ClassName = row.GetString(3), Club = row.GetString(4),
             Chip = row.IsDBNull(5) ? "" : row.GetInt32(5).ToString(CultureInfo.InvariantCulture),
+            IsChipRented = row.GetBoolean(6),
         }, ("$event", eventId));
 
     public long AddCompetition(string name, DateOnly date)
@@ -324,17 +344,17 @@ public sealed partial class EventStore
             var sql = update
                 ? """
                   UPDATE participants SET class_id = $class, family_name = $family,
-                      given_name = $given, club = $club, chip = $chip
+                      given_name = $given, club = $club, chip = $chip, chip_rented = $rented
                   WHERE competition_id = $event AND id = $id
                   """
                 : """
-                  INSERT INTO participants(competition_id, class_id, family_name, given_name, club, chip)
-                  VALUES ($event, $class, $family, $given, $club, $chip)
+                  INSERT INTO participants(competition_id, class_id, family_name, given_name, club, chip, chip_rented)
+                  VALUES ($event, $class, $family, $given, $club, $chip, $rented)
                   """;
             using var command = Command(connection, sql,
                 ("$event", eventId), ("$class", classes[Clean(row.ClassName)]),
                 ("$family", Clean(row.FamilyName)), ("$given", Clean(row.GivenName)),
-                ("$club", Clean(row.Club)), ("$chip", ParseChip(row.Chip)));
+                ("$club", Clean(row.Club)), ("$chip", ParseChip(row.Chip)), ("$rented", row.IsChipRented));
             command.Transaction = transaction;
             if (update)
                 command.Parameters.AddWithValue("$id", row.Id);

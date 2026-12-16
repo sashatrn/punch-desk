@@ -15,6 +15,7 @@ public partial class MainWindow
 
     private readonly Func<string, ISiTransport> _openSiPort;
     private readonly Func<string[]> _getSiPorts;
+    private readonly Func<Task> _playRentedChipPrompt;
     private CancellationTokenSource? _readerStop;
     private bool _readerConnected;
     private long _readerTargetVersion;
@@ -150,7 +151,9 @@ public partial class MainWindow
         {
             if (result is null)
                 return false;
-            var id = _store.AddReadout(competition.Id, result);
+            var (id, isChipRented) = _store.RecordReadout(competition.Id, result);
+            if (isChipRented)
+                _ = _playRentedChipPrompt();
             try
             {
                 RefreshJournal(competition.Id, id);
