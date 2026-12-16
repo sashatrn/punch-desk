@@ -46,8 +46,9 @@ public sealed class CourseImportTests : IDisposable
               </iof:RaceCourseData>
             </iof:CourseData>
             """;
-        var courses = await Read(xml);
-        Assert.Equal([new IofCourse("Довга", "31 99 31", "2"), new IofCourse("Довга", "81", "3")], courses);
+        var file = await Read(xml);
+        Assert.True(file.HasClassAssignments);
+        Assert.Equal([new IofCourse("Довга", "31 99 31", "2"), new IofCourse("Довга", "81", "3")], file.Courses);
     }
 
     [Theory]
@@ -58,9 +59,11 @@ public sealed class CourseImportTests : IDisposable
     [InlineData("<CourseControl type='Finish'><Control>99</Control></CourseControl>", "жодного КП")]
     public async Task MarksCoursesThatCannotBeCheckedWithoutBlockingOtherCourses(string unsupported, string message)
     {
-        var courses = await Read(Wrap("""
+        var file = await Read(Wrap("""
             <Course><Name>Середня</Name><CourseControl><Control>31</Control></CourseControl></Course>
             """ + $"<Course><Name>Інша</Name>{unsupported}</Course>"));
+        Assert.False(file.HasClassAssignments);
+        var courses = file.Courses;
         Assert.Null(courses[0].Issue);
         Assert.Equal("31", courses[0].Controls);
         Assert.Contains(message, courses[1].Issue);
@@ -143,6 +146,77 @@ public sealed class CourseImportTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OffersNamesakeGroupsOnlyForFilesWithoutClassAssignments(bool hasClassAssignments)
+    {
+        var store = OpenStore();
+        var race = AddRace(store);
+        store.AddCourse(race.Id, "Коротка", "31");
+        var courseXml = """
+            <Course><Name>Коротка</Name><CourseControl><Control>31</Control></CourseControl></Course>
+            <Course><Name>Довга</Name><CourseControl><Control>42</Control></CourseControl></Course>
+            <Course><Name>Несумісна</Name><CourseControl><Control>ABC</Control></CourseControl></Course>
+            """;
+        if (hasClassAssignments)
+            courseXml += "<ClassCourseAssignment><ClassName>Ж21</ClassName><CourseName>Довга</CourseName></ClassCourseAssignment>";
+        var file = await Read(Wrap(courseXml));
+        var window = new MainWindow(store);
+        var dialog = new CourseImportDialog(store, race, "courses.xml", file);
+        window.Show();
+        try
+        {
+            var pending = dialog.ShowDialog<CourseImportResult?>(window);
+            var toggle = dialog.FindControl<CheckBox>("CreateGroups")!;
+            Assert.NotEqual(true, toggle.IsChecked);
+            Assert.Equal(!hasClassAssignments, toggle.IsEffectivelyVisible);
+            if (toggle.IsEffectivelyVisible)
+                toggle.IsChecked = true;
+
+            dialog.FindControl<Button>("ImportButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new CourseImportResult(1, 0, hasClassAssignments ? 0 : 2), await pending);
+            var groups = store.GetClasses(race.Id);
+            Assert.Equal(hasClassAssignments ? 0 : 2, groups.Count);
+            Assert.All(groups, group => Assert.Equal(group.Name, group.CourseName));
+
+            var repeat = new CourseImportDialog(store, race, "courses.xml", file);
+            var repeated = repeat.ShowDialog<CourseImportResult?>(window);
+            repeat.FindControl<CheckBox>("CreateGroups")!.IsChecked = true;
+            Assert.False(repeat.FindControl<Button>("ImportButton")!.IsEnabled);
+            repeat.Close();
+            Assert.Null(await repeated);
+        }
+        finally
+        {
+            if (dialog.IsVisible)
+                dialog.Close();
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void CreatingNamesakeGroupsUsesFinalNamesAndPreservesExistingAssignments()
+    {
+        var store = OpenStore();
+        var race = AddRace(store);
+        store.AddCourse(race.Id, "Коротка", "31");
+        store.AddCourse(race.Id, "Середня", "42");
+        var courses = store.GetCourses(race.Id);
+        var shortCourse = Assert.Single(courses, course => course.Name == "Коротка");
+        var target = Assert.Single(store.GetCourseImportTargets(race.Id), course => course.Course.Name == "Середня");
+        store.AddClass(race.Id, "середня", shortCourse.Id);
+
+        var result = store.ImportCourses(race.Id, [new("Довга (копія)", "60"), new("Середня", "42 56", target)],
+            createGroups: true, matchingCourses: [shortCourse]);
+        Assert.Equal(new CourseImportResult(1, 1, 2, 1), result);
+        var groups = store.GetClasses(race.Id);
+        Assert.Equal(shortCourse.Id, Assert.Single(groups, group => group.Name == "середня").CourseId);
+        Assert.Equal(shortCourse.Id, Assert.Single(groups, group => group.Name == "Коротка").CourseId);
+        Assert.Equal("Довга (копія)", Assert.Single(groups, group => group.Name == "Довга (копія)").CourseName);
+        Assert.Equal("42 56", Assert.Single(store.GetCourses(race.Id), course => course.Id == target.Course.Id).Controls);
+    }
+
     [Fact]
     public void LateConflictsAndNewReadoutsRollBackTheWholeImport()
     {
@@ -154,8 +228,9 @@ public sealed class CourseImportTests : IDisposable
         store.ResultsChanged += notifications.Add;
 
         Assert.Throws<RegistrationException>(() => store.ImportCourses(race.Id,
-            [new("Нова", "60"), new("Нова", "62")]));
+            [new("Нова", "60"), new("Нова", "62")], createGroups: true));
         Assert.Equal(original, Assert.Single(store.GetCourses(race.Id)));
+        Assert.Single(store.GetClasses(race.Id));
         Assert.Empty(notifications);
 
         AddReadout(store, race.Id);
@@ -208,7 +283,7 @@ public sealed class CourseImportTests : IDisposable
         </CourseData>
         """;
 
-    private static async Task<IReadOnlyList<IofCourse>> Read(string xml)
+    private static async Task<IofCourseFile> Read(string xml)
     {
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         return await IofCourseImport.ReadAsync(input);

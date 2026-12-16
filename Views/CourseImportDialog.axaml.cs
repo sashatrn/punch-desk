@@ -10,19 +10,21 @@ public partial class CourseImportDialog : Window
     private readonly EventStore _store;
     private readonly long _eventId;
     private readonly List<CourseImportRow> _rows = [];
+    private readonly IReadOnlyList<Course> _matchingCourses;
 
-    internal CourseImportDialog(EventStore store, Competition competition, string fileName, IReadOnlyList<IofCourse> courses)
+    internal CourseImportDialog(EventStore store, Competition competition, string fileName, IofCourseFile file)
     {
         _store = store;
         _eventId = competition.Id;
         InitializeComponent();
         ImportSource.Text = $"{fileName} → {competition.DisplayName}";
+        GroupOption.IsVisible = !file.HasClassAssignments;
 
         var targets = store.GetCourseImportTargets(competition.Id)
             .ToDictionary(item => item.Course.Name, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var reserved = targets.Keys.Concat(courses.Select(course => course.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var course in courses)
+        var reserved = targets.Keys.Concat(file.Courses.Select(course => course.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var course in file.Courses)
         {
             targets.TryGetValue(course.Name, out var target);
             var repeated = course.Issue is null && !seen.Add(course.Name);
@@ -35,9 +37,15 @@ public partial class CourseImportDialog : Window
             _rows.Add(row);
         }
 
+        var existingGroups = store.GetClasses(competition.Id).Select(group => group.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _matchingCourses = _rows.Select(row => row.MatchingCourse).OfType<Course>().DistinctBy(course => course.Id)
+            .Where(course => !existingGroups.Contains(course.Name)).ToArray();
         Preview.ItemsSource = _rows;
+        CreateGroups.IsCheckedChanged += (_, _) => UpdateSummary();
         UpdateSummary();
     }
+
+    private bool ShouldCreateGroups => GroupOption.IsVisible && CreateGroups.IsChecked == true;
 
     private static string SuggestName(string name, HashSet<string> reserved)
     {
@@ -52,19 +60,20 @@ public partial class CourseImportDialog : Window
         var replace = _rows.Count(row => row.IsReplacing);
         var selected = _rows.Count(row => row.IsSelected);
         ImportSummary.Text = $"Додати: {selected - replace} · Замінити: {replace} · Пропустити: {_rows.Count - selected}";
-        ImportButton.IsEnabled = selected > 0;
+        ImportButton.IsEnabled = selected > 0 || ShouldCreateGroups && _matchingCourses.Count > 0;
         ImportError.IsVisible = false;
     }
 
     private void Import(object? sender, RoutedEventArgs args)
     {
         var changes = _rows.Select(row => row.GetChange()).OfType<CourseImportChange>().ToArray();
-        if (changes.Length == 0)
+        var createGroups = ShouldCreateGroups;
+        if (changes.Length == 0 && (!createGroups || _matchingCourses.Count == 0))
             return;
 
         try
         {
-            Close(_store.ImportCourses(_eventId, changes));
+            Close(_store.ImportCourses(_eventId, changes, createGroups, _matchingCourses));
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {

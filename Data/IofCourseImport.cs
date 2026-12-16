@@ -6,11 +6,13 @@ namespace PunchDesk.Data;
 
 internal sealed record IofCourse(string Name, string Controls, string? Race, string? Issue = null);
 
+internal sealed record IofCourseFile(IReadOnlyList<IofCourse> Courses, bool HasClassAssignments);
+
 internal static class IofCourseImport
 {
     private static readonly XNamespace Iof = "http://www.orienteering.org/datastandard/3.0";
 
-    public static async Task<IReadOnlyList<IofCourse>> ReadAsync(Stream source)
+    public static async Task<IofCourseFile> ReadAsync(Stream source)
     {
         using var reader = XmlReader.Create(source, new XmlReaderSettings
         {
@@ -47,7 +49,7 @@ internal static class IofCourseImport
         if (courses.Count == 0)
             throw new RegistrationException("Файл IOF XML містить опис змагання, але в ньому немає дистанцій.");
 
-        return courses;
+        return new IofCourseFile(courses, races.Any(race => race.Elements(Iof + "ClassCourseAssignment").Any()));
     }
 
     private static IofCourse ReadCourse(XElement course, string? race, ILookup<string, string> controlTypes, int number)

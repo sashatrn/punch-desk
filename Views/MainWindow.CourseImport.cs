@@ -32,18 +32,21 @@ public partial class MainWindow
                 if (file is null || _event?.Id != competition.Id)
                     return;
 
-                IReadOnlyList<IofCourse> courses;
+                IofCourseFile courseFile;
                 await using (var source = await file.OpenReadAsync())
-                    courses = await IofCourseImport.ReadAsync(source);
+                    courseFile = await IofCourseImport.ReadAsync(source);
 
                 if (_event?.Id != competition.Id)
                     return;
 
-                var dialog = new CourseImportDialog(_store, competition, file.Name, courses);
+                var dialog = new CourseImportDialog(_store, competition, file.Name, courseFile);
                 if (await dialog.ShowDialog<CourseImportResult?>(this) is { } result && _event?.Id == competition.Id)
                 {
                     RefreshSetup(competition.Id, (ClassCourse.SelectedItem as Course)?.Id);
-                    CourseImportFeedback.Text = $"Додано дистанцій: {result.Added} · Замінено: {result.Replaced}";
+                    var feedback = $"Додано дистанцій: {result.Added} · Замінено: {result.Replaced} · Додано груп: {result.GroupsAdded}";
+                    if (result.GroupConflicts > 0)
+                        feedback += $" · Збережено наявних прив’язок однойменних груп: {result.GroupConflicts}";
+                    CourseImportFeedback.Text = feedback;
                     CourseImportFeedback.IsVisible = true;
                 }
             }

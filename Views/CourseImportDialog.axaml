@@ -7,6 +7,11 @@
     <StackPanel Spacing="4">
       <TextBlock Classes="heading" Text="Імпорт дистанцій" />
       <TextBlock x:Name="ImportSource" Classes="muted" TextWrapping="Wrap" />
+      <StackPanel x:Name="GroupOption" Spacing="2" Margin="0,6,0,0">
+        <CheckBox x:Name="CreateGroups" Content="Створити групи за назвами дистанцій?" />
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="Для вибраних дистанцій і точних збігів у змаганні. Наявні групи збережуть свої прив’язки." />
+      </StackPanel>
     </StackPanel>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <ItemsControl x:Name="Preview">

@@ -59,6 +59,7 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
     public bool IsReplacing => Choice?.Action == CourseImportAction.Replace;
     public bool IsSelected => Choice?.Action is CourseImportAction.Add or CourseImportAction.Rename or CourseImportAction.Replace;
     public bool WarnAboutReadouts => IsReplacing && _target?.HasReadouts == true;
+    public Course? MatchingCourse => Course.Issue is null && _target?.Course.Controls == Course.Controls ? _target.Course : null;
 
     public CourseImportOption? Choice
     {

@@ -6,7 +6,7 @@ internal sealed record CourseImportTarget(Course Course, bool HasReadouts);
 
 internal sealed record CourseImportChange(string Name, string Controls, CourseImportTarget? Replace = null);
 
-internal sealed record CourseImportResult(int Added, int Replaced);
+internal sealed record CourseImportResult(int Added, int Replaced, int GroupsAdded = 0, int GroupConflicts = 0);
 
 public sealed partial class EventStore
 {
@@ -16,13 +16,15 @@ public sealed partial class EventStore
         return ReadCourseImportTargets(connection, eventId);
     }
 
-    internal CourseImportResult ImportCourses(long eventId, IReadOnlyList<CourseImportChange> changes)
+    internal CourseImportResult ImportCourses(long eventId, IReadOnlyList<CourseImportChange> changes,
+        bool createGroups = false, IReadOnlyList<Course>? matchingCourses = null)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         var existing = ReadCourseImportTargets(connection, eventId, transaction)
             .ToDictionary(target => target.Course.Name, StringComparer.OrdinalIgnoreCase);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var groupTargets = new Dictionary<long, string>();
         var added = 0;
         var replaced = 0;
 
@@ -38,7 +40,9 @@ public sealed partial class EventStore
                 if (current is not null)
                     throw new RegistrationException($"Дистанція «{name}» уже існує. Виберіть іншу назву.");
 
-                InsertCourse(connection, eventId, name, change.Controls, transaction);
+                var courseId = InsertCourse(connection, eventId, name, change.Controls, transaction);
+                if (createGroups)
+                    groupTargets.Add(courseId, name);
                 added++;
                 continue;
             }
@@ -49,14 +53,46 @@ public sealed partial class EventStore
                 throw new RegistrationException($"Для дистанції «{name}» з’явилися зчитки. Відкрийте імпорт знову, щоб переглянути наслідки заміни.");
 
             UpdateCourse(connection, eventId, current.Course.Id, current.Course.Name, change.Controls, transaction);
+            if (createGroups)
+                groupTargets.Add(current.Course.Id, current.Course.Name);
             replaced++;
+        }
+
+        var groupsAdded = 0;
+        var groupConflicts = 0;
+        if (createGroups)
+        {
+            foreach (var match in matchingCourses ?? [])
+            {
+                if (!existing.TryGetValue(match.Name, out var current) || current.Course != match)
+                    throw new RegistrationException($"Дистанція «{match.Name}» змінилася після відкриття перегляду. Відкрийте імпорт знову.");
+                groupTargets.TryAdd(match.Id, match.Name);
+            }
+
+            using var group = Command(connection, """
+                SELECT course_id FROM race_classes WHERE competition_id = $event AND name = $name
+                """, ("$event", eventId));
+            group.Transaction = transaction;
+            var groupName = group.Parameters.Add("$name", SqliteType.Text);
+            foreach (var (courseId, name) in groupTargets)
+            {
+                groupName.Value = name;
+                if (group.ExecuteScalar() is long linkedCourseId)
+                {
+                    if (linkedCourseId != courseId)
+                        groupConflicts++;
+                    continue;
+                }
+                InsertClass(connection, eventId, name, courseId, transaction);
+                groupsAdded++;
+            }
         }
 
         transaction.Commit();
         if (replaced > 0)
             NotifyResultsChanged(eventId);
 
-        return new CourseImportResult(added, replaced);
+        return new CourseImportResult(added, replaced, groupsAdded, groupConflicts);
     }
 
     private static List<CourseImportTarget> ReadCourseImportTargets(SqliteConnection connection, long eventId,
