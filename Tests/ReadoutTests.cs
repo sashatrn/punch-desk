@@ -330,6 +330,32 @@ public sealed class ReadoutTests : IDisposable
     }
 
     [Fact]
+    public void ScannedChipTransferRechecksBothOwnersAndRequiresANewReadoutAfterEachHandoff()
+    {
+        const int chip = 8000001;
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var first = AddParticipant(store, competition, "Коваль", "8000001");
+        var next = AddParticipant(store, competition, "Савчук", "8000002");
+        var input = new CardReadoutInput(chip, Start, null, null, []);
+        var readout = store.AddReadout(competition, input);
+
+        Assert.Throws<RegistrationException>(() => store.AssignScannedChip(competition, next.Id, 8000002, chip));
+        Assert.Throws<RegistrationException>(() => store.AssignScannedChip(competition, next.Id, 8000002, chip, next.Id));
+        Assert.Throws<RegistrationException>(() => store.AssignScannedChip(competition, next.Id, null, chip, first.Id));
+        Assert.Equal(["8000001", "8000002"], store.GetParticipants(competition).Select(row => row.Chip));
+
+        store.AssignScannedChip(competition, next.Id, 8000002, chip, first.Id);
+        Assert.Equal(readout, Assert.Single(store.GetReadouts(competition, first.Id)).Id);
+        Assert.Throws<RegistrationException>(() => store.AssignScannedChip(competition, first.Id, null, chip, next.Id));
+        store.AddReadout(competition, input);
+        store.AssignScannedChip(competition, first.Id, null, chip, next.Id);
+
+        Assert.Throws<RegistrationException>(() => store.AssignScannedChip(competition, next.Id, null, chip, first.Id));
+        Assert.Equal(["8000001", ""], store.GetParticipants(competition).Select(row => row.Chip));
+    }
+
+    [Fact]
     public void SimulatorCanInsertOneUnknownChipForEachFortyAssignedChips()
     {
         var participants = Enumerable.Range(1, 80)

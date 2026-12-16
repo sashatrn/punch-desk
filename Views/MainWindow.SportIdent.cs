@@ -142,7 +142,11 @@ public partial class MainWindow
 
         var version = _readerTargetVersion;
         if (_siParticipantDialog is { AwaitingChip: true } dialog)
-            return Request(fullReadout: false, _ => ReferenceEquals(_siParticipantDialog, dialog) && dialog.AcceptChip(chip));
+            return Request(fullReadout: false, _ =>
+            {
+                if (ReferenceEquals(_siParticipantDialog, dialog))
+                    dialog.AcceptChip(chip);
+            });
 
         if (IsChipAssignment)
         {
@@ -152,10 +156,7 @@ public partial class MainWindow
                 return null;
             }
             if (_pendingChip is not null)
-            {
-                ShowSiFeedback("Підтвердьте або скасуйте попередню заміну чипа.", error: true);
                 return null;
-            }
 
             return Request(fullReadout: false, _ => ReceiveAssignedChip(competition.Id, participant.Id, chip));
         }
@@ -163,7 +164,7 @@ public partial class MainWindow
         return Request(fullReadout: true, result =>
         {
             if (result is null)
-                return false;
+                return;
             var (id, isChipRented) = _store.RecordReadout(competition.Id, result);
             if (isChipRented && _readerPreferences is { RentalPromptEnabled: true, RentalPromptVolume: > 0 } settings)
                 _ = _playRentedChipPrompt(settings.RentalPromptVolume);
@@ -178,62 +179,69 @@ public partial class MainWindow
             {
                 ShowSiFeedback($"Зчитку чипа {chip} збережено. Не вдалося оновити журнал. {error.Message}", error: true);
             }
-            return true;
         });
 
-        SiScanRequest Request(bool fullReadout, Func<CardReadoutInput?, bool> apply) =>
+        SiScanRequest Request(bool fullReadout, Action<CardReadoutInput?> apply) =>
             new(fullReadout, async result => await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (token.IsCancellationRequested || _event?.Id != competition.Id || version != _readerTargetVersion)
                 {
                     if (!token.IsCancellationRequested)
                         ShowSiFeedback("Призначення зчитки змінилося. Вставте чип знову.", error: true);
-                    return false;
+                    return;
                 }
 
                 try
                 {
-                    return apply(result);
+                    apply(result);
                 }
                 catch (Exception error) when (error is RegistrationException or SqliteException)
                 {
                     ShowSiFeedback(error.Message, error: true);
-                    return false;
                 }
             }));
     }
 
-    private bool ReceiveAssignedChip(long eventId, long participantId, int chip)
+    private void ReceiveAssignedChip(long eventId, long participantId, int chip)
     {
         var participants = _store.GetParticipants(eventId);
         var participant = participants.FirstOrDefault(row => row.Id == participantId)
             ?? throw new RegistrationException("Вибраного учасника вже немає у змаганні.");
         var owner = participants.FirstOrDefault(row => row.Id != participantId && EventStore.ParseChip(row.Chip) == chip);
-        if (owner is not null)
-            throw new RegistrationException($"Чип {chip} уже прив’язано до учасника «{ParticipantName(owner)}».");
+        if (owner is not null && !_store.HasLatestChipReadout(eventId, owner.Id, chip))
+            throw new RegistrationException($"Спочатку збережіть зчитку чипа {chip} для «{ParticipantName(owner)}».");
 
         var old = EventStore.ParseChip(participant.Chip);
         if (old == chip)
         {
             ShowSiFeedback($"Чип {chip} уже прив’язано до «{ParticipantName(participant)}».");
-            return true;
+            return;
         }
 
-        var assignment = new PendingChip(eventId, participantId, ParticipantName(participant), old, chip);
-        if (old is null)
-            SaveSiAssignment(assignment);
-        else
+        var assignment = new PendingChip(eventId, participantId, ParticipantName(participant), old, chip, owner?.Id);
+        if (owner is null && old is null)
         {
-            _pendingChip = assignment;
-            ShowSiFeedback($"Замінити чип {old} на {chip} для «{assignment.Name}»?");
-            UpdateSiStrip();
+            SaveSiAssignment(assignment);
+            return;
         }
-        return true;
+
+        _pendingChip = assignment;
+        if (owner is not null)
+        {
+            var question = $"Передати чип {chip} від «{ParticipantName(owner)}» до «{assignment.Name}»?";
+            if (old is not null)
+                question += $" Він замінить чип {old}.";
+            ShowSiFeedback(question);
+        }
+        else
+            ShowSiFeedback($"Замінити чип {old} на {chip} для «{assignment.Name}»?");
+        UpdateSiStrip();
     }
 
     private void SaveSiAssignment(PendingChip assignment)
     {
-        _store.AssignScannedChip(assignment.EventId, assignment.ParticipantId, assignment.Previous, assignment.Chip);
+        _store.AssignScannedChip(assignment.EventId, assignment.ParticipantId, assignment.Previous, assignment.Chip,
+            assignment.ConfirmedOwnerId);
         try
         {
             RefreshParticipants(assignment.EventId, assignment.ParticipantId);
@@ -295,6 +303,7 @@ public partial class MainWindow
         UnavailableReaderPort.Text = UnavailableReaderPort.IsVisible
             ? $"Збережений порт {_readerPreferences.PortName} зараз недоступний." : null;
         ConfirmChipReplacement.IsVisible = CancelChipReplacement.IsVisible = _pendingChip is not null;
+        ConfirmChipReplacement.Content = _pendingChip?.ConfirmedOwnerId is not null ? "Передати чип" : "Замінити чип";
         EditParticipantButton.IsEnabled = ParticipantsGrid.SelectedItem is ParticipantRow;
     }
 
@@ -305,5 +314,6 @@ public partial class MainWindow
         ReaderFeedback.IsVisible = message is not null;
     }
 
-    private sealed record PendingChip(long EventId, long ParticipantId, string Name, int? Previous, int Chip);
+    private sealed record PendingChip(long EventId, long ParticipantId, string Name, int? Previous, int Chip,
+        long? ConfirmedOwnerId);
 }

@@ -60,7 +60,7 @@ public sealed class SportIdentTests : IDisposable
             _ => Task.FromResult<SiScanRequest?>(new(true, card =>
             {
                 readout.SetResult(card!);
-                return Task.FromResult(true);
+                return Task.CompletedTask;
             })), error =>
             {
                 readout.TrySetException(new InvalidOperationException(error));
@@ -107,8 +107,9 @@ public sealed class SportIdentTests : IDisposable
         var task = Task.Run(() => reader.RunAsync(value => { firmware = value; return Task.CompletedTask; },
             _ => Task.FromResult<SiScanRequest?>(new(true, card =>
             {
+                Assert.Single(station.Commands, command => command is [0x06]);
                 readouts.Add(card!);
-                return Task.FromResult(true);
+                return Task.CompletedTask;
             })), error =>
             {
                 errors.Add(error);
@@ -133,6 +134,7 @@ public sealed class SportIdentTests : IDisposable
         Assert.Equal(8503953, Assert.Single(readouts).Chip);
         Assert.Equal([31, 42, 31], readouts[0].Punches.Select(punch => punch.Code));
         Assert.Equal("FF02F0014D6D0A03", Convert.ToHexString(station.Commands.First()));
+        Assert.Single(station.Commands, command => command is [0x06]);
         Assert.Equal(3, station.Commands.Count(command => command is [0xff, 2, 0xef, ..]));
     }
 
@@ -242,6 +244,99 @@ public sealed class SportIdentTests : IDisposable
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ReaderAcknowledgesRejectedAndCancelledTransfersAndKeepsBothOwnersReadouts()
+    {
+        const int chip = 8503953;
+        var store = new EventStore(Path.Combine(_directory.FullName, "test.db"));
+        var race = store.AddCompetition("Повторне використання чипа", new DateOnly(2026, 12, 18));
+        store.AddCourse(race, "Середня", "31 42 31");
+        store.AddClass(race, "Ж21", Assert.Single(store.GetCourses(race)).Id);
+        store.AddParticipants(race,
+        [
+            new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21", Chip = "8503953" },
+            new ParticipantRow { FamilyName = "Савчук", GivenName = "Ірина", ClassName = "Ж21" }
+        ]);
+        var owners = store.GetParticipants(race);
+        using var station = new FakeStation();
+        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], _ => Task.FromResult(true));
+        var token = TestContext.Current.CancellationToken;
+        window.Show();
+        try
+        {
+            Click(window, "SettingsNav");
+            window.FindControl<ComboBox>("ReaderPort")!.SelectedIndex = 0;
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text!.Contains("підключена ·"), token);
+
+            Click(window, "ParticipantsNav");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var participants = window.FindControl<DataGrid>("ParticipantsGrid")!;
+            var mode = window.FindControl<ComboBox>("ReaderMode")!;
+            var confirm = window.FindControl<Button>("ConfirmChipReplacement")!;
+            var feedback = window.FindControl<TextBlock>("ReaderFeedback")!;
+            mode.SelectedIndex = 1;
+            participants.SelectedIndex = 1;
+            station.Insert(chip);
+            await WaitFor(() => feedback.Text?.Contains("Спочатку збережіть зчитку") == true, token);
+            Assert.False(confirm.IsVisible);
+            Assert.Equal(1, Acknowledgments());
+            Assert.Equal(["8503953", ""], store.GetParticipants(race).Select(row => row.Chip));
+
+            mode.SelectedIndex = 0;
+            ScanAgain(chip);
+            await WaitFor(() => store.GetReadouts(race).Count == 1, token);
+            var firstReadout = Assert.Single(store.GetReadouts(race, owners[0].Id));
+            Assert.Equal(2, Acknowledgments());
+
+            mode.SelectedIndex = 1;
+            ScanAgain(chip);
+            await WaitFor(() => confirm.IsVisible, token);
+            Assert.Equal("Передати чип", confirm.Content);
+            Assert.Contains("від «Коваль Олена» до «Савчук Ірина»", feedback.Text);
+            Assert.Equal(3, Acknowledgments());
+
+            var pendingQuestion = feedback.Text;
+            ScanAgain(8503954);
+            await WaitFor(() => Acknowledgments() == 4, token);
+            Assert.Equal(pendingQuestion, feedback.Text);
+            Click(window, "CancelChipReplacement");
+            Assert.Equal(["8503953", ""], store.GetParticipants(race).Select(row => row.Chip));
+
+            ScanAgain(chip);
+            await WaitFor(() => confirm.IsVisible, token);
+            Assert.Equal(5, Acknowledgments());
+            Click(window, "ConfirmChipReplacement");
+            Assert.Equal(["", "8503953"], store.GetParticipants(race).Select(row => row.Chip));
+            Assert.Equal(firstReadout.Id, Assert.Single(store.GetReadouts(race, owners[0].Id)).Id);
+            Assert.Empty(store.GetReadouts(race, owners[1].Id));
+
+            mode.SelectedIndex = 0;
+            ScanAgain(chip);
+            await WaitFor(() => store.GetReadouts(race).Count == 2, token);
+            Assert.Equal(chip, Assert.Single(store.GetReadouts(race, owners[1].Id)).Chip);
+            Assert.Equal(["Коваль Олена", "Савчук Ірина"],
+                Assert.Single(store.GetResults(race)!.Groups).Rows.Select(row => row.Name));
+            Assert.Equal(6, Acknowledgments());
+
+            Click(window, "SettingsNav");
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text == "BSM7-USB від’єднана", token);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        int Acknowledgments() => station.Commands.Count(command => command is [0x06]);
+
+        void ScanAgain(int number)
+        {
+            station.Remove();
+            station.Insert(number);
         }
     }
 

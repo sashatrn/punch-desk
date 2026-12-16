@@ -4,7 +4,7 @@ using PunchDesk.Data;
 
 namespace PunchDesk.SportIdent;
 
-internal sealed record SiScanRequest(bool FullReadout, Func<CardReadoutInput?, Task<bool>> Apply);
+internal sealed record SiScanRequest(bool FullReadout, Func<CardReadoutInput?, Task> Apply);
 
 internal sealed class SiReader(ISiTransport transport)
 {
@@ -50,13 +50,20 @@ internal sealed class SiReader(ISiTransport transport)
                 if (!SiacReadout.IsSiac(chip))
                     throw new SiProtocolException($"Чип {chip} не належить до SIAC.");
                 var received = DateTimeOffset.Now;
-                if (await select(chip).ConfigureAwait(false) is not { } request)
-                    continue;
-
+                var request = await select(chip).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                var result = request.FullReadout ? ReadCard(chip, received, token) : null;
-                if (await request.Apply(result).ConfigureAwait(false) && !token.IsCancellationRequested)
+                var result = request?.FullReadout == true ? ReadCard(chip, received, token) : null;
+                token.ThrowIfCancellationRequested();
+                try
+                {
                     _protocol.Acknowledge();
+                }
+                finally
+                {
+                    // Deliver a decoded card even if the station disconnects before it can acknowledge it.
+                    if (request is not null)
+                        await request.Apply(result).ConfigureAwait(false);
+                }
             }
             catch (Exception error) when (error is SiProtocolException or TimeoutException)
             {

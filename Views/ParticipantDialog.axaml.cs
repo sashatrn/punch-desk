@@ -57,10 +57,10 @@ public partial class ParticipantDialog : Window
             SetChipCapture(false);
     }
 
-    internal bool AcceptChip(int chip)
+    internal void AcceptChip(int chip)
     {
         if (!AwaitingChip)
-            return false;
+            return;
         SetChipCapture(false);
         try
         {
@@ -69,13 +69,11 @@ public partial class ParticipantDialog : Window
             if (owner is not null)
                 throw new RegistrationException($"Чип {number} уже прив’язано до учасника «{owner.FamilyName} {owner.GivenName}».");
             ChipInput.Text = number;
-            return true;
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {
             Error.Text = error.Message;
             Error.IsVisible = true;
-            return false;
         }
     }
 
