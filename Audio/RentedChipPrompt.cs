@@ -15,7 +15,7 @@ internal static class RentedChipPrompt
         await Playback.WaitAsync().ConfigureAwait(false);
         try
         {
-            // Generated offline with Piper's Ukrainian voice (Lada, CC0 training data).
+            // Generated offline with Piper's Ukrainian voice (Tetiana, CC0 training data).
             // https://huggingface.co/rhasspy/piper-voices/blob/main/uk/uk_UA/ukrainian_tts/medium/MODEL_CARD
             using var clip = typeof(RentedChipPrompt).Assembly.GetManifestResourceStream("PunchDesk.Audio.return-rented-card.wav")
                 ?? throw new InvalidOperationException("The rented-chip audio resource is missing.");
