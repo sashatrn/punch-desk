@@ -126,7 +126,7 @@ internal sealed class SiReader(ISiTransport transport)
         var data = new byte[SiacReadout.BlockSize * blocks];
         for (var index = 0; index < blocks; index++)
         {
-            var block = ReadBlock((byte)(SiacReadout.HeaderBlock + 1 + index), token);
+            var block = ReadBlock((byte)(SiacReadout.FirstPunchBlock + index), token);
             block.CopyTo(data, index * SiacReadout.BlockSize);
         }
         return SiacReadout.Decode(chip, header, data, received, TimeZoneInfo.Local);

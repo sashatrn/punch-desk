@@ -48,6 +48,51 @@ public sealed class SportIdentTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadsSiacHeaderFromBlockZeroAndContinuesPunchesFromBlockFour()
+    {
+        using var station = new FakeStation(punchCount: 33);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        var readout = new TaskCompletionSource<CardReadoutInput>(TaskCreationOptions.RunContinuationsAsynchronously);
+        station.Insert(8503953);
+        var reader = new SiReader(station);
+        var task = Task.Run(() => reader.RunAsync(_ => Task.CompletedTask,
+            _ => Task.FromResult<SiScanRequest?>(new(true, card =>
+            {
+                readout.SetResult(card!);
+                return Task.FromResult(true);
+            })), error =>
+            {
+                readout.TrySetException(new InvalidOperationException(error));
+                return Task.CompletedTask;
+            }, stop.Token), stop.Token);
+
+        try
+        {
+            var result = await readout.Task.WaitAsync(stop.Token);
+            Assert.Equal(8503953, result.Chip);
+            Assert.NotNull(result.Start);
+            Assert.NotNull(result.Finish);
+            Assert.Equal(33, result.Punches.Count);
+            Assert.Equal([31, 42, 31], result.Punches.Take(3).Select(punch => punch.Code));
+            Assert.Equal(56, result.Punches[^1].Code);
+            Assert.Equal(new byte[] { 0, 4, 5 }, station.Commands
+                .Where(command => command is [0xff, 2, 0xef, ..]).Select(command => command[4]));
+        }
+        finally
+        {
+            stop.Cancel();
+            try
+            {
+                await task;
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    [Fact]
     public async Task PerformsHandshakeRejectsACorruptCardBlockAndAcceptsAReinsertedCard()
     {
         using var station = new FakeStation();
@@ -179,7 +224,7 @@ public sealed class SportIdentTests : IDisposable
 
     public void Dispose() => _directory.Delete(recursive: true);
 
-    private sealed class FakeStation : ISiTransport
+    private sealed class FakeStation(int punchCount = 3) : ISiTransport
     {
         private readonly BlockingCollection<byte> _incoming = [];
         private int _chip;
@@ -219,7 +264,7 @@ public sealed class SportIdentTests : IDisposable
                 case [0xff, 2, 0xef, 1, var block, ..]:
                     var data = new byte[129];
                     data[0] = block;
-                    (block == 3 ? Header(_chip) : Punches()).CopyTo(data, 1);
+                    ReadCardBlock(block).CopyTo(data, 1);
                     QueueFrame(0xef, data);
                     break;
             }
@@ -237,11 +282,28 @@ public sealed class SportIdentTests : IDisposable
             return header;
         }
 
-        private static byte[] Punches()
+        private byte[] ReadCardBlock(byte block)
         {
-            var block = new byte[128];
-            Convert.FromHexString("0A1FA8500A2AA8520A1FA855").CopyTo(block, 0);
-            return block;
+            if (block == 0)
+            {
+                var header = Header(_chip);
+                header[22] = (byte)punchCount;
+                return header;
+            }
+
+            var data = new byte[128];
+            // The physical BSM7 returned 0xEE in the header fields of block 3.
+            Array.Fill(data, (byte)0xee);
+            if (block == 4)
+            {
+                Convert.FromHexString("0A1FA8500A2AA8520A1FA855").CopyTo(data, 0);
+                for (var offset = 12; offset < data.Length; offset += 4)
+                    data.AsSpan(8, 4).CopyTo(data.AsSpan(offset, 4));
+            }
+            else if (block == 5)
+                Convert.FromHexString("0A38A857").CopyTo(data, 0);
+
+            return data;
         }
 
         private void QueueFrame(byte command, params byte[] payload)

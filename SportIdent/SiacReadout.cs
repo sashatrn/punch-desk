@@ -3,10 +3,12 @@ using PunchDesk.Data;
 
 namespace PunchDesk.SportIdent;
 
-// SIAC block layout cross-checked with sportident-rs e80e8a4. See sportident-rs.LICENSE.
+// SIAC record layout cross-checked with sportident-rs e80e8a4. See sportident-rs.LICENSE.
 internal static class SiacReadout
 {
-    public const byte HeaderBlock = 3;
+    // Physical block addresses verified with a BSM7-USB and an SIAC.
+    public const byte HeaderBlock = 0;
+    public const byte FirstPunchBlock = 4;
     public const int BlockSize = 128;
     public const int PunchesPerBlock = BlockSize / 4;
 
