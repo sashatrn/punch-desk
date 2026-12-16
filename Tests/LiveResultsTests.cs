@@ -182,14 +182,16 @@ public sealed class LiveResultsTests : IDisposable
         var linked = (await NextStandings(updates)).GetProperty("groups")[1].GetProperty("rows");
         Assert.Equal("Петренко Ганна", Assert.Single(linked.EnumerateArray()).GetProperty("name").GetString());
 
-        store.AddReadout(competition, Readout(102, minutes: 21));
+        var realReadout = Readout(102, minutes: 21) with { Finish = Start.AddMinutes(21).AddMilliseconds(500) };
+        store.AddReadout(competition, realReadout);
         var realAdded = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
-        Assert.Equal("21:00", realAdded[0].GetProperty("time").GetString());
+        Assert.Equal("21:01", realAdded[0].GetProperty("time").GetString());
+        Assert.Equal("OK", realAdded[0].GetProperty("status").GetString());
         Assert.Equal(4, store.RollbackSimulatedReadouts(competition));
         var rollback = await NextStandings(updates);
         Assert.False(rollback.GetProperty("simulated").GetBoolean());
         var real = Assert.Single(rollback.GetProperty("groups")[0].GetProperty("rows").EnumerateArray());
-        Assert.Equal("21:00", real.GetProperty("time").GetString());
+        Assert.Equal("21:01", real.GetProperty("time").GetString());
         Assert.Equal("Савчук Олена", real.GetProperty("name").GetString());
 
         streamResponse.Dispose();

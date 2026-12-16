@@ -94,7 +94,7 @@ internal sealed record PunchComparisonRow(PunchComparison Comparison)
     public string Recorded => Comparison.Punch is { } punch ? $"{punch.Code} · {ReadoutDetails.FormatTime(punch.Time)}" : "—";
     public string Status => Comparison.Match switch
     {
-        PunchMatch.Matched => "Взято",
+        PunchMatch.Matched => "ОК",
         PunchMatch.Missing => "Пропущено",
         PunchMatch.Extra => "Зайва відмітка",
         PunchMatch.OutOfOrder => "Поза порядком",

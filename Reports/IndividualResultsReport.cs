@@ -1,4 +1,3 @@
-using System.Globalization;
 using PunchDesk.Data;
 
 namespace PunchDesk.Reports;
@@ -22,7 +21,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
         result.Behind > TimeSpan.Zero ? $"+{FormatDuration(result.Behind)}" : null,
         result.Status switch
         {
-            ReadoutStatus.Ok => "Зараховано",
+            ReadoutStatus.Ok => "OK",
             ReadoutStatus.CourseError => "Помилки на дистанції",
             ReadoutStatus.Incomplete => "Неповна зчитка",
             ReadoutStatus.InvalidTime => "Некоректний час",
@@ -34,12 +33,13 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
         if (value is not { Ticks: > 0 } duration)
             return null;
 
-        var hours = (long)duration.TotalHours;
-        var hoursPrefix = hours == 0 ? "" : $"{hours}:";
-        var seconds = $"{duration.Minutes:00}:{duration.Seconds:00}";
-        var fraction = duration.Ticks % TimeSpan.TicksPerSecond;
-        return hoursPrefix + seconds + (fraction == 0
-            ? ""
-            : "," + fraction.ToString("0000000", CultureInfo.InvariantCulture).TrimEnd('0'));
+        var (totalSeconds, remainder) = Math.DivRem(duration.Ticks, TimeSpan.TicksPerSecond);
+        if (remainder >= TimeSpan.TicksPerSecond / 2)
+            totalSeconds++;
+
+        var hours = totalSeconds / 3600;
+        var minutes = totalSeconds / 60 % 60;
+        var seconds = totalSeconds % 60;
+        return hours == 0 ? $"{minutes:00}:{seconds:00}" : $"{hours}:{minutes:00}:{seconds:00}";
     }
 }

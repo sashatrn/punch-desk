@@ -20,7 +20,7 @@ public sealed class ResultsPdfTests
         };
         var snapshot = new ResultSnapshot(competition, true, [new ResultGroup("Ж21",
         [
-            new IndividualResult("Коваль Ірина", "Компас", ReadoutStatus.Ok, TimeSpan.FromSeconds(3900.25),
+            new IndividualResult("Коваль Ірина", "Компас", ReadoutStatus.Ok, TimeSpan.FromSeconds(3899.5),
                 Place: 2, Behind: TimeSpan.FromSeconds(30.125), Points: showPoints ? 992 : null),
             new IndividualResult("Лисенко Ольга", "", ReadoutStatus.CourseError, TimeSpan.FromMinutes(18))
         ])]);
@@ -34,8 +34,8 @@ public sealed class ResultsPdfTests
         Assert.Equal(showPoints, table.Rows[1].Cells.OfType<Cell>().Any(cell => CellText(cell) == "Бали"));
 
         Assert.Equal(showPoints
-            ? ["2", "Коваль Ірина", "Компас", "1:05:00,25", "+00:30,125", "992", "Зараховано"]
-            : new[] { "2", "Коваль Ірина", "Компас", "1:05:00,25", "+00:30,125", "Зараховано" },
+            ? ["2", "Коваль Ірина", "Компас", "1:05:00", "+00:30", "992", "OK"]
+            : new[] { "2", "Коваль Ірина", "Компас", "1:05:00", "+00:30", "OK" },
             table.Rows[2].Cells.OfType<Cell>().Select(CellText));
         Assert.Equal(showPoints
             ? ["-", "Лисенко Ольга", "-", "18:00", "-", "-", "Помилки на дистанції"]
@@ -54,7 +54,7 @@ public sealed class ResultsPdfTests
         }
 
         var rows = Enumerable.Range(1, 160).Select(index =>
-            new IndividualResultsReport.Row(index, $"Учасник {index}", "Компас", null, "25:00", null, "Зараховано")).ToArray();
+            new IndividualResultsReport.Row(index, $"Учасник {index}", "Компас", null, "25:00", null, "OK")).ToArray();
         var largeReport = emptyReport with { Groups = [new IndividualResultsReport.Group("Ж21", rows)] };
         using var large = ReadPdf(largeReport);
         Assert.True(large.PageCount > 1);
