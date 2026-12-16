@@ -1,7 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using PunchDesk.Data;
 using PunchDesk.LiveResults;
+using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
@@ -9,26 +11,28 @@ public partial class MainWindow
 {
     private LiveResultsServer? _resultsServer;
     private bool _resultsWindowClosed;
-    private (NativeMenuItem Open, NativeMenuItem Scoring)? _nativeResultsMenu;
+    private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Scoring)? _nativeResultsMenu;
 
     private NativeMenuItem CreateNativeResultsMenu()
     {
         var open = new NativeMenuItem("Відкрити живі результати");
+        var export = new NativeMenuItem("Експортувати PDF…");
         var scoring = new NativeMenuItem("Нарахування балів…");
         open.Click += async (_, _) => await OpenLiveResults();
+        export.Click += async (_, _) => await SaveResultsPdf();
         scoring.Click += async (_, _) => await EditResultScoring();
-        _nativeResultsMenu = (open, scoring);
+        _nativeResultsMenu = (open, export, scoring);
         return new NativeMenuItem("Результати")
         {
-            Menu = new NativeMenu { open, scoring }
+            Menu = new NativeMenu { open, export, scoring }
         };
     }
 
     private void UpdateResultsMenu(bool enabled)
     {
-        OpenLiveResultsMenu.IsEnabled = ResultScoringMenu.IsEnabled = enabled;
+        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = ResultScoringMenu.IsEnabled = enabled;
         if (_nativeResultsMenu is { } native)
-            native.Open.IsEnabled = native.Scoring.IsEnabled = enabled;
+            native.Open.IsEnabled = native.Export.IsEnabled = native.Scoring.IsEnabled = enabled;
     }
 
     private async void ShowLiveResults(object? sender, RoutedEventArgs e) => await OpenLiveResults();
@@ -67,6 +71,51 @@ public partial class MainWindow
         if (_resultsServer is { } server)
             await server.DisposeAsync();
     }
+
+    private async void ExportResultsPdf(object? sender, RoutedEventArgs e) => await SaveResultsPdf();
+
+    private Task SaveResultsPdf() => ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition)
+            return;
+
+        try
+        {
+            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Зберегти результати в PDF",
+                SuggestedFileName = $"Результати {competition.Date:yyyy-MM-dd}.pdf",
+                DefaultExtension = "pdf",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("PDF")
+                    {
+                        Patterns = ["*.pdf"], MimeTypes = ["application/pdf"],
+                        AppleUniformTypeIdentifiers = ["com.adobe.pdf"]
+                    }
+                ],
+                ShowOverwritePrompt = true
+            });
+            if (file is null || _event?.Id != competition.Id)
+                return;
+
+            var pdf = await Task.Run(() =>
+            {
+                var snapshot = _store.GetResults(competition.Id)
+                    ?? throw new RegistrationException("Змагання вже немає в базі.");
+                return ResultsPdf.Create(IndividualResultsReport.From(snapshot));
+            });
+
+            await using var output = await file.OpenWriteAsync();
+            if (output.CanSeek)
+                output.SetLength(0);
+            await output.WriteAsync(pdf);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowError($"Не вдалося зберегти PDF. {error.Message}");
+        }
+    });
 
     private async void ChangeResultScoring(object? sender, RoutedEventArgs e) => await EditResultScoring();
 

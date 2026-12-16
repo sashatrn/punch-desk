@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
@@ -6,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 
 namespace PunchDesk.LiveResults;
 
@@ -92,7 +92,7 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
                 return;
             }
 
-            async IAsyncEnumerable<object> ReadStandings()
+            async IAsyncEnumerable<IndividualResultsReport> ReadStandings()
             {
                 yield return initial;
                 await foreach (var _ in changes.Reader.ReadAllAsync())
@@ -110,51 +110,8 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
         }
     }
 
-    private static object? GetStandings(EventStore store, long eventId)
-    {
-        if (store.GetResults(eventId) is not { } snapshot)
-            return null;
-
-        return new
-        {
-            title = snapshot.Competition.DisplayName,
-            date = snapshot.Competition.DisplayDate,
-            simulated = snapshot.HasSimulatedResults,
-            showPoints = snapshot.Competition.Scoring == ResultScoring.ThousandPoints,
-            groups = snapshot.Groups.Select(group => new
-            {
-                group.Name,
-                rows = group.Rows.Select(result => new
-                {
-                    result.Place, result.Name, result.Club, result.Points,
-                    time = FormatDuration(result.Elapsed),
-                    behind = result.Behind > TimeSpan.Zero ? $"+{FormatDuration(result.Behind)}" : null,
-                    status = result.Status switch
-                    {
-                        ReadoutStatus.Ok => "Зараховано",
-                        ReadoutStatus.CourseError => "Помилки на дистанції",
-                        ReadoutStatus.Incomplete => "Неповна зчитка",
-                        ReadoutStatus.InvalidTime => "Некоректний час",
-                        _ => "Потребує перевірки"
-                    }
-                })
-            })
-        };
-    }
-
-    private static string? FormatDuration(TimeSpan? value)
-    {
-        if (value is not { Ticks: > 0 } duration)
-            return null;
-
-        var hours = (long)duration.TotalHours;
-        var hoursPrefix = hours == 0 ? "" : $"{hours}:";
-        var seconds = $"{duration.Minutes:00}:{duration.Seconds:00}";
-        var fraction = duration.Ticks % TimeSpan.TicksPerSecond;
-        return hoursPrefix + seconds + (fraction == 0
-            ? ""
-            : "," + fraction.ToString("0000000", CultureInfo.InvariantCulture).TrimEnd('0'));
-    }
+    private static IndividualResultsReport? GetStandings(EventStore store, long eventId) =>
+        store.GetResults(eventId) is { } snapshot ? IndividualResultsReport.From(snapshot) : null;
 
     public async ValueTask DisposeAsync()
     {
