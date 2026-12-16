@@ -792,6 +792,63 @@ public sealed class RegistrationTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExcelPreviewChangesRentalAndSelectsTheNextRowOnFirstClick(bool rentalRowAlreadySelected)
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Змагання");
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            await window.Clipboard!.SetTextAsync(
+                "Прізвище\tІм’я\tГрупа\tКлуб\tЧип\tІнший клуб\n"
+                + "Коваль\tОлена\tЖ21\tКомпас\t12\tОрієнтир\n"
+                + "Мельник\tІрина\tЖ21\tКомпас\t25\tОрієнтир\n"
+                + "Савчук\tСофія\tЖ21\tКомпас\t101\tОрієнтир");
+            ClickField(window, "PasteButton");
+            await FlushUi();
+
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
+            var grid = Field<DataGrid>(dialog, "Preview");
+            var selectedName = rentalRowAlreadySelected ? "Мельник" : "Коваль";
+            grid.SelectedItem = Assert.Single(grid.CollectionView.Cast<ParticipantRow>(), row => row.FamilyName == selectedName);
+            await FlushUi();
+            CheckBox Rental() => Assert.Single(grid.GetVisualDescendants().OfType<CheckBox>(),
+                box => box.IsEffectivelyVisible && box.DataContext is ParticipantRow { FamilyName: "Мельник" });
+            Assert.True(Rental().IsChecked);
+
+            await ClickControl(dialog, Rental());
+            Assert.False(Rental().IsChecked);
+            Assert.False(Assert.Single(grid.CollectionView.Cast<ParticipantRow>(), row => row.FamilyName == "Мельник").IsChipRented);
+            Assert.Empty(store.GetParticipants(race));
+
+            var next = Assert.Single(grid.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == "Савчук");
+            await ClickControl(dialog, next);
+            Assert.Equal("Савчук", Assert.IsType<ParticipantRow>(grid.SelectedItem).FamilyName);
+
+            Field<ComboBox>(dialog, "ClubSource").SelectedIndex = 6;
+            await FlushUi();
+            Assert.False(Rental().IsChecked);
+            Assert.True(Field<Button>(dialog, "ImportButton").IsEnabled);
+            ClickField(dialog, "ImportButton");
+            await FlushUi();
+
+            var participants = store.GetParticipants(race);
+            Assert.Equal(3, participants.Count);
+            Assert.False(Assert.Single(participants, row => row.FamilyName == "Мельник").IsChipRented);
+            Assert.All(participants.Where(row => row.FamilyName != "Мельник"), row => Assert.True(row.IsChipRented));
+            Assert.All(participants, row => Assert.Equal("Орієнтир", row.Club));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static async Task<ImportDialog> OpenExcelPreview(Window window)
     {
         await window.Clipboard!.SetTextAsync("Прізвище\tІм’я\tГрупа\tЧип\nКоваль\tМарія\tЖ21\t25");

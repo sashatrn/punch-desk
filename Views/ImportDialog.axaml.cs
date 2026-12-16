@@ -74,6 +74,7 @@ public partial class ImportDialog : Window
                     current.Club = old.Club;
                 if (mapping[4] == previousMapping[4])
                     current.Chip = old.Chip;
+                current.IsChipRented = old.IsChipRented;
             }
         }
 

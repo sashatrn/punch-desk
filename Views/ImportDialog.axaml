@@ -33,8 +33,15 @@
           <DataGridTextColumn ColumnKey="group" Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="club" Header="Клуб / команда" Width="160" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="100" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
-          <DataGridCheckBoxColumn ColumnKey="chip-rented" Header="Оренда" Width="92"
-                                  Binding="{Binding IsChipRented, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTemplateColumn ColumnKey="chip-rented" Header="Оренда" Width="92" IsReadOnly="True">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="data:ParticipantRow">
+                <CheckBox IsChecked="{Binding IsChipRented, Mode=TwoWay}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          AutomationProperties.Name="Орендований чип" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
           <DataGridTemplateColumn ColumnKey="validation" Header="Перевірка" Width="265" IsReadOnly="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="data:ParticipantRow">
