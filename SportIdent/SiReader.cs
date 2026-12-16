@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.Text;
+using PunchDesk.Data;
+
+namespace PunchDesk.SportIdent;
+
+internal sealed record SiScanRequest(bool FullReadout, Func<CardReadoutInput?, Task<bool>> Apply);
+
+internal sealed class SiReader(ISiTransport transport)
+{
+    private const byte DirectMode = 0xf0;
+    private const byte Configuration = 0x83;
+    private const byte Inserted = 0xe8;
+    private const byte Removed = 0xe7;
+    private const byte CardBlock = 0xef;
+    private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan CardBlockTimeout = TimeSpan.FromSeconds(5);
+    private readonly SiProtocol _protocol = new(transport);
+    private int? _presentChip;
+    private SiFrame? _pending;
+
+    public async Task RunAsync(Func<string, Task> connected, Func<int, Task<SiScanRequest?>> select,
+        Func<string, Task> reportError, CancellationToken token)
+    {
+        await connected(Connect(token)).ConfigureAwait(false);
+
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var frame = _pending ?? _protocol.Read(token);
+                _pending = null;
+                if (frame.Command == Removed)
+                {
+                    _presentChip = null;
+                    continue;
+                }
+                if (frame.Command is 0xe5 or 0xe6)
+                    throw new SiProtocolException("Цей режим підтримує чипи SIAC. Вставте SPORTident AIR+.");
+                if (frame.Command != Inserted)
+                    continue;
+                if (frame.Data.Length != 4)
+                    throw new SiProtocolException("Станція надіслала неповний номер чипа.");
+
+                var chip = SiacReadout.ReadChip(frame.Data.AsSpan(1));
+                if (_presentChip == chip)
+                    continue;
+                _presentChip = chip;
+
+                if (!SiacReadout.IsSiac(chip))
+                    throw new SiProtocolException($"Чип {chip} не належить до SIAC.");
+                var received = DateTimeOffset.Now;
+                if (await select(chip).ConfigureAwait(false) is not { } request)
+                    continue;
+
+                token.ThrowIfCancellationRequested();
+                var result = request.FullReadout ? ReadCard(chip, received, token) : null;
+                if (await request.Apply(result).ConfigureAwait(false) && !token.IsCancellationRequested)
+                    _protocol.Acknowledge();
+            }
+            catch (Exception error) when (error is SiProtocolException or TimeoutException)
+            {
+                await reportError(error.Message).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private string Connect(CancellationToken token)
+    {
+        try
+        {
+            EnterDirectMode(token);
+        }
+        catch (TimeoutException)
+        {
+            transport.SetSpeed(4800);
+            EnterDirectMode(token);
+        }
+
+        _protocol.Send(Configuration, 0, 0x80);
+        var frame = ReadReply(Configuration, token);
+        if (frame.Data.Length != 129 || frame.Data[0] != 0)
+            throw new SiProtocolException("Станція повернула неповну конфігурацію SPORTident.");
+
+        var mode = frame.Data[114];
+        var flags = frame.Data[117];
+        if (mode != 5 || (flags & 3) != 1)
+            throw new SiProtocolException("Для BSM7 у Config+ виберіть Readout, розширений протокол і вимкніть Auto send.");
+
+        var firmware = Encoding.ASCII.GetString(frame.Data, 6, 3);
+        return firmware.All(char.IsAsciiDigit) ? $"прошивка {firmware[0]}.{firmware[1..]}" : "з’єднання активне";
+    }
+
+    private void EnterDirectMode(CancellationToken token)
+    {
+        _protocol.Send(DirectMode, (byte)'M');
+        var reply = ReadReply(DirectMode, token);
+        if (reply.Data is not [(byte)'M'])
+            throw new SiProtocolException("Станція не підтвердила прямий режим SPORTident.");
+    }
+
+    private SiFrame ReadReply(byte command, CancellationToken token)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            var frame = _protocol.Read(token, ReplyTimeout - Stopwatch.GetElapsedTime(started));
+            if (frame.Command == command)
+                return frame;
+
+            // A card already in the reader can be reported before the configuration reply.
+            if (frame.Command is Inserted or 0xe5 or 0xe6)
+                _pending = frame;
+            else if (frame.Command == Removed)
+                _pending = null;
+            else
+                throw new SiProtocolException("Станція повернула несподівану відповідь під час підключення.");
+        }
+    }
+
+    private CardReadoutInput ReadCard(int chip, DateTimeOffset received, CancellationToken token)
+    {
+        var header = ReadBlock(SiacReadout.HeaderBlock, token);
+        var count = SiacReadout.PunchCount(header, chip);
+        var blocks = (count + SiacReadout.PunchesPerBlock - 1) / SiacReadout.PunchesPerBlock;
+        var data = new byte[SiacReadout.BlockSize * blocks];
+        for (var index = 0; index < blocks; index++)
+        {
+            var block = ReadBlock((byte)(SiacReadout.HeaderBlock + 1 + index), token);
+            block.CopyTo(data, index * SiacReadout.BlockSize);
+        }
+        return SiacReadout.Decode(chip, header, data, received, TimeZoneInfo.Local);
+    }
+
+    private byte[] ReadBlock(byte index, CancellationToken token)
+    {
+        _protocol.Send(CardBlock, index);
+        var started = Stopwatch.GetTimestamp();
+        SiFrame frame;
+        do
+        {
+            frame = _protocol.Read(token, CardBlockTimeout - Stopwatch.GetElapsedTime(started));
+        } while (frame.Command == Inserted && frame.Data.Length == 4
+                 && SiacReadout.ReadChip(frame.Data.AsSpan(1)) == _presentChip);
+
+        switch (frame.Command)
+        {
+            case Removed:
+                _presentChip = null;
+                throw new SiProtocolException("Чип вийняли до завершення зчитування. Вставте його знову.");
+            case Inserted:
+                _presentChip = null;
+                _pending = frame;
+                throw new SiProtocolException("Чип змінився під час зчитування.");
+            case CardBlock when frame.Data.Length == SiacReadout.BlockSize + 1 && frame.Data[0] == index:
+                return frame.Data[1..];
+            default:
+                throw new SiProtocolException("Станція повернула неправильний блок SIAC.");
+        }
+    }
+}

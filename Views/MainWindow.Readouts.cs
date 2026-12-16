@@ -85,7 +85,14 @@ public partial class MainWindow
     private ParticipantRow? FindChipOwner(ReadoutListRow row) => _participants.FirstOrDefault(participant =>
         int.TryParse(participant.Chip, NumberStyles.None, CultureInfo.InvariantCulture, out var chip) && chip == row.Readout.Chip);
 
-    private void ParticipantSelected(object? sender, SelectionChangedEventArgs e) => RefreshParticipantReadouts();
+    private void ParticipantSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (IsChipAssignment)
+            ResetSiTarget();
+        else
+            UpdateSiStrip();
+        RefreshParticipantReadouts();
+    }
 
     private void RefreshParticipantReadouts()
     {

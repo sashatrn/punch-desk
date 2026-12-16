@@ -33,7 +33,7 @@
     </Style>
   </Window.Styles>
 
-  <Grid RowDefinitions="Auto,*">
+  <Grid RowDefinitions="Auto,Auto,*">
     <Border x:Name="CompetitionMenuBar" Background="White" BorderBrush="#D8E2DA" BorderThickness="0,0,0,1" Padding="8,2">
       <Menu>
         <MenuItem Header="Змагання">
@@ -58,7 +58,34 @@
       </Menu>
     </Border>
 
-    <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+    <Border Grid.Row="1" x:Name="ReaderStrip" Background="#E7F3EB" BorderBrush="#D8E2DA"
+            BorderThickness="0,0,0,1" Padding="12,8">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+        <ComboBox x:Name="ReaderMode" Width="185" AutomationProperties.Name="Режим зчитування SPORTident">
+          <ComboBoxItem Content="Зчитування дистанції" />
+          <ComboBoxItem Content="Привласнення чипів" />
+        </ComboBox>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock x:Name="ReaderDestination" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="ReaderConnection" Classes="muted" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <ComboBox Grid.Column="2" x:Name="ReaderPort" Width="158" PlaceholderText="Порт BSM7-USB"
+                  AutomationProperties.Name="Порт BSM7-USB" />
+        <Button Grid.Column="3" x:Name="RefreshReaderPorts" Content="Оновити порти" Click="RefreshSiPorts" />
+        <Button Grid.Column="4" x:Name="ReaderConnectionButton" Content="Підключити" Click="ToggleSiReader" />
+        <Grid Grid.Row="1" Grid.ColumnSpan="5" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <TextBlock x:Name="ReaderFeedback" IsVisible="False" TextWrapping="Wrap" VerticalAlignment="Center"
+                     Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" />
+          <Button Grid.Column="1" x:Name="ConfirmChipReplacement" IsVisible="False" Content="Замінити чип"
+                  Click="ReplaceScannedChip" Margin="0,6,0,0" />
+          <Button Grid.Column="2" x:Name="CancelChipReplacement" IsVisible="False" Content="Скасувати"
+                  Click="CancelScannedChip" Margin="0,6,0,0" />
+        </Grid>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*">
       <Border x:Name="Sidebar" Width="184" IsVisible="False" Background="#E9F0EA"
               BorderBrush="#D8E2DA" BorderThickness="0,0,1,0" Padding="10,12">
         <Grid RowDefinitions="*,Auto" RowSpacing="12">
@@ -121,12 +148,13 @@
               <ToggleButton x:Name="ParticipantReadoutToggle" Grid.Column="1" Content="Зчитування" IsChecked="True"
                             AutomationProperties.Name="Показувати зчитування вибраного учасника" />
             </Grid>
-            <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
               <Button x:Name="AddParticipantButton" Classes="primary" Content="Додати учасника" Click="CreateParticipant" />
-              <Button x:Name="PasteButton" Grid.Column="1" Content="Вставити з Excel…" Click="PasteParticipants" />
-              <TextBox x:Name="ParticipantSearch" Grid.Column="2" PlaceholderText="Прізвище або № чипа"
+              <Button x:Name="EditParticipantButton" Grid.Column="1" Content="Редагувати…" Click="EditParticipant" IsEnabled="False" />
+              <Button x:Name="PasteButton" Grid.Column="2" Content="Вставити з Excel…" Click="PasteParticipants" />
+              <TextBox x:Name="ParticipantSearch" Grid.Column="3" PlaceholderText="Прізвище або № чипа"
                        AutomationProperties.Name="Пошук учасників" />
-              <CheckBox x:Name="WithoutChip" Grid.Column="3" Content="Без чипа" />
+              <CheckBox x:Name="WithoutChip" Grid.Column="4" Content="Без чипа" />
             </Grid>
             <TextBlock x:Name="ParticipantsHint" Grid.Row="2" Classes="muted" TextWrapping="Wrap" />
             <Grid Grid.Row="3" ColumnDefinitions="*,Auto">

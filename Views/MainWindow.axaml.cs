@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
+using PunchDesk.SportIdent;
 
 namespace PunchDesk.Views;
 
@@ -23,10 +24,17 @@ public partial class MainWindow : Window
     private IReadOnlyList<ParticipantRow> _participants = [];
     private bool _dialogOpen;
 
-    public MainWindow(EventStore store)
+    public MainWindow(EventStore store) : this(store, port => new SiSerialTransport(port), SiSerialTransport.GetPortNames)
+    {
+    }
+
+    internal MainWindow(EventStore store, Func<string, ISiTransport> openSiPort, Func<string[]> getSiPorts)
     {
         _store = store;
+        _openSiPort = openSiPort;
+        _getSiPorts = getSiPorts;
         InitializeComponent();
+        InitializeSiReader();
         GridColumnLayout.Attach(this, ParticipantsGrid, store, "participants");
         GridColumnLayout.Attach(this, ReadoutsGrid, store, "readouts");
         if (OperatingSystem.IsMacOS())
@@ -175,6 +183,7 @@ public partial class MainWindow : Window
     private void CloseCurrentCompetition()
     {
         _event = null;
+        ResetSiTarget();
         ResetReadouts();
         Title = "Відмітка";
         Sidebar.IsVisible = Workspace.IsVisible = false;
@@ -209,6 +218,10 @@ public partial class MainWindow : Window
         ReadoutsNav.Classes.Set("active", ReadoutsPage.IsVisible);
         ClassesNav.Classes.Set("active", ClassesPage.IsVisible);
         CoursesNav.Classes.Set("active", CoursesPage.IsVisible);
+        if (IsChipAssignment)
+            ResetSiTarget();
+        else
+            UpdateSiStrip();
     }
 
     private void ToggleNavigationMode(object? sender, RoutedEventArgs e)
@@ -381,15 +394,40 @@ public partial class MainWindow : Window
         });
     }
 
-    private async void CreateParticipant(object? sender, RoutedEventArgs e)
+    private async void CreateParticipant(object? sender, RoutedEventArgs e) => await OpenParticipantDialog();
+
+    private async void EditParticipant(object? sender, RoutedEventArgs e)
+    {
+        if (ParticipantsGrid.SelectedItem is ParticipantRow participant)
+            await OpenParticipantDialog(participant.Id);
+    }
+
+    private Task OpenParticipantDialog(long? participantId = null)
     {
         if (_event is not { } race || _classes.Count == 0)
-            return;
+            return Task.CompletedTask;
 
-        await ShowRegistrationDialog(async () =>
+        return ShowRegistrationDialog(async () =>
         {
-            if (await new ParticipantDialog(_store, race.Id, _classes).ShowDialog<bool>(this))
-                RefreshParticipants(race.Id);
+            var participant = participantId is { } id
+                ? _store.GetParticipants(race.Id).FirstOrDefault(row => row.Id == id)
+                    ?? throw new RegistrationException("Вибраного учасника вже немає у змаганні.")
+                : null;
+            var dialog = new ParticipantDialog(_store, race.Id, _classes, participant);
+            _siParticipantDialog = dialog;
+            dialog.SetChipReaderAvailable(_readerConnected && !IsChipAssignment);
+            dialog.CaptureChanged += ResetSiTarget;
+            try
+            {
+                if (await dialog.ShowDialog<bool>(this) && _event?.Id == race.Id)
+                    RefreshParticipants(race.Id, participantId);
+            }
+            finally
+            {
+                dialog.CaptureChanged -= ResetSiTarget;
+                _siParticipantDialog = null;
+                ResetSiTarget();
+            }
         });
     }
 

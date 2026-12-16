@@ -1,0 +1,279 @@
+using System.Collections.Concurrent;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using PunchDesk.Data;
+using PunchDesk.SportIdent;
+using PunchDesk.Views;
+using Xunit;
+
+namespace PunchDesk.Tests;
+
+public sealed class SportIdentTests : IDisposable
+{
+    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("punchdesk-si-");
+
+    [Fact]
+    public void DecodesRecordedSiacTimingAndKeepsRepeatedControlsAcrossBlocks()
+    {
+        // The original header bytes are from sportident-rs e80e8a4 (Apache-2.0).
+        var header = new byte[128];
+        Convert.FromHexString("EEEEEEEEEEEEEEEE1B015A3C8B345A368BD95A3A00C400C40F81C291").CopyTo(header, 0);
+        var now = new DateTimeOffset(2026, 12, 18, 19, 0, 0, TimeSpan.Zero);
+        var sprint = SiacReadout.Decode(8503953, header, [], now, TimeZoneInfo.Utc);
+        Assert.Equal(now.Date.AddHours(18).AddMinutes(24).AddSeconds(54).AddTicks(2_031_250), sprint.Start?.UtcDateTime);
+        Assert.Equal(now.Date.AddHours(18).AddMinutes(24).AddSeconds(58).AddTicks(8_476_562), sprint.Finish?.UtcDateTime);
+
+        header[22] = 33;
+        var controls = Enumerable.Range(0, 33).SelectMany(index =>
+            new byte[] { 0x0b, index == 17 ? (byte)42 : (byte)31, 0x5a, (byte)(0x36 + index) }).ToArray();
+        var result = SiacReadout.Decode(8503953, header, controls, now, TimeZoneInfo.Utc);
+        Assert.Equal(33, result.Punches.Count);
+        Assert.Equal(42, result.Punches[17].Code);
+        Assert.Equal(32, result.Punches.Count(punch => punch.Code == 31));
+        Assert.Throws<SiProtocolException>(() => SiacReadout.Decode(8503953, header, controls[..^4], now, TimeZoneInfo.Utc));
+    }
+
+    [Fact]
+    public void ResolvesStartAndFinishAcrossMidnight()
+    {
+        var header = FakeStation.Header();
+        header[22] = 0;
+        new byte[] { 0x0b, 1, 0xa8, 0x9a }.CopyTo(header, 12); // Friday 23:59:22
+        new byte[] { 0x0c, 1, 0x00, 0x16 }.CopyTo(header, 16); // Saturday 00:00:22
+        var result = SiacReadout.Decode(8503953, header, [],
+            new DateTimeOffset(2026, 12, 19, 0, 2, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
+        Assert.Equal(TimeSpan.FromMinutes(1), result.Finish - result.Start);
+    }
+
+    [Fact]
+    public async Task PerformsHandshakeRejectsACorruptCardBlockAndAcceptsAReinsertedCard()
+    {
+        using var station = new FakeStation();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        var readouts = new List<CardReadoutInput>();
+        var errors = new List<string>();
+        station.CorruptNextBlock = true;
+        station.Insert(8503953);
+        var firmware = "";
+        var reader = new SiReader(station);
+        var task = Task.Run(() => reader.RunAsync(value => { firmware = value; return Task.CompletedTask; },
+            _ => Task.FromResult<SiScanRequest?>(new(true, card =>
+            {
+                readouts.Add(card!);
+                return Task.FromResult(true);
+            })), error =>
+            {
+                errors.Add(error);
+                station.Remove();
+                station.Insert(8503953);
+                station.Insert(8503953);
+                return Task.CompletedTask;
+            }, stop.Token), stop.Token);
+
+        await WaitFor(() => station.Commands.Count(command => command is [0x06]) == 1, stop.Token);
+        await WaitFor(() => station.IncomingCount == 0, stop.Token);
+        stop.Cancel();
+        try
+        {
+            await task;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+        Assert.Equal("прошивка 6.56", firmware);
+        Assert.Contains("Пошкоджений пакет", Assert.Single(errors));
+        Assert.Equal(8503953, Assert.Single(readouts).Chip);
+        Assert.Equal([31, 42, 31], readouts[0].Punches.Select(punch => punch.Code));
+        Assert.Equal("FF02F0014D6D0A03", Convert.ToHexString(station.Commands.First()));
+        Assert.Equal(3, station.Commands.Count(command => command is [0xff, 2, 0xef, ..]));
+    }
+
+    [AvaloniaFact]
+    public async Task ReaderRoutesTableAssignmentRaceReadoutAndOneShotInBothDialogs()
+    {
+        var store = new EventStore(Path.Combine(_directory.FullName, "test.db"));
+        var race = store.AddCompetition("Тест BSM7", new DateOnly(2026, 12, 18));
+        store.AddCourse(race, "Середня", "31 42 31");
+        store.AddClass(race, "Ж21", Assert.Single(store.GetCourses(race)).Id);
+        store.AddParticipants(race, [new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21" }]);
+        using var station = new FakeStation();
+        var window = new MainWindow(store, _ => station, () => ["BSM7 test"]);
+        window.Show();
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            window.FindControl<ComboBox>("ReaderPort")!.SelectedIndex = 0;
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text!.Contains("підключена ·"), token);
+
+            window.FindControl<ComboBox>("ReaderMode")!.SelectedIndex = 1;
+            var participants = window.FindControl<DataGrid>("ParticipantsGrid")!;
+            participants.SelectedIndex = 0;
+            Assert.Contains("Коваль Олена", window.FindControl<TextBlock>("ReaderDestination")!.Text);
+            station.Insert(8503953);
+            await WaitFor(() => store.GetParticipants(race)[0].Chip == "8503953", token);
+            Assert.Empty(store.GetReadouts(race));
+
+            station.Remove();
+            station.Insert(8503954);
+            await WaitFor(() => window.FindControl<Button>("ConfirmChipReplacement")!.IsVisible, token);
+            Assert.Equal("8503953", store.GetParticipants(race)[0].Chip);
+            Click(window, "ConfirmChipReplacement");
+            Assert.Equal("8503954", store.GetParticipants(race)[0].Chip);
+
+            window.FindControl<ComboBox>("ReaderMode")!.SelectedIndex = 0;
+            station.Remove();
+            station.Insert(8503954);
+            await WaitFor(() => store.GetReadouts(race).Count == 1, token);
+            Assert.Equal([31, 42, 31], store.GetReadoutPunches(race, store.GetReadouts(race)[0].Id).Select(punch => punch.Code));
+
+            Click(window, "AddParticipantButton");
+            var add = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            Click(add, "ScanChipButton");
+            station.Remove();
+            station.Insert(8503955);
+            await WaitFor(() => add.FindControl<TextBox>("ChipInput")!.Text == "8503955", token);
+            Assert.Single(store.GetReadouts(race));
+            Assert.Single(store.GetParticipants(race));
+            add.Close(false);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            participants.SelectedIndex = 0;
+            Click(window, "EditParticipantButton");
+            var edit = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            Assert.Equal("8503954", edit.FindControl<TextBox>("ChipInput")!.Text);
+            Click(edit, "ScanChipButton");
+            station.Remove();
+            station.Insert(8503956);
+            await WaitFor(() => edit.FindControl<TextBox>("ChipInput")!.Text == "8503956", token);
+            Click(edit, "SaveParticipantButton");
+            await WaitFor(() => !edit.IsVisible && store.GetParticipants(race)[0].Chip == "8503956", token);
+            Assert.Single(store.GetReadouts(race));
+            Assert.Equal("Коваль", store.GetParticipants(race)[0].FamilyName);
+
+            station.Remove();
+            station.Insert(8503956);
+            await WaitFor(() => store.GetReadouts(race).Count == 2, token);
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text == "BSM7-USB від’єднана", token);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void Click(Window window, string name) =>
+        window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static async Task WaitFor(Func<bool> predicate, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        while (!predicate())
+            await Task.Delay(20, timeout.Token);
+    }
+
+    public void Dispose() => _directory.Delete(recursive: true);
+
+    private sealed class FakeStation : ISiTransport
+    {
+        private readonly BlockingCollection<byte> _incoming = [];
+        private int _chip;
+        private bool _disposed;
+
+        public bool CorruptNextBlock { get; set; }
+        public ConcurrentQueue<byte[]> Commands { get; } = new();
+        public int IncomingCount => _incoming.Count;
+
+        public void SetSpeed(int baud) { }
+
+        public void Insert(int chip)
+        {
+            _chip = chip;
+            QueueFrame(0xe8, 0, (byte)(chip >> 16), (byte)(chip >> 8), (byte)chip);
+        }
+
+        public void Remove() => QueueFrame(0xe7);
+
+        public int ReadByte() => _incoming.TryTake(out var value, 20) ? value : -1;
+
+        public void Write(byte[] bytes)
+        {
+            Commands.Enqueue(bytes);
+            switch (bytes)
+            {
+                case [0xff, 2, 0xf0, ..]:
+                    QueueFrame(0xf0, (byte)'M');
+                    break;
+                case [0xff, 2, 0x83, ..]:
+                    var configuration = new byte[129];
+                    "656"u8.CopyTo(configuration.AsSpan(6));
+                    configuration[114] = 5;
+                    configuration[117] = 5;
+                    QueueFrame(0x83, configuration);
+                    break;
+                case [0xff, 2, 0xef, 1, var block, ..]:
+                    var data = new byte[129];
+                    data[0] = block;
+                    (block == 3 ? Header(_chip) : Punches()).CopyTo(data, 1);
+                    QueueFrame(0xef, data);
+                    break;
+            }
+        }
+
+        public static byte[] Header(int chip = 8503953)
+        {
+            var header = new byte[128];
+            Convert.FromHexString("2A01A8471B010147").CopyTo(header, 12);
+            header[22] = 3;
+            header[24] = 15;
+            header[25] = (byte)(chip >> 16);
+            header[26] = (byte)(chip >> 8);
+            header[27] = (byte)chip;
+            return header;
+        }
+
+        private static byte[] Punches()
+        {
+            var block = new byte[128];
+            Convert.FromHexString("0A1FA8500A2AA8520A1FA855").CopyTo(block, 0);
+            return block;
+        }
+
+        private void QueueFrame(byte command, params byte[] payload)
+        {
+            byte[] body = [command, (byte)(payload.Length + 2), 0, 1, .. payload];
+            var crc = (ushort)((body[0] << 8) | body[1]);
+            foreach (var value in body.Skip(2).Concat(body.Length % 2 == 0 ? new byte[2] : new byte[1]))
+            {
+                for (var mask = 128; mask > 0; mask >>= 1)
+                {
+                    var carry = (crc & 0x8000) != 0;
+                    crc = (ushort)(crc * 2 + ((mask & value) == 0 ? 0 : 1));
+                    if (carry) crc ^= 0x8005;
+                }
+            }
+
+            if (command == 0xef && CorruptNextBlock)
+            {
+                CorruptNextBlock = false;
+                crc ^= 1;
+            }
+
+            foreach (var value in new byte[] { 0xff, 2, 2 }.Concat(body).Concat([(byte)(crc >> 8), (byte)crc, (byte)3]))
+                _incoming.Add(value);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _incoming.Dispose();
+        }
+    }
+}

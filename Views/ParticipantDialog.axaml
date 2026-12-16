@@ -2,18 +2,24 @@
         xmlns:data="using:PunchDesk.Data" x:Class="PunchDesk.Views.ParticipantDialog" Title="Новий учасник"
         Width="430" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
   <StackPanel Margin="22" Spacing="10">
-    <TextBlock Classes="section" Text="Новий учасник" />
+    <TextBlock x:Name="ParticipantHeading" Classes="section" Text="Новий учасник" />
     <TextBox x:Name="FamilyInput" PlaceholderText="Прізвище" AutomationProperties.Name="Прізвище" />
     <TextBox x:Name="GivenInput" PlaceholderText="Ім’я" AutomationProperties.Name="Ім’я" />
     <ComboBox x:Name="ClassInput" PlaceholderText="Виберіть групу" HorizontalAlignment="Stretch" AutomationProperties.Name="Група">
       <ComboBox.ItemTemplate><DataTemplate x:DataType="data:RaceClass"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
     </ComboBox>
     <TextBox x:Name="ClubInput" PlaceholderText="Клуб / команда" AutomationProperties.Name="Клуб або команда" />
-    <TextBox x:Name="ChipInput" PlaceholderText="Номер чипа (необов’язково)" AutomationProperties.Name="Номер чипа" />
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBox x:Name="ChipInput" PlaceholderText="Номер чипа (необов’язково)" AutomationProperties.Name="Номер чипа" />
+      <Button x:Name="ScanChipButton" Grid.Column="1" Content="Зчитати номер чипа"
+              Click="ToggleChipCapture" IsEnabled="False" />
+    </Grid>
+    <TextBlock x:Name="ChipCaptureStatus" Classes="muted" TextWrapping="Wrap" IsVisible="False"
+               AutomationProperties.LiveSetting="Polite" />
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
-      <Button Classes="primary" Content="Додати" IsDefault="True" Click="Save" />
+      <Button x:Name="SaveParticipantButton" Classes="primary" Content="Додати" IsDefault="True" Click="Save" />
     </StackPanel>
   </StackPanel>
 </Window>
