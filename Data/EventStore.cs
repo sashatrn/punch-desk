@@ -317,6 +317,16 @@ public sealed partial class EventStore
     public void UpdateParticipant(long eventId, ParticipantRow row) =>
         SaveParticipants(eventId, [row], update: true);
 
+    internal void SetParticipantChipRental(long eventId, long participantId, bool isChipRented)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE participants SET chip_rented = $rented WHERE competition_id = $event AND id = $participant
+            """, ("$rented", isChipRented), ("$event", eventId), ("$participant", participantId));
+        if (command.ExecuteNonQuery() != 1)
+            throw new RegistrationException("Учасника вже немає в цьому змаганні.");
+    }
+
     public void ValidateParticipants(long eventId, IReadOnlyList<ParticipantRow> rows)
     {
         using var connection = Open();

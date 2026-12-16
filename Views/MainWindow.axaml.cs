@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Automation;
+using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.DataGridSorting;
 using Avalonia.Input;
@@ -471,6 +472,26 @@ public partial class MainWindow : Window
             if (await dialog.ShowDialog<bool>(this))
                 RefreshParticipants(race.Id);
         });
+    }
+
+    private void ToggleParticipantChipRental(object? sender, RoutedEventArgs e)
+    {
+        if (_event is not { } race || sender is not CheckBox { DataContext: ParticipantRow row } checkBox)
+            return;
+
+        var isChipRented = checkBox.IsChecked == true;
+        if (!Run(() => _store.SetParticipantChipRental(race.Id, row.Id, isChipRented)))
+        {
+            checkBox.SetCurrentValue(CheckBox.IsCheckedProperty, row.IsChipRented);
+            return;
+        }
+
+        row.IsChipRented = isChipRented;
+        var view = ParticipantsGrid.CollectionView;
+        if (view is DataGridCollectionView { IsEditingItem: false, IsAddingNew: false }
+            && ParticipantsGrid.Columns.Any(column => column.SortMemberPath == nameof(ParticipantRow.IsChipRented)
+                && column.SortDirection.HasValue))
+            view.Refresh();
     }
 
     private void ParticipantEdited(object? sender, DataGridCellEditEndedEventArgs e)

@@ -23,6 +23,7 @@ public sealed record RaceClass(long Id, string Name, long CourseId, string Cours
 public sealed class ParticipantRow : INotifyPropertyChanged
 {
     private string _error = "";
+    private bool _isChipRented = true;
 
     public long Id { get; init; }
     public string? FamilyName { get; set; } = "";
@@ -30,7 +31,18 @@ public sealed class ParticipantRow : INotifyPropertyChanged
     public string? ClassName { get; set; } = "";
     public string? Club { get; set; } = "";
     public string? Chip { get; set; } = "";
-    public bool IsChipRented { get; set; } = true;
+    public bool IsChipRented
+    {
+        get => _isChipRented;
+        set
+        {
+            if (_isChipRented == value)
+                return;
+
+            _isChipRented = value;
+            NotifyPropertyChanged();
+        }
+    }
 
     public string Error
     {
