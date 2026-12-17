@@ -1,12 +1,17 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="PunchDesk.Views.ReceiptPreviewDialog" Title="Попередній перегляд чека"
         Width="410" Height="650" MinWidth="350" MinHeight="300" WindowStartupLocation="CenterOwner">
-  <Grid Margin="18" RowDefinitions="*,Auto" RowSpacing="12">
+  <Grid Margin="18" RowDefinitions="*,Auto,Auto" RowSpacing="12">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Top">
-        <Image x:Name="ReceiptImage" Stretch="Uniform" VerticalAlignment="Top" AutomationProperties.Name="Зразок чека сплітів" />
+        <Image x:Name="ReceiptImage" Stretch="Uniform" VerticalAlignment="Top" AutomationProperties.Name="Чек сплітів" />
       </Border>
     </ScrollViewer>
-    <Button Grid.Row="1" HorizontalAlignment="Right" Content="Закрити" IsCancel="True" Click="ClosePreview" />
+    <TextBlock Grid.Row="1" x:Name="PrinterStatus" Classes="muted" IsVisible="False" TextWrapping="Wrap"
+               AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Закрити" IsCancel="True" Click="ClosePreview" />
+      <Button x:Name="PrintReceiptButton" Classes="primary" Content="Надрукувати" IsVisible="False" Click="PrintReceipt" />
+    </StackPanel>
   </Grid>
 </Window>

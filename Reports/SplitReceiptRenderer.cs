@@ -25,7 +25,7 @@ internal static class SplitReceiptRenderer
         var y = Margin;
         WriteWrapped(receipt.Competition, heading, 15);
         if (receipt.IsTest)
-            WriteWrapped("Зразок · тестові дані", emphasis, 13);
+            WriteWrapped("Тестові дані", emphasis, 13);
         y += 3;
         WriteWrapped(receipt.Participant, heading, 15);
         WriteWrapped(receipt.ClassAndCourse, body, 12);

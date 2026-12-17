@@ -60,12 +60,14 @@ public partial class MainWindow
         {
             JournalReadoutDetails.ShowEmpty("Зчитування чипа", "Виберіть зчитування");
             LinkReadoutPanel.IsVisible = false;
+            PrintJournalSplitsButton.IsVisible = false;
             SwapReadoutChipsButton.IsVisible = false;
             ChangeReadoutStateButton.IsVisible = false;
             return;
         }
 
         DisplayReadout(JournalReadoutDetails, row.Readout);
+        PrintJournalSplitsButton.IsVisible = row.Readout is { ParticipantId: not null, IsDeleted: false };
         SwapReadoutChipsButton.IsVisible = CurrentReadoutOwner(_participants, row.Readout) is not null
             && _participants.Any(participant => participant.Id != row.Readout.ParticipantId && EventStore.ParseChip(participant.Chip).HasValue);
         ChangeReadoutStateButton.IsVisible = true;
@@ -226,6 +228,7 @@ public partial class MainWindow
             history.ItemsSource = rows;
             history.IsVisible = rows.Length > 1;
             var selection = rows.FirstOrDefault(row => row.Readout.Id == selectedId) ?? rows.FirstOrDefault();
+            PrintParticipantSplitsButton.IsVisible = selection is not null;
             if (selection is null)
                 ParticipantReadoutDetails.ShowEmpty(ParticipantName(participant), "Немає зчитування");
             else if (ReferenceEquals(history.SelectedItem, selection))
@@ -237,6 +240,7 @@ public partial class MainWindow
         {
             history.ItemsSource = null;
             history.IsVisible = false;
+            PrintParticipantSplitsButton.IsVisible = false;
             ParticipantReadoutDetails.ShowEmpty(ParticipantName(participant), "Не вдалося завантажити зчитування");
             ShowError(error.Message);
         }

@@ -91,6 +91,108 @@ public sealed class SplitReceiptTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManualPrintingUsesTheSelectedOlderReadout(bool fromParticipants)
+    {
+        var store = new EventStore(Path.Combine(_directory.FullName, "print.db"));
+        store.SaveReceiptPrinter("GEOS_RP_3101");
+        var competition = CreateCompetitionWithReadouts(store, out var older);
+        var course = Assert.Single(store.GetCourses(competition.Id));
+        var expected = SplitReceiptRenderer.Render(SplitReceipt.From(competition, older, course,
+            store.GetReadoutPunches(competition.Id, older.Id)));
+        var printer = new TestPrinter { FailNextJob = true };
+        var window = new MainWindow(store, _ => throw new InvalidOperationException(), () => [], receiptPrinter: printer);
+        window.Show();
+        try
+        {
+            if (fromParticipants)
+            {
+                Click(window, "ParticipantsNav");
+                await FlushUi();
+                window.FindControl<DataGrid>("ParticipantsGrid")!.SelectedIndex = 0;
+                await FlushUi();
+                var history = window.FindControl<ComboBox>("ParticipantReadoutHistory")!;
+                history.SelectedIndex = 1;
+            }
+            else
+            {
+                Click(window, "ReadoutsNav");
+                await FlushUi();
+                var journal = window.FindControl<DataGrid>("ReadoutsGrid")!;
+                journal.SelectedIndex = 1;
+            }
+            await FlushUi();
+
+            var action = fromParticipants ? "PrintParticipantSplitsButton" : "PrintJournalSplitsButton";
+            Assert.True(window.FindControl<Button>(action)!.IsVisible);
+            Click(window, action);
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ReceiptPreviewDialog>());
+            Assert.NotNull(dialog.FindControl<Image>("ReceiptImage")!.Source);
+            Assert.Empty(printer.Jobs);
+
+            Click(dialog, "PrintReceiptButton");
+            Assert.Empty(printer.Jobs);
+            Assert.Contains("Не вдалося надіслати чек", dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
+            Assert.True(dialog.FindControl<Button>("PrintReceiptButton")!.IsEnabled);
+            Click(dialog, "PrintReceiptButton");
+            var job = Assert.Single(printer.Jobs);
+            Assert.Equal("GEOS_RP_3101", job.Printer);
+            Assert.Equal(expected.PreviewPng, job.Receipt.PreviewPng);
+            Assert.Contains("передано в чергу", dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
+            dialog.Close();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ManualPreviewWorksWithoutASavedPrinter()
+    {
+        var store = new EventStore(Path.Combine(_directory.FullName, "print.db"));
+        CreateCompetitionWithReadouts(store, out _);
+        var printer = new TestPrinter();
+        var window = new MainWindow(store, _ => throw new InvalidOperationException(), () => [], receiptPrinter: printer);
+        window.Show();
+        try
+        {
+            Click(window, "ReadoutsNav");
+            await FlushUi();
+            Click(window, "PrintJournalSplitsButton");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ReceiptPreviewDialog>());
+            Assert.NotNull(dialog.FindControl<Image>("ReceiptImage")!.Source);
+            Assert.False(dialog.FindControl<Button>("PrintReceiptButton")!.IsEnabled);
+            Assert.Contains("Виберіть принтер", dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
+            Assert.Empty(printer.Jobs);
+            dialog.Close();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static Competition CreateCompetitionWithReadouts(EventStore store, out CardReadout older)
+    {
+        var eventId = store.AddCompetition("Перевірка друку сплітів", new DateOnly(2027, 4, 17));
+        store.AddCourse(eventId, "Середня", "31 42");
+        store.AddClass(eventId, "Ж21", Assert.Single(store.GetCourses(eventId)).Id);
+        store.AddParticipants(eventId, [new ParticipantRow { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Ж21", Chip = "8000101" }]);
+        var start = new DateTimeOffset(2027, 4, 17, 12, 0, 0, TimeSpan.FromHours(3));
+        var first = new CardReadoutInput(8000101, start.AddMinutes(20), start, start.AddMinutes(18),
+            [new(31, start.AddMinutes(4)), new(42, start.AddMinutes(12))]);
+        var olderId = store.AddReadout(eventId, first);
+        store.AddReadout(eventId, first with
+        {
+            ReceivedAt = start.AddMinutes(30), Finish = start.AddMinutes(28), Punches = [new(31, start.AddMinutes(5))]
+        });
+        older = store.GetReadout(eventId, olderId)!;
+        return Assert.Single(store.GetCompetitions());
+    }
+
     private static void Click(Window window, string name) =>
         window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
@@ -101,10 +203,16 @@ public sealed class SplitReceiptTests : IDisposable
     private sealed class TestPrinter : IReceiptPrinter
     {
         public bool IsSupported => true;
+        public bool FailNextJob { get; set; }
         public List<(string Printer, ReceiptPrintout Receipt)> Jobs { get; } = [];
         public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>(["EPSON", "GEOS_RP_3101"]);
         public Task PrintAsync(string printer, ReceiptPrintout receipt)
         {
+            if (FailNextJob)
+            {
+                FailNextJob = false;
+                return Task.FromException(new IOException("Принтер недоступний."));
+            }
             Jobs.Add((printer, receipt));
             return Task.CompletedTask;
         }

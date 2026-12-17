@@ -200,9 +200,16 @@ public sealed partial class EventStore
         return (readoutId, rented);
     }
 
-    public IReadOnlyList<CardReadout> GetReadouts(long eventId, long? participantId = null, bool includeDeleted = false)
+    public IReadOnlyList<CardReadout> GetReadouts(long eventId, long? participantId = null, bool includeDeleted = false) =>
+        ReadReadouts(eventId, participantId, includeDeleted, readoutId: null);
+
+    internal CardReadout? GetReadout(long eventId, long readoutId) =>
+        ReadReadouts(eventId, participantId: null, includeDeleted: false, readoutId).SingleOrDefault();
+
+    private IReadOnlyList<CardReadout> ReadReadouts(long eventId, long? participantId, bool includeDeleted, long? readoutId)
     {
-        var participantFilter = participantId.HasValue ? " AND r.participant_id = $participant" : "";
+        var filter = readoutId.HasValue ? " AND r.id = $readout"
+            : participantId.HasValue ? " AND r.participant_id = $participant" : "";
         return Read($"""
             SELECT r.id, r.chip, r.received_at, r.start_at, r.finish_at, r.participant_id,
                    p.family_name || ' ' || p.given_name, g.name, g.course_id,
@@ -211,7 +218,7 @@ public sealed partial class EventStore
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
             LEFT JOIN race_classes g ON g.id = p.class_id AND g.competition_id = r.competition_id
             LEFT JOIN simulated_readouts s ON s.readout_id = r.id
-            WHERE r.competition_id = $event{participantFilter} AND ($includeDeleted OR r.is_deleted = 0)
+            WHERE r.competition_id = $event{filter} AND ($includeDeleted OR r.is_deleted = 0)
             ORDER BY r.received_at DESC, r.id DESC
             """, row => new CardReadout(row.GetInt64(0), row.GetInt32(1), ReadTimestamp(row, 2)!.Value,
                 ReadTimestamp(row, 3), ReadTimestamp(row, 4), row.IsDBNull(5) ? null : row.GetInt64(5),
@@ -222,7 +229,7 @@ public sealed partial class EventStore
                 IsChipRented = row.GetBoolean(11),
                 IsDeleted = row.GetBoolean(12)
             },
-            ("$event", eventId), ("$participant", participantId), ("$includeDeleted", includeDeleted));
+            ("$event", eventId), ("$participant", participantId), ("$includeDeleted", includeDeleted), ("$readout", readoutId));
     }
 
     internal void SetReadoutDeleted(long eventId, long readoutId, bool deleted)

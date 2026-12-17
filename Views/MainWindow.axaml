@@ -202,7 +202,7 @@
               </Border>
               <Border Grid.Column="1" x:Name="ParticipantReadoutPanel" Classes="panel" IsVisible="False"
                       Width="346" Padding="12" Margin="12,0,0,0">
-                <Grid RowDefinitions="Auto,*" RowSpacing="10">
+                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
                   <ComboBox x:Name="ParticipantReadoutHistory" Classes="form-control" HorizontalAlignment="Stretch" IsVisible="False"
                             SelectionChanged="ParticipantReadoutSelected" AutomationProperties.Name="Історія зчитувань чипа">
                     <ComboBox.ItemTemplate>
@@ -212,6 +212,8 @@
                     </ComboBox.ItemTemplate>
                   </ComboBox>
                   <views:ReadoutDetails Grid.Row="1" x:Name="ParticipantReadoutDetails" />
+                  <Button Grid.Row="2" x:Name="PrintParticipantSplitsButton" IsVisible="False"
+                          Content="Друк сплітів…" Click="PrintParticipantSplits" />
                 </Grid>
               </Border>
             </Grid>
@@ -276,11 +278,12 @@
                     <Button x:Name="LinkReadoutButton" Classes="primary" Content="Прив’язати зчитування" Click="LinkSelectedReadout" />
                     <Button x:Name="AddReadoutParticipantButton" Content="Створити учасника…" Click="AddReadoutParticipant" />
                   </StackPanel>
-                  <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+                  <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="8">
+                    <Button x:Name="PrintJournalSplitsButton" IsVisible="False" Content="Друк сплітів…" Click="PrintJournalSplits" />
                     <Button x:Name="SwapReadoutChipsButton" IsVisible="False" Content="Поміняти чипи…" Click="SwapSelectedReadoutChips" />
                     <Button x:Name="ChangeReadoutStateButton" IsVisible="False" Content="Видалити зчитку…"
                             Click="ChangeSelectedReadoutState" />
-                  </StackPanel>
+                  </WrapPanel>
                 </Grid>
               </Border>
             </Grid>
