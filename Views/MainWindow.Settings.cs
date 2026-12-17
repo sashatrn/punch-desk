@@ -17,10 +17,11 @@ public partial class MainWindow
         RentalPromptVolume.ValueChanged += (_, _) => SaveSoundSettings();
     }
 
-    private void ShowSettings(object? sender, RoutedEventArgs e)
+    private async void ShowSettings(object? sender, RoutedEventArgs e)
     {
         ShowSection(Section.Settings);
         LoadSiPorts();
+        await LoadReceiptPrinters();
     }
 
     private bool SaveReaderPreferences(ReaderPreferences preferences)

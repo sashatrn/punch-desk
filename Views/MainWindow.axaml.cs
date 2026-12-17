@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Audio;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 using PunchDesk.SportIdent;
 
 namespace PunchDesk.Views;
@@ -31,14 +32,16 @@ public partial class MainWindow : Window
     }
 
     internal MainWindow(EventStore store, Func<string, ISiTransport> openSiPort, Func<string[]> getSiPorts,
-        Func<int, Task<bool>>? playRentedChipPrompt = null)
+        Func<int, Task<bool>>? playRentedChipPrompt = null, IReceiptPrinter? receiptPrinter = null)
     {
         _store = store;
         _openSiPort = openSiPort;
         _getSiPorts = getSiPorts;
         _playRentedChipPrompt = playRentedChipPrompt ?? RentedChipPrompt.PlayAsync;
+        _receiptPrinter = receiptPrinter ?? new CupsReceiptPrinter();
         InitializeComponent();
         InitializeReaderPreferences();
+        InitializeReceiptPrinting();
         InitializeSiReader();
         GridColumnLayout.Attach(this, ParticipantsGrid, store, "participants");
         GridColumnLayout.Attach(this, ReadoutsGrid, store, "readouts");

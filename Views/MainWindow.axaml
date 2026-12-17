@@ -395,6 +395,23 @@
                 <Button x:Name="TestRentalPromptButton" Content="Відтворити тест" Click="TestRentalPrompt" />
               </StackPanel>
             </Border>
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="section" Text="Друк сплітів" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <ComboBox x:Name="ReceiptPrinterPicker" Classes="form-control" HorizontalAlignment="Stretch"
+                            PlaceholderText="Виберіть принтер" AutomationProperties.Name="Принтер для сплітів"
+                            SelectionChanged="ReceiptPrinterSelected" />
+                  <Button Grid.Column="1" x:Name="RefreshReceiptPrintersButton" Content="Оновити список"
+                          Click="RefreshReceiptPrinters" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button x:Name="PreviewReceiptButton" Content="Попередній перегляд" Click="PreviewReceipt" />
+                  <Button x:Name="PrintTestReceiptButton" Content="Тестовий друк" Click="PrintTestReceipt" />
+                </StackPanel>
+                <TextBlock x:Name="ReceiptPrinterStatus" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+              </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
 

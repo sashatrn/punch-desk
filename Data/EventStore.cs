@@ -51,6 +51,10 @@ public sealed partial class EventStore
                 rental_prompt_enabled INTEGER NOT NULL CHECK(rental_prompt_enabled IN (0, 1)),
                 rental_prompt_volume INTEGER NOT NULL CHECK(rental_prompt_volume BETWEEN 0 AND 100)
             );
+            CREATE TABLE IF NOT EXISTS print_preferences (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                printer_name TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS grid_layouts (
                 grid_key TEXT NOT NULL PRIMARY KEY,
                 layout TEXT NOT NULL

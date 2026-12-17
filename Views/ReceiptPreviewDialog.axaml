@@ -1,0 +1,12 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.ReceiptPreviewDialog" Title="Попередній перегляд чека"
+        Width="410" Height="650" MinWidth="350" MinHeight="300" WindowStartupLocation="CenterOwner">
+  <Grid Margin="18" RowDefinitions="*,Auto" RowSpacing="12">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Top">
+        <Image x:Name="ReceiptImage" Stretch="Uniform" VerticalAlignment="Top" AutomationProperties.Name="Зразок чека сплітів" />
+      </Border>
+    </ScrollViewer>
+    <Button Grid.Row="1" HorizontalAlignment="Right" Content="Закрити" IsCancel="True" Click="ClosePreview" />
+  </Grid>
+</Window>

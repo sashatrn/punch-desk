@@ -20,6 +20,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <PackageReference Include="ProDataGrid" Version="12.2.0.1" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="SoundFlow" Version="1.4.2" />
     <PackageReference Include="System.IO.Ports" Version="10.0.16" />
     <!-- Use a patched version of PDFsharp's transitive PKCS dependency. -->

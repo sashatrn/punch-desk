@@ -28,7 +28,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
             _ => "Потребує перевірки"
         });
 
-    private static string? FormatDuration(TimeSpan? value)
+    internal static string? FormatDuration(TimeSpan? value)
     {
         if (value is not { Ticks: > 0 } duration)
             return null;
