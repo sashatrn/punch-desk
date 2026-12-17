@@ -65,13 +65,14 @@ public sealed partial class EventStore
             }
 
             using var command = Command(connection, """
+                WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
                 SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
                        g.id, g.name, c.id, c.name, c.controls, c.control_names, r.start_at, r.finish_at,
                        s.readout_id IS NOT NULL, punch.code, punch.punched_at
                 FROM card_readouts r
                 JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
                 JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
-                JOIN courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
+                JOIN event_courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
                 LEFT JOIN simulated_readouts s ON s.readout_id = r.id
                 LEFT JOIN card_punches punch ON punch.readout_id = r.id
                 WHERE r.competition_id = $event AND r.is_deleted = 0

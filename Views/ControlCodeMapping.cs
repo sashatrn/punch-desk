@@ -3,9 +3,9 @@ using PunchDesk.Data;
 
 namespace PunchDesk.Views;
 
-internal sealed class ControlCodeMapping(string name) : INotifyPropertyChanged
+internal sealed class ControlCodeMapping(string name, int? existingCode = null) : INotifyPropertyChanged
 {
-    private string? _codeText = SuggestCode(name);
+    private string? _codeText = existingCode is { } code ? CourseControl.FormatCode(code) : SuggestCode(name);
 
     public string Name { get; } = name;
     public int? Code => CourseControl.ParseCode(CodeText);

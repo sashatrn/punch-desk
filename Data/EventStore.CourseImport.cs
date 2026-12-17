@@ -4,7 +4,8 @@ namespace PunchDesk.Data;
 
 internal sealed record CourseImportTarget(Course Course, bool HasReadouts);
 
-internal sealed record CourseImportChange(string Name, IReadOnlyList<CourseControl> Controls, CourseImportTarget? Replace = null);
+internal sealed record CourseImportChange(string Name, IReadOnlyList<CourseControl> Controls, CourseImportTarget? Replace = null,
+    IReadOnlyList<ControlPoint>? OtherPoints = null);
 
 internal sealed record CourseImportResult(int Added, int Replaced, int GroupsAdded = 0, int GroupConflicts = 0);
 
@@ -34,6 +35,12 @@ public sealed partial class EventStore
             if (!names.Add(name))
                 throw new RegistrationException($"Для кількох дистанцій вибрано назву «{name}». Змініть назву або пропустіть зайвий рядок.");
 
+            if (change.OtherPoints is { Count: > 0 })
+            {
+                var points = ReadControlPoints(connection, eventId, transaction);
+                foreach (var point in change.OtherPoints)
+                    MergeControlPoint(connection, transaction, eventId, points, point);
+            }
             existing.TryGetValue(name, out var current);
             if (change.Replace is not { } expected)
             {
@@ -106,7 +113,7 @@ public sealed partial class EventStore
                 JOIN card_readouts r ON r.competition_id = p.competition_id AND r.participant_id = p.id
                 WHERE g.competition_id = c.competition_id AND g.course_id = c.id
             )
-            FROM courses c WHERE c.competition_id = $event
+            FROM course_sequences c WHERE c.competition_id = $event
             """, ("$event", eventId));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();

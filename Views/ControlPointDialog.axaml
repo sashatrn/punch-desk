@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.ControlPointDialog" Width="480" SizeToContent="Height"
+        CanResize="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="22" Spacing="10">
+    <TextBlock Text="Назва КП" />
+    <TextBox x:Name="NameInput" Classes="form-control" AutomationProperties.Name="Назва КП" />
+    <TextBlock Text="Код станції" />
+    <TextBox x:Name="CodeInput" Classes="form-control" AutomationProperties.Name="Код станції" />
+    <TextBlock Text="Географічні координати" />
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+      <TextBox x:Name="LatitudeInput" PlaceholderText="Широта" AutomationProperties.Name="Широта" />
+      <TextBox x:Name="LongitudeInput" Grid.Column="1" PlaceholderText="Довгота" AutomationProperties.Name="Довгота" />
+    </Grid>
+    <TextBlock Text="Координати на карті" />
+    <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+      <TextBox x:Name="XInput" PlaceholderText="X" AutomationProperties.Name="Координата X" />
+      <TextBox x:Name="YInput" Grid.Column="1" PlaceholderText="Y" AutomationProperties.Name="Координата Y" />
+      <ComboBox x:Name="UnitInput" Grid.Column="2" AutomationProperties.Name="Одиниця координат карти">
+        <ComboBoxItem Content="мм" />
+        <ComboBoxItem Content="пкс" />
+      </ComboBox>
+    </Grid>
+    <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button Content="Зберегти" Classes="primary" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </StackPanel>
+</Window>

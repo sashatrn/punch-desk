@@ -18,6 +18,7 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
     private CourseImportOption? _choice;
     private bool _isSelected;
     private bool _canSelectGroup;
+    private string _importedControls = "";
 
     public CourseImportRow(IofCourse course, CourseImportTarget? target, bool repeatedName, bool hasNamesakeGroup,
         string suggestedName)
@@ -30,7 +31,8 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
             Detail = course.Issue;
             Options = [];
         }
-        else if (target is not null && MatchesCourse(target.Course, course))
+        else if (target is not null && MatchesCourse(target.Course, course) &&
+            !course.Points.Concat(course.OtherPoints).Any(point => point.Position is not null || point.MapPosition is not null))
         {
             Detail = "Така дистанція з цими КП уже є у змаганні.";
             Options = [];
@@ -39,7 +41,8 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
         }
         else if (target is not null)
         {
-            Detail = $"Наявна дистанція має інші КП: {target.Course.DisplayControls}";
+            Detail = MatchesCourse(target.Course, course) ? "Дистанція вже є. Для імпорту координат виберіть заміну."
+                : $"Коди КП наявної дистанції: {target.Course.Controls}";
             Options = [Rename, Replace];
         }
         else
@@ -56,8 +59,8 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
 
     public IofCourse Course { get; }
     public string DisplayName => Course.Race is { } race ? $"{Course.Name} · етап {race}" : Course.Name;
-    public string ImportedControls => $"КП з файлу: {Course.Controls}";
-    public bool HasControls => Course.ControlNames.Count > 0;
+    public string ImportedControls => _importedControls;
+    public bool HasControls => Course.Points.Count > 0;
     public IReadOnlyList<CourseImportOption> Options { get; }
     public string Detail { get; }
     public bool HasDetail => Detail.Length > 0;
@@ -101,8 +104,8 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
     private static bool MatchesCourse(Course existing, IofCourse imported)
     {
         var controls = existing.GetControls();
-        return controls.Length == imported.ControlNames.Count && controls.Zip(imported.ControlNames,
-            (control, name) => control.Name == name && (CourseControl.ParseCode(name) is not int code || control.Code == code)).All(match => match);
+        return controls.Length == imported.Points.Count && controls.Zip(imported.Points,
+            (control, point) => CourseControl.ParseCode(point.Name) is { } code ? control.Code == code : control.Name == point.Name).All(match => match);
     }
 
     public void SetGroupSelectionEnabled(bool enabled)
@@ -111,18 +114,29 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanSelect));
     }
 
-    public CourseImportChange? GetChange(IReadOnlyDictionary<string, int> stationCodes)
+    public void ShowCodes(Func<string, int?> resolve)
+    {
+        _importedControls = $"Коди КП: {string.Join(' ', Course.Points.Select(point => resolve(point.Name) is { } code
+            ? CourseControl.FormatCode(code) : "—"))}";
+        OnPropertyChanged(nameof(ImportedControls));
+    }
+
+    public CourseImportChange? GetChange(Func<string, int?> resolve)
     {
         if (!IsSelected || Choice is null)
             return null;
 
-        var controls = Course.ControlNames.Select(name => new CourseControl(name,
-            CourseControl.ParseCode(name) ?? stationCodes[name])).ToArray();
+        var controls = Course.Points.Select(point => new CourseControl(point.Name, resolve(point.Name)!.Value)
+        {
+            Position = point.Position,
+            MapPosition = point.MapPosition
+        }).ToArray();
+        var otherPoints = Course.OtherPoints.Select(point => point.ToPoint(CourseControl.ParseCode(point.Name))).ToArray();
         return Choice.Action switch
         {
-            CourseImportAction.Add => new(Course.Name, controls),
-            CourseImportAction.Rename => new(NewName, controls),
-            CourseImportAction.Replace when _target is { } target => new(target.Course.Name, controls, target),
+            CourseImportAction.Add => new(Course.Name, controls, OtherPoints: otherPoints),
+            CourseImportAction.Rename => new(NewName, controls, OtherPoints: otherPoints),
+            CourseImportAction.Replace when _target is { } target => new(target.Course.Name, controls, target, otherPoints),
             _ => null
         };
     }

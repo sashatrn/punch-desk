@@ -17,9 +17,7 @@ public sealed record Course(long Id, string Name, string Controls)
 {
     internal string? ControlNames { get; init; }
 
-    public string DisplayControls => ControlNames is null ? Controls : string.Join(' ', GetControlNames());
-
-    internal string[] GetControlNames() => ControlNames is null
+    private string[] GetControlNames() => ControlNames is null
         ? Controls.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         : JsonSerializer.Deserialize<string[]>(ControlNames)!;
 

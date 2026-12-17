@@ -1,12 +1,16 @@
+using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 
 namespace PunchDesk.Data;
 
-internal sealed record IofCourse(string Name, IReadOnlyList<string> ControlNames, string? Race, string? Issue = null)
+internal sealed record IofControl(string Name, string Kind, GeoPosition? Position = null, MapPosition? MapPosition = null)
 {
-    internal string Controls => string.Join(' ', ControlNames);
+    internal ControlPoint ToPoint(int? code) => new(Name, code, Kind, Position, MapPosition);
 }
+
+internal sealed record IofCourse(string Name, IReadOnlyList<IofControl> Points, IReadOnlyList<IofControl> OtherPoints,
+    string? Race, string? Issue = null);
 
 internal sealed record IofCourseFile(IReadOnlyList<IofCourse> Courses, bool HasClassAssignments);
 
@@ -41,11 +45,9 @@ internal static class IofCourseImport
             var race = races[index];
             var raceNumber = (string?)race.Attribute("raceNumber");
             var raceLabel = races.Length > 1 || raceNumber is not null ? raceNumber ?? (index + 1).ToString() : null;
-            var controlTypes = race.Elements(Iof + "Control").ToLookup(
-                item => item.Element(Iof + "Id")?.Value.Trim() ?? "",
-                item => (string?)item.Attribute("type") ?? "Control", StringComparer.Ordinal);
+            var controls = race.Elements(Iof + "Control").Select(ReadControl).ToLookup(item => item.Name, StringComparer.Ordinal);
             foreach (var course in race.Elements(Iof + "Course"))
-                courses.Add(ReadCourse(course, raceLabel, controlTypes, courses.Count + 1));
+                courses.Add(ReadCourse(course, raceLabel, controls, courses.Count + 1));
         }
 
         if (courses.Count == 0)
@@ -54,13 +56,32 @@ internal static class IofCourseImport
         return new IofCourseFile(courses, races.Any(race => race.Elements(Iof + "ClassCourseAssignment").Any()));
     }
 
-    private static IofCourse ReadCourse(XElement course, string? race, ILookup<string, string> controlTypes, int number)
+    private static IofControl ReadControl(XElement item)
+    {
+        var name = item.Element(Iof + "Id")?.Value.Trim() ?? "";
+        var kind = (string?)item.Attribute("type") ?? "Control";
+        var geo = item.Element(Iof + "Position");
+        var map = item.Element(Iof + "MapPosition");
+        var position = ReadCoordinate(geo, "lat") is >= -90 and <= 90 and double latitude &&
+            ReadCoordinate(geo, "lng") is >= -180 and <= 180 and double longitude ? new GeoPosition(latitude, longitude) : null;
+        var unit = (string?)map?.Attribute("unit") ?? "mm";
+        var mapPosition = unit is "mm" or "px" && ReadCoordinate(map, "x") is { } x && ReadCoordinate(map, "y") is { } y
+            ? new MapPosition(x, y, unit) : null;
+        return new IofControl(name, kind, position, mapPosition);
+    }
+
+    private static double? ReadCoordinate(XElement? element, string attribute) =>
+        double.TryParse((string?)element?.Attribute(attribute), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+        && double.IsFinite(value) ? value : null;
+
+    private static IofCourse ReadCourse(XElement course, string? race, ILookup<string, IofControl> controls, int number)
     {
         var name = course.Element(Iof + "Name")?.Value.Trim();
         if (string.IsNullOrEmpty(name))
-            return new IofCourse($"Дистанція №{number}", [], race, "У файлі бракує назви.");
+            return new IofCourse($"Дистанція №{number}", [], [], race, "У файлі бракує назви.");
 
-        var codes = new List<string>();
+        var points = new List<IofControl>();
+        var otherPoints = new List<IofControl>();
         foreach (var point in course.Elements(Iof + "CourseControl"))
         {
             var ids = point.Elements(Iof + "Control").Select(item => item.Value.Trim()).ToArray();
@@ -69,10 +90,15 @@ internal static class IofCourseImport
 
             var explicitType = (string?)point.Attribute("type");
             var types = explicitType is null
-                ? ids.SelectMany(id => controlTypes[id].DefaultIfEmpty("Control")).Distinct(StringComparer.Ordinal).ToArray()
+                ? ids.SelectMany(id => controls[id].Select(control => control.Kind).DefaultIfEmpty("Control")).Distinct(StringComparer.Ordinal).ToArray()
                 : [explicitType];
             if (types.Length == 1 && types[0] is "Start" or "Finish" or "CrossingPoint" or "EndOfMarkedRoute")
+            {
+                foreach (var id in ids)
+                    otherPoints.AddRange(controls[id].Where(control => control.Position is not null || control.MapPosition is not null)
+                        .Select(control => control with { Kind = types[0] }));
                 continue;
+            }
 
             if (ids.Length > 1)
                 return Invalid("Альтернативні КП. Звірка потребує одного коду для кожної точки.");
@@ -83,11 +109,14 @@ internal static class IofCourseImport
             if (point.Element(Iof + "Score") is not null)
                 return Invalid("Дистанція містить нарахування балів за КП.");
 
-            codes.Add(CourseControl.ParseCode(ids[0]) is { } code ? CourseControl.FormatCode(code) : ids[0]);
+            var definitions = controls[ids[0]].Select(control => control with { Kind = "Control" }).Distinct().ToArray();
+            if (definitions.Length > 1)
+                return Invalid($"КП «{ids[0]}» має кілька різних описів в одному етапі.");
+            points.Add(definitions.SingleOrDefault() ?? new IofControl(ids[0], "Control"));
         }
 
-        return codes.Count == 0 ? Invalid("Дистанція не містить жодного КП.") : new IofCourse(name, codes, race);
+        return points.Count == 0 ? Invalid("Дистанція не містить жодного КП.") : new IofCourse(name, points, otherPoints, race);
 
-        IofCourse Invalid(string issue) => new(name, [], race, issue);
+        IofCourse Invalid(string issue) => new(name, [], [], race, issue);
     }
 }

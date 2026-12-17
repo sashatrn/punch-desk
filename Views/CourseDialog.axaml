@@ -1,42 +1,13 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:views="using:PunchDesk.Views"
         x:Class="PunchDesk.Views.CourseDialog" Width="490" SizeToContent="Height"
         CanResize="False" WindowStartupLocation="CenterOwner">
   <StackPanel Margin="22" Spacing="11">
     <TextBlock Text="Назва дистанції" />
     <TextBox x:Name="NameInput" Classes="form-control" AutomationProperties.Name="Назва дистанції" />
     <TextBlock Text="Коди КП у порядку проходження" />
-    <StackPanel x:Name="NumericControlEditor" Spacing="6">
-      <TextBox x:Name="ControlsInput" Classes="form-control" AutomationProperties.Name="Коди КП" />
-      <Button Content="Задати назви КП…" Click="EditControlNames" />
-    </StackPanel>
-    <StackPanel x:Name="NamedControlEditor" Spacing="6" IsVisible="False">
-      <Grid ColumnDefinitions="*,108,124" ColumnSpacing="6">
-        <TextBlock Classes="muted" Text="Назва на карті" />
-        <TextBlock Grid.Column="1" Classes="muted" Text="Код станції" />
-      </Grid>
-      <ScrollViewer MaxHeight="290" HorizontalScrollBarVisibility="Disabled">
-        <ItemsControl x:Name="NamedControls">
-          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="views:CourseControlInput">
-              <Grid ColumnDefinitions="*,108,124" ColumnSpacing="6">
-                <TextBox Text="{Binding Name, Mode=TwoWay}" AutomationProperties.Name="Назва на карті" />
-                <TextBox Grid.Column="1" Text="{Binding Code, Mode=TwoWay}" AutomationProperties.Name="Код станції" />
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                  <Button Content="↑" AutomationProperties.Name="Перемістити КП вгору" Click="MoveControlUp" />
-                  <Button Content="↓" AutomationProperties.Name="Перемістити КП вниз" Click="MoveControlDown" />
-                  <Button Content="×" AutomationProperties.Name="Видалити КП" Click="RemoveControl" />
-                </StackPanel>
-              </Grid>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
-      <Button Content="Додати КП" Click="AddControl" />
-    </StackPanel>
+    <TextBox x:Name="ControlsInput" Classes="form-control" AutomationProperties.Name="Коди КП" />
     <TextBlock x:Name="Groups" Classes="muted" TextWrapping="Wrap" />
-    <TextBlock x:Name="Error" Classes="error" IsVisible="False" />
+    <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
       <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Click="Save" />

@@ -113,6 +113,13 @@
                 <TextBlock Classes="nav-label" Text="Дистанції" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="ControlPointsNav" Classes="nav" Click="ShowControlPoints"
+                    AutomationProperties.Name="КП" ToolTip.Tip="КП">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 9,17 C 7,14 3,10 3,7 A 6,6 0 0 1 15,7 C 15,10 11,14 9,17 Z M 11,7 A 2,2 0 1 0 7,7 A 2,2 0 1 0 11,7" />
+                <TextBlock Classes="nav-label" Text="КП" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
           </StackPanel>
           <Button x:Name="EmptyCompetitionNav" Classes="nav active" Click="ShowEmptyCompetition"
                   AutomationProperties.Name="Змагання" ToolTip.Tip="Змагання" VerticalAlignment="Top">
@@ -354,7 +361,7 @@
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                         <StackPanel Spacing="5">
                           <TextBlock Classes="section" Text="{Binding Course.Name}" TextWrapping="Wrap" />
-                          <TextBlock Text="{Binding Course.DisplayControls, StringFormat='КП: {0}'}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Course.Controls, StringFormat='КП: {0}'}" TextWrapping="Wrap" />
                           <TextBlock Classes="muted" Text="{Binding Groups, StringFormat='Групи: {0}'}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
@@ -367,6 +374,26 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
+          </Grid>
+          <Grid x:Name="ControlPointsPage" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="heading" Text="КП" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="EditControlPointButton" Content="Редагувати…" Click="EditControlPoint" IsEnabled="False" />
+                <Button Content="Додати КП…" Classes="primary" Click="AddControlPoint" />
+              </StackPanel>
+            </Grid>
+            <Border Grid.Row="1" Classes="panel" Padding="0" ClipToBounds="True">
+              <DataGrid x:Name="ControlPointsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                        SelectionChanged="ControlPointSelectionChanged" HeadersVisibility="Column" x:CompileBindings="False">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Назва КП" Binding="{Binding Name}" Width="*" MinWidth="100" />
+                  <DataGridTextColumn Header="Код станції" Binding="{Binding CodeText}" Width="120" />
+                  <DataGridTextColumn Header="Широта, довгота" Binding="{Binding PositionText}" Width="1.4*" MinWidth="180" />
+                  <DataGridTextColumn Header="X, Y на карті" Binding="{Binding MapPositionText}" Width="*" MinWidth="140" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </Border>
           </Grid>
         </Grid>
 

@@ -53,8 +53,8 @@ public sealed class CourseImportTests : IDisposable
             """;
         var file = await Read(xml);
         Assert.True(file.HasClassAssignments);
-        Assert.Equal([("Довга", "31 99 31", "2"), ("Довга", "81", "3")],
-            file.Courses.Select(course => (course.Name, course.Controls, course.Race)));
+        Assert.Equal([("Довга", "031 99 31", "2"), ("Довга", "81", "3")],
+            file.Courses.Select(course => (course.Name, string.Join(' ', course.Points.Select(point => point.Name)), course.Race)));
     }
 
     [Theory]
@@ -70,9 +70,9 @@ public sealed class CourseImportTests : IDisposable
         Assert.False(file.HasClassAssignments);
         var courses = file.Courses;
         Assert.Null(courses[0].Issue);
-        Assert.Equal("31", courses[0].Controls);
+        Assert.Equal("31", Assert.Single(courses[0].Points).Name);
         Assert.Contains(message, courses[1].Issue);
-        Assert.Empty(courses[1].Controls);
+        Assert.Empty(courses[1].Points);
     }
 
     [Theory]
@@ -268,14 +268,19 @@ public sealed class CourseImportTests : IDisposable
             Assert.Equal("92", codeBox.Text);
             codeBox.Text = "0";
             Assert.False(import.IsEnabled);
+            codeBox.Text = "31";
+            var duplicates = dialog.FindControl<TextBlock>("DuplicateCodes")!;
+            Assert.True(duplicates.IsVisible);
+            Assert.Contains("31 — 31, 92Т", duplicates.Text);
             codeBox.Text = "96";
+            Assert.False(duplicates.IsVisible);
             Assert.True(import.IsEnabled);
             import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(new CourseImportResult(1, 0), await pending);
 
             var reopened = OpenStore();
             var course = Assert.Single(reopened.GetCourses(race.Id));
-            Assert.Equal("31 92Т 92Т", course.DisplayControls);
+            Assert.Equal("31 96 96", course.Controls);
             Assert.Equal([31, 96, 96], course.GetControlCodes());
             reopened.AddClass(race.Id, "Аматори", course.Id);
             reopened.AddParticipants(race.Id, [new ParticipantRow { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Аматори", Chip = "101" }]);
@@ -297,16 +302,82 @@ public sealed class CourseImportTests : IDisposable
 
             var edit = new CourseDialog(reopened, race.Id, course, copy: false);
             var editing = edit.ShowDialog<bool>(window);
-            var editRows = Assert.IsAssignableFrom<IEnumerable<CourseControlInput>>(edit.FindControl<ItemsControl>("NamedControls")!.ItemsSource).ToArray();
-            editRows[2].Name = "Третій КП";
-            editRows[2].Code = "93";
+            Assert.Equal("31 96 96", edit.FindControl<TextBox>("ControlsInput")!.Text);
+            edit.FindControl<TextBox>("ControlsInput")!.Text = "31 96 93";
             edit.FindControl<Button>("SaveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(await editing);
             var updated = Assert.Single(reopened.GetCourses(race.Id));
-            Assert.Equal("31 92Т Третій КП", updated.DisplayControls);
+            Assert.Equal(["31", "92Т", "93"], updated.GetControls().Select(control => control.Name));
             Assert.Equal([31, 96, 93], updated.GetControlCodes());
 
             ControlCodeMapping[] Mappings() => Assert.IsAssignableFrom<IEnumerable<ControlCodeMapping>>(mappings.ItemsSource).ToArray();
+        }
+        finally
+        {
+            if (dialog.IsVisible)
+                dialog.Close();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CoordinatesImportIntoTheSharedDirectoryAndCourseEditorsUseOnlyCodes()
+    {
+        var store = OpenStore();
+        var race = AddRace(store);
+        var file = await Read(Wrap("""
+            <Control type="Start"><Id>STA1</Id><Position lat="50.2" lng="28.6"/></Control>
+            <Control><Id>92Т</Id><Position lat="50.234654697690239" lng="28.60102461439341"/>
+              <MapPosition x="36.72" y="-6.15"/></Control>
+            <Control><Id>101</Id><MapPosition x="15" y="890" unit="px"/></Control>
+            <Control><Id>999</Id><Position lat="50.2" lng="28.7"/></Control>
+            <Course><Name>optimal</Name><CourseControl><Control>STA1</Control></CourseControl>
+              <CourseControl><Control>92Т</Control></CourseControl><CourseControl><Control>101</Control></CourseControl></Course>
+            <Course><Name>Коротка</Name><CourseControl><Control>92Т</Control></CourseControl></Course>
+            """));
+        var window = new MainWindow(store);
+        var dialog = new CourseImportDialog(store, race, "courses.xml", file);
+        window.Show();
+        try
+        {
+            var pending = dialog.ShowDialog<CourseImportResult?>(window);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(dialog.FindControl<TextBlock>("DuplicateCodes")!.IsVisible);
+            var import = dialog.FindControl<Button>("ImportButton")!;
+            Assert.True(import.IsEnabled);
+            import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new CourseImportResult(2, 0), await pending);
+
+            var reopened = OpenStore();
+            var points = reopened.GetControlPoints(race.Id);
+            Assert.Equal(3, points.Count);
+            var shared = Assert.Single(points, point => point.Name == "92Т");
+            Assert.Equal(92, shared.Code);
+            Assert.Equal(new GeoPosition(50.234654697690239, 28.60102461439341), shared.Position);
+            Assert.Equal(new MapPosition(36.72, -6.15), shared.MapPosition);
+            Assert.Equal(new MapPosition(15, 890, "px"), Assert.Single(points, point => point.Code == 101).MapPosition);
+            Assert.Null(Assert.Single(points, point => point.Name == "STA1").Code);
+            var original = Assert.Single(reopened.GetCourses(race.Id), course => course.Name == "optimal");
+            Assert.Equal("92 101", original.Controls);
+            window.FindControl<Button>("ControlPointsNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(window.FindControl<Grid>("ControlPointsPage")!.IsVisible);
+            Assert.Equal(3, Assert.IsAssignableFrom<IEnumerable<ControlPoint>>(
+                window.FindControl<DataGrid>("ControlPointsGrid")!.ItemsSource).Count());
+
+            var pointEditor = new ControlPointDialog(reopened, race.Id, shared);
+            var edited = pointEditor.ShowDialog<bool>(window);
+            pointEditor.FindControl<TextBox>("NameInput")!.Text = "Спільна точка";
+            pointEditor.FindControl<TextBox>("CodeInput")!.Text = "93";
+            pointEditor.FindControl<TextBox>("XInput")!.Text = "37,5";
+            Assert.Single(pointEditor.GetVisualDescendants().OfType<Button>(), button => button.IsDefault)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await edited);
+            Assert.Equal(new MapPosition(37.5, -6.15), Assert.Single(reopened.GetControlPoints(race.Id), point => point.Id == shared.Id).MapPosition);
+            Assert.All(reopened.GetCourses(race.Id), course =>
+            {
+                Assert.Equal(93, course.GetControlCodes()[0]);
+                Assert.Equal("Спільна точка", course.GetControls()[0].Name);
+            });
         }
         finally
         {
@@ -338,8 +409,10 @@ public sealed class CourseImportTests : IDisposable
         Assert.Equal("42 56", Assert.Single(store.GetCourses(race.Id), course => course.Id == target.Course.Id).Controls);
     }
 
-    [Fact]
-    public void ExistingCoursesUseNumericNamesAfterMigrationAndCanSaveAliases()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExistingCoursesUseSharedPointsAfterMigration(bool hasNames)
     {
         var path = Path.Combine(_directory.FullName, "legacy.db");
         using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
@@ -354,15 +427,25 @@ public sealed class CourseImportTests : IDisposable
                 INSERT INTO courses VALUES (1, 1, 'Середня', '31 92');
                 """;
             command.ExecuteNonQuery();
+            if (hasNames)
+            {
+                command.CommandText = """
+                    ALTER TABLE courses ADD COLUMN control_names TEXT;
+                    UPDATE courses SET control_names = '["31","92Т"]';
+                    """;
+                command.ExecuteNonQuery();
+            }
         }
 
         var store = new EventStore(path);
-        Assert.Equal("31 92", Assert.Single(store.GetCourses(1)).DisplayControls);
-        store.UpdateCourse(1, 1, "Середня", [new("31", 31), new("92Т", 92)]);
+        Assert.Equal("31 92", Assert.Single(store.GetCourses(1)).Controls);
+        var alias = Assert.Single(store.GetControlPoints(1), point => point.Code == 92);
+        Assert.Equal(hasNames ? "92Т" : "92", alias.Name);
+        store.UpdateControlPoint(1, alias with { Name = "Новий КП", Code = 93 });
         var reopened = new EventStore(path);
         var course = Assert.Single(reopened.GetCourses(1));
-        Assert.Equal("31 92Т", course.DisplayControls);
-        Assert.Equal([31, 92], course.GetControlCodes());
+        Assert.Equal(["31", "Новий КП"], course.GetControls().Select(control => control.Name));
+        Assert.Equal([31, 93], course.GetControlCodes());
     }
 
     [Fact]

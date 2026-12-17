@@ -17,7 +17,7 @@ namespace PunchDesk.Views;
 
 public partial class MainWindow : Window
 {
-    private enum Section { EmptyCompetition, Participants, Readouts, Classes, Courses, Settings }
+    private enum Section { EmptyCompetition, Participants, Readouts, Classes, Courses, ControlPoints, Settings }
 
     private readonly EventStore _store;
     private readonly (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent)? _nativeCompetitionMenu;
@@ -226,10 +226,12 @@ public partial class MainWindow : Window
         ReadoutsPage.IsVisible = section == Section.Readouts;
         ClassesPage.IsVisible = section == Section.Classes;
         CoursesPage.IsVisible = section == Section.Courses;
+        ControlPointsPage.IsVisible = section == Section.ControlPoints;
         ParticipantsNav.Classes.Set("active", ParticipantsPage.IsVisible);
         ReadoutsNav.Classes.Set("active", ReadoutsPage.IsVisible);
         ClassesNav.Classes.Set("active", ClassesPage.IsVisible);
         CoursesNav.Classes.Set("active", CoursesPage.IsVisible);
+        ControlPointsNav.Classes.Set("active", ControlPointsPage.IsVisible);
         EmptyCompetitionNav.Classes.Set("active", EmptyEvent.IsVisible);
         SettingsNav.Classes.Set("active", SettingsPage.IsVisible);
         if (IsChipAssignment)

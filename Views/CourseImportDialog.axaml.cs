@@ -10,6 +10,7 @@ public partial class CourseImportDialog : Window
     private readonly EventStore _store;
     private readonly long _eventId;
     private readonly List<CourseImportRow> _rows = [];
+    private readonly IReadOnlyList<ControlPoint> _existingPoints;
     private readonly Dictionary<string, ControlCodeMapping> _mappings = new(StringComparer.Ordinal);
     private ControlCodeMapping[] _activeMappings = [];
 
@@ -17,6 +18,7 @@ public partial class CourseImportDialog : Window
     {
         _store = store;
         _eventId = competition.Id;
+        _existingPoints = store.GetControlPoints(competition.Id);
         InitializeComponent();
         ImportSource.Text = $"{fileName} → {competition.DisplayName}";
         GroupOption.IsVisible = !file.HasClassAssignments;
@@ -71,13 +73,15 @@ public partial class CourseImportDialog : Window
 
     private void UpdateMappings()
     {
-        var names = _rows.Where(row => row.IsSelected && row.CanChoose).SelectMany(row => row.Course.ControlNames)
+        var names = SelectedPoints().Select(point => point.Name)
             .Where(name => CourseControl.ParseCode(name) is null).Distinct(StringComparer.Ordinal);
         _activeMappings = names.Select(name =>
         {
             if (!_mappings.TryGetValue(name, out var mapping))
             {
-                mapping = new ControlCodeMapping(name);
+                var existingCodes = _existingPoints.Where(point => point.Kind == "Control" && point.Name == name)
+                    .Select(point => point.Code).Distinct().Take(2).ToArray();
+                mapping = new ControlCodeMapping(name, existingCodes.Length == 1 ? existingCodes[0] : null);
                 mapping.PropertyChanged += (_, _) => UpdateSummary();
                 _mappings.Add(name, mapping);
             }
@@ -88,6 +92,39 @@ public partial class CourseImportDialog : Window
         UpdateSummary();
     }
 
+    private IEnumerable<IofControl> SelectedPoints() =>
+        _rows.Where(row => row.IsSelected && row.CanChoose).SelectMany(row => row.Course.Points);
+
+    private int? ResolveCode(string name) => CourseControl.ParseCode(name) ?? _mappings.GetValueOrDefault(name)?.Code;
+
+    private void ShowDuplicateCodes()
+    {
+        var points = _existingPoints.Where(point => point.Kind == "Control").ToList();
+        var selectedCodes = new HashSet<int>();
+        foreach (var source in SelectedPoints())
+        {
+            if (ResolveCode(source.Name) is not { } code)
+                continue;
+            selectedCodes.Add(code);
+            var incoming = source.ToPoint(code);
+            var existing = points.FindIndex(point => point.CanMerge(incoming));
+            if (existing < 0)
+                points.Add(incoming);
+            else
+                points[existing] = points[existing] with
+                {
+                    Position = points[existing].Position ?? incoming.Position,
+                    MapPosition = points[existing].MapPosition ?? incoming.MapPosition
+                };
+        }
+
+        var duplicates = points.Where(point => point.Code is { } code && selectedCodes.Contains(code))
+            .GroupBy(point => point.Code!.Value).Where(group => group.Count() > 1).OrderBy(group => group.Key)
+            .Select(group => $"{group.Key} — {string.Join(", ", group.Select(point => point.Name))}").ToArray();
+        DuplicateCodes.IsVisible = duplicates.Length > 0;
+        DuplicateCodes.Text = duplicates.Length > 0 ? $"Однакові коди станцій у різних КП:\n{string.Join('\n', duplicates)}" : "";
+    }
+
     private void UpdateSummary()
     {
         var replace = _rows.Count(row => row.IsReplacing);
@@ -95,6 +132,9 @@ public partial class CourseImportDialog : Window
         var add = _rows.Count(row => row.IsSelected && row.Choice?.Action is CourseImportAction.Add or CourseImportAction.Rename);
         ImportSummary.Text = $"Вибрано: {selected} із {_rows.Count} · Додати: {add} · Замінити: {replace}";
         MappingHint.IsVisible = HasPendingMappings;
+        foreach (var row in _rows)
+            row.ShowCodes(ResolveCode);
+        ShowDuplicateCodes();
         ImportButton.IsEnabled = !HasPendingActions && !HasPendingMappings
             && (add + replace > 0 || ShouldCreateGroups && SelectedMatchingCourses().Any());
         ImportError.IsVisible = false;
@@ -105,8 +145,7 @@ public partial class CourseImportDialog : Window
         if (HasPendingActions || HasPendingMappings)
             return;
 
-        var stationCodes = _activeMappings.ToDictionary(mapping => mapping.Name, mapping => mapping.Code!.Value, StringComparer.Ordinal);
-        var changes = _rows.Select(row => row.GetChange(stationCodes)).OfType<CourseImportChange>().ToArray();
+        var changes = _rows.Select(row => row.GetChange(ResolveCode)).OfType<CourseImportChange>().ToArray();
         var createGroups = ShouldCreateGroups;
         var matches = createGroups ? SelectedMatchingCourses().ToArray() : [];
         if (changes.Length == 0 && matches.Length == 0)

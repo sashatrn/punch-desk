@@ -15,6 +15,8 @@
     </StackPanel>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="8">
+        <TextBlock x:Name="DuplicateCodes" Classes="error" IsVisible="False" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite" />
         <Border x:Name="MappingPanel" Classes="panel" Padding="12" IsVisible="False">
           <StackPanel Spacing="8">
             <TextBlock Classes="section" Text="Відповідності КП" />
