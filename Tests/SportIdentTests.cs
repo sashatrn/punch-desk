@@ -248,6 +248,99 @@ public sealed class SportIdentTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OneShotChipTransferIsConfirmedWithParticipantSave(bool edit)
+    {
+        const int chip = 8503953;
+        var store = new EventStore(Path.Combine(_directory.FullName, "test.db"));
+        var race = store.AddCompetition("Тест передачі чипа", new DateOnly(2026, 12, 18));
+        store.AddCourse(race, "Середня", "31 42 31");
+        store.AddClass(race, "Ж21", Assert.Single(store.GetCourses(race)).Id);
+        store.AddParticipants(race,
+            [new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21", Chip = "8503953" }]);
+        var ownerId = Assert.Single(store.GetParticipants(race)).Id;
+        if (edit)
+            store.AddParticipants(race,
+                [new ParticipantRow { FamilyName = "Савчук", GivenName = "Ірина", ClassName = "Ж21", Chip = "8503954" }]);
+        var originalChips = store.GetParticipants(race).Select(row => row.Chip).ToArray();
+        using var station = new FakeStation();
+        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], _ => Task.FromResult(true));
+        var token = TestContext.Current.CancellationToken;
+        window.Show();
+        try
+        {
+            Click(window, "SettingsNav");
+            window.FindControl<ComboBox>("ReaderPort")!.SelectedIndex = 0;
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text!.Contains("підключена ·"), token);
+            Click(window, "ParticipantsNav");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (edit)
+                window.FindControl<DataGrid>("ParticipantsGrid")!.SelectedIndex = 1;
+            Click(window, edit ? "EditParticipantButton" : "AddParticipantButton");
+
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            var chipInput = dialog.FindControl<TextBox>("ChipInput")!;
+            var save = dialog.FindControl<Button>("SaveParticipantButton")!;
+            var status = dialog.FindControl<TextBlock>("ChipCaptureStatus")!;
+            var error = dialog.FindControl<TextBlock>("Error")!;
+            var confirmLabel = edit ? "Передати чип і зберегти" : "Передати чип і додати";
+            Scan();
+            await WaitFor(() => error.Text?.Contains("Спочатку збережіть зчитку") == true, token);
+            Assert.Single(station.Commands, command => command is [0x06]);
+            Assert.Equal(edit ? "8503954" : "", chipInput.Text ?? "");
+
+            var finish = DateTimeOffset.Now;
+            var start = finish.AddMinutes(-5);
+            var readout = store.AddReadout(race, new CardReadoutInput(chip, finish, start, finish,
+                [new(31, start.AddMinutes(1)), new(42, start.AddMinutes(2)), new(31, start.AddMinutes(3))]));
+            Scan();
+            await WaitFor(() => Equals(save.Content, confirmLabel), token);
+            Assert.Equal("8503953", chipInput.Text);
+            Assert.Contains("Коваль Олена", status.Text);
+            Assert.Equal(originalChips, store.GetParticipants(race).Select(row => row.Chip));
+            Assert.Equal(2, station.Commands.Count(command => command is [0x06]));
+
+            chipInput.Text = "8503954";
+            chipInput.Text = "8503953";
+            Assert.Equal(edit ? "Зберегти" : "Додати", save.Content);
+            Scan();
+            await WaitFor(() => Equals(save.Content, confirmLabel), token);
+
+            dialog.FindControl<TextBox>("FamilyInput")!.Text = "Савчук";
+            dialog.FindControl<TextBox>("GivenInput")!.Text = "";
+            Click(dialog, "SaveParticipantButton");
+            Assert.True(dialog.IsVisible);
+            Assert.Contains("Вкажіть ім’я", error.Text);
+            Assert.Equal(originalChips, store.GetParticipants(race).Select(row => row.Chip));
+
+            dialog.FindControl<TextBox>("GivenInput")!.Text = "Ірина";
+            Click(dialog, "SaveParticipantButton");
+            await WaitFor(() => !dialog.IsVisible, token);
+            Assert.Equal(["", "8503953"], store.GetParticipants(race).Select(row => row.Chip));
+            Assert.Equal(readout, Assert.Single(store.GetReadouts(race, ownerId)).Id);
+            Assert.Equal("Коваль Олена", Assert.Single(Assert.Single(store.GetResults(race)!.Groups).Rows).Name);
+            Assert.Equal(3, station.Commands.Count(command => command is [0x06]));
+
+            Click(window, "SettingsNav");
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text == "BSM7-USB від’єднана", token);
+
+            void Scan()
+            {
+                Click(dialog, "ScanChipButton");
+                station.Remove();
+                station.Insert(chip);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public async Task ReaderAcknowledgesRejectedAndCancelledTransfersAndKeepsBothOwnersReadouts()
     {

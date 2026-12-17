@@ -14,6 +14,17 @@ public sealed partial class EventStore
         NotifyResultsChanged(eventId);
     }
 
+    internal void SaveParticipantWithChipTransfer(long eventId, ParticipantRow row, long confirmedOwnerId)
+    {
+        var chip = ParseChip(row.Chip) ?? throw new RegistrationException("Зчитайте номер чипа знову.");
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        PrepareChipAssignment(connection, transaction, eventId, row.Id, chip, confirmedOwnerId);
+        SaveParticipants(connection, transaction, eventId, [row], update: row.Id != 0);
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+    }
+
     internal bool HasLatestChipReadout(long eventId, long participantId, int chip)
     {
         using var connection = Open();
@@ -40,6 +51,19 @@ public sealed partial class EventStore
 
     private static void AssignChip(SqliteConnection connection, SqliteTransaction transaction,
         long eventId, long participantId, int? previousChip, int chip, long? confirmedOwnerId = null)
+    {
+        PrepareChipAssignment(connection, transaction, eventId, participantId, chip, confirmedOwnerId);
+        using var update = Command(connection, """
+            UPDATE participants SET chip = $chip
+            WHERE competition_id = $event AND id = $participant AND chip IS $previous
+            """, ("$event", eventId), ("$participant", participantId), ("$chip", chip), ("$previous", previousChip));
+        update.Transaction = transaction;
+        if (update.ExecuteNonQuery() != 1)
+            throw new RegistrationException("Дані учасника змінилися. Виберіть його знову.");
+    }
+
+    private static void PrepareChipAssignment(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, long participantId, int chip, long? confirmedOwnerId)
     {
         using var owner = Command(connection, """
             SELECT id, family_name || ' ' || given_name FROM participants
@@ -71,13 +95,5 @@ public sealed partial class EventStore
         {
             throw new RegistrationException($"Чип {chip} уже прив’язано до учасника «{duplicate.Name}».");
         }
-
-        using var update = Command(connection, """
-            UPDATE participants SET chip = $chip
-            WHERE competition_id = $event AND id = $participant AND chip IS $previous
-            """, ("$event", eventId), ("$participant", participantId), ("$chip", chip), ("$previous", previousChip));
-        update.Transaction = transaction;
-        if (update.ExecuteNonQuery() != 1)
-            throw new RegistrationException("Дані учасника змінилися. Виберіть його знову.");
     }
 }

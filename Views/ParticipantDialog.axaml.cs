@@ -12,6 +12,7 @@ public partial class ParticipantDialog : Window
     private readonly long _eventId;
     private readonly long? _participantId;
     private readonly long? _readoutId;
+    private PendingChipTransfer? _chipTransfer;
 
     public ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, ParticipantRow? participant = null)
     {
@@ -33,6 +34,13 @@ public partial class ParticipantDialog : Window
             RentedChipInput.IsChecked = participant.IsChipRented;
             ClassInput.SelectedItem = classes.FirstOrDefault(item => item.Name == participant.ClassName);
         }
+        ChipInput.TextChanging += (_, _) =>
+        {
+            if (_chipTransfer is null)
+                return;
+            _chipTransfer = null;
+            UpdateChipCaptureStatus();
+        };
         Opened += (_, _) => FamilyInput.Focus();
     }
 
@@ -66,9 +74,17 @@ public partial class ParticipantDialog : Window
         {
             var number = chip.ToString(CultureInfo.InvariantCulture);
             var owner = _store.GetParticipants(_eventId).FirstOrDefault(row => row.Id != _participantId && row.Chip == number);
+            PendingChipTransfer? transfer = null;
             if (owner is not null)
-                throw new RegistrationException($"Чип {number} уже прив’язано до учасника «{owner.FamilyName} {owner.GivenName}».");
+            {
+                var ownerName = $"{owner.FamilyName} {owner.GivenName}";
+                if (!_store.HasLatestChipReadout(_eventId, owner.Id, chip))
+                    throw new RegistrationException($"Спочатку збережіть зчитку чипа {number} для «{ownerName}».");
+                transfer = new PendingChipTransfer(chip, owner.Id, ownerName);
+            }
             ChipInput.Text = number;
+            _chipTransfer = transfer;
+            UpdateChipCaptureStatus();
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {
@@ -87,12 +103,23 @@ public partial class ParticipantDialog : Window
     {
         AwaitingChip = armed;
         ScanChipButton.Content = armed ? "Скасувати зчитку" : "Зчитати номер чипа";
-        ChipCaptureStatus.Text = ChipRecipient.Length == 0 ? "Вставте чип у BSM7-USB."
-            : $"Очікуємо чип для учасника «{ChipRecipient}».";
-        ChipCaptureStatus.IsVisible = armed;
+        UpdateChipCaptureStatus();
         if (armed)
             Error.IsVisible = false;
         CaptureChanged?.Invoke();
+    }
+
+    private void UpdateChipCaptureStatus()
+    {
+        if (AwaitingChip)
+            ChipCaptureStatus.Text = ChipRecipient.Length == 0 ? "Вставте чип у BSM7-USB."
+                : $"Очікуємо чип для учасника «{ChipRecipient}».";
+        else if (_chipTransfer is { } transfer)
+            ChipCaptureStatus.Text = $"Чип {transfer.Chip} учасника «{transfer.OwnerName}» буде передано після збереження.";
+        ChipCaptureStatus.IsVisible = AwaitingChip || _chipTransfer is not null;
+        SaveParticipantButton.Content = _participantId.HasValue
+            ? (_chipTransfer is null ? "Зберегти" : "Передати чип і зберегти")
+            : (_chipTransfer is null ? "Додати" : "Передати чип і додати");
     }
 
     private void Save(object? sender, RoutedEventArgs e)
@@ -109,6 +136,8 @@ public partial class ParticipantDialog : Window
             };
             if (_readoutId is { } readoutId)
                 _store.AddParticipantForReadout(_eventId, readoutId, row);
+            else if (_chipTransfer is { } transfer && EventStore.ParseChip(row.Chip) == transfer.Chip)
+                _store.SaveParticipantWithChipTransfer(_eventId, row, transfer.OwnerId);
             else if (_participantId.HasValue)
                 _store.UpdateParticipant(_eventId, row);
             else
@@ -123,4 +152,6 @@ public partial class ParticipantDialog : Window
     }
 
     private void Cancel(object? sender, RoutedEventArgs e) => Close(false);
+
+    private sealed record PendingChipTransfer(int Chip, long OwnerId, string OwnerName);
 }
