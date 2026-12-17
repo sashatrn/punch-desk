@@ -122,7 +122,8 @@ public partial class MainWindow
     {
         var course = courses.FirstOrDefault(course => course.Id == readout.CourseId);
         var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
-        return SplitReceiptRenderer.Render(SplitReceipt.From(competition, readout, course, punches));
+        return SplitReceiptRenderer.Render(SplitReceipt.From(competition, readout, course, punches,
+            _store.GetControlPoints(competition.Id)));
     }
 
     private async void PrintTestReceipt(object? sender, RoutedEventArgs e)

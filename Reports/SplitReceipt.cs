@@ -6,13 +6,22 @@ namespace PunchDesk.Reports;
 internal sealed record SplitReceipt(string Competition, string Participant, string ClassAndCourse, int Chip,
     string Start, string Finish, string? Elapsed, string Status, bool IsTest, IReadOnlyList<SplitReceipt.Row> Rows)
 {
-    internal sealed record Row(string Control, string? Elapsed, string? Split, string? Issue);
+    internal sealed record Row(string Control, string? Elapsed, string? Split, string? Issue, string? Pace = null);
 
-    internal static SplitReceipt From(Competition competition, CardReadout readout, Course? course, IReadOnlyList<CardPunch> punches)
+    internal static SplitReceipt From(Competition competition, CardReadout readout, Course? course, IReadOnlyList<CardPunch> punches,
+        IReadOnlyList<ControlPoint>? controlPoints = null)
     {
         var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches);
+        var positions = (controlPoints ?? []).Where(point => point.Kind == "Control" && point.Code.HasValue)
+            .GroupBy(point => point.Code!.Value)
+            .ToDictionary(group => group.Key, group =>
+            {
+                var locations = group.Select(point => point.Position).Distinct().Take(2).ToArray();
+                return locations.Length == 1 ? locations[0] : null;
+            });
         var rows = new List<Row>();
         var previous = readout.Start;
+        CardPunch? previousPunch = null;
         foreach (var comparison in assessment.Comparison)
         {
             var time = comparison.Punch?.Time;
@@ -24,8 +33,16 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
                 _ => null
             };
             var onCourse = comparison.Match is PunchMatch.Matched or PunchMatch.Recorded;
+            string? pace = null;
+            if (comparison.Punch is { } punch)
+            {
+                if (previousPunch is { } last && positions.GetValueOrDefault(last.Code) is { } from
+                    && positions.GetValueOrDefault(punch.Code) is { } to)
+                    pace = Pace(time - last.Time, from, to);
+                previousPunch = punch;
+            }
             rows.Add(new Row(comparison.ExpectedName ?? CourseControl.FormatCode(comparison.Punch!.Code),
-                Duration(time - readout.Start), onCourse ? Duration(time - previous) : null, issue));
+                Duration(time - readout.Start), onCourse ? Duration(time - previous) : null, issue, pace));
             if (onCourse || comparison.ExpectedCode.HasValue)
                 previous = onCourse ? time : null;
         }
@@ -57,7 +74,29 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
         var finish = start.AddMinutes(23).AddSeconds(34);
         var readout = new CardReadout(1, 8002886, finish.AddMinutes(1), start, finish, 1,
             "Коваль Тарас", "Юніори", course.Id, punches.Length);
-        return From(competition, readout, course, punches);
+        var points = controls.Select((code, index) =>
+            new ControlPoint(CourseControl.FormatCode(code), code, Position: new GeoPosition(50.23, 28.60 + index * 0.003))).ToArray();
+        return From(competition, readout, course, punches, points);
+    }
+
+    private static string? Pace(TimeSpan? elapsed, GeoPosition from, GeoPosition to)
+    {
+        if (elapsed is not { Ticks: > 0 } duration)
+            return null;
+
+        const double radians = Math.PI / 180;
+        const double earthRadiusKm = 6371;
+        var latitude = (to.Latitude - from.Latitude) * radians / 2;
+        var longitude = (to.Longitude - from.Longitude) * radians / 2;
+        var haversine = Math.Pow(Math.Sin(latitude), 2) + Math.Cos(from.Latitude * radians)
+            * Math.Cos(to.Latitude * radians) * Math.Pow(Math.Sin(longitude), 2);
+        var distance = 2 * earthRadiusKm * Math.Asin(Math.Sqrt(Math.Clamp(haversine, 0, 1)));
+        var seconds = Math.Round(duration.TotalSeconds / distance, MidpointRounding.AwayFromZero);
+        if (!double.IsFinite(seconds) || seconds >= long.MaxValue)
+            return null;
+
+        var total = (long)seconds;
+        return FormattableString.Invariant($"{total / 60}:{total % 60:00}");
     }
 
     private static string Time(DateTimeOffset? value) => value?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "-";

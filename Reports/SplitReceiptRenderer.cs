@@ -14,9 +14,17 @@ internal static class SplitReceiptRenderer
 
     internal static ReceiptPrintout Render(SplitReceipt receipt)
     {
+        const float elapsedRight = 87;
+        const float splitRight = 126;
+        const float paceRight = 159;
+        const float issueLeft = 164;
+        const float controlWidth = 27;
+        const float columnGap = 3;
+
         using var regular = LoadTypeface("Regular");
         using var bold = LoadTypeface("Bold");
         using var body = new SKFont(regular, 9);
+        using var issueFont = new SKFont(regular, 8);
         using var emphasis = new SKFont(bold, 9);
         using var heading = new SKFont(bold, 12);
         using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = true, StrokeWidth = .65f };
@@ -35,16 +43,27 @@ internal static class SplitReceiptRenderer
         WriteWrapped($"Результат {receipt.Elapsed ?? "-"} · {receipt.Status}", emphasis, 13);
         Rule();
         Cell("КП", Margin, emphasis);
-        Cell("Від старту", 91, emphasis, SKTextAlign.Right);
-        Cell("Перегін", 134, emphasis, SKTextAlign.Right);
-        Cell("Звірка", 142, emphasis);
+        Cell("Від старту", elapsedRight, emphasis, SKTextAlign.Right);
+        Cell("Перегін", splitRight, emphasis, SKTextAlign.Right);
+        Cell("хв/км", paceRight, emphasis, SKTextAlign.Right);
+        Cell("Звірка", issueLeft, emphasis);
         y += 14;
         foreach (var row in receipt.Rows)
         {
-            Cell(row.Elapsed ?? "-", 91, body, SKTextAlign.Right);
-            Cell(row.Split ?? "-", 134, body, SKTextAlign.Right);
-            Cell(row.Issue ?? "", 142, body);
-            WriteWrapped(row.Control, body, 12, 40);
+            NumberCell(row.Elapsed ?? "-", elapsedRight, elapsedRight - Margin - controlWidth - columnGap);
+            NumberCell(row.Split ?? "-", splitRight, splitRight - elapsedRight - columnGap);
+            NumberCell(row.Pace ?? "-", paceRight, paceRight - splitRight - columnGap);
+            var rowTop = y;
+            WriteWrapped(row.Control, body, 12, controlWidth);
+            var controlBottom = y;
+            y = rowTop;
+            WriteWrapped(row.Issue ?? "", issueFont, 12, Width - Margin - issueLeft, issueLeft);
+            y = Math.Max(y, controlBottom);
+        }
+        if (receipt.Rows.Any(row => row.Pace is not null))
+        {
+            y += 3;
+            WriteWrapped("Темп між фактичними відмітками по прямій", body, 12);
         }
 
         var height = (float)Math.Ceiling((y + Margin) / PointsPerMm) * PointsPerMm;
@@ -68,6 +87,19 @@ internal static class SplitReceiptRenderer
         void Cell(string value, float x, SKFont font, SKTextAlign alignment = SKTextAlign.Left) =>
             canvas.DrawText(value, x, y + font.Size, alignment, font, ink);
 
+        void NumberCell(string value, float right, float maxWidth)
+        {
+            var width = body.MeasureText(value);
+            if (width <= maxWidth)
+            {
+                Cell(value, right, body, SKTextAlign.Right);
+                return;
+            }
+
+            using var fitted = new SKFont(regular, body.Size * maxWidth / width);
+            canvas.DrawText(value, right, y + body.Size, SKTextAlign.Right, fitted, ink);
+        }
+
         void Rule()
         {
             y += 4;
@@ -75,7 +107,7 @@ internal static class SplitReceiptRenderer
             y += 7;
         }
 
-        void WriteWrapped(string value, SKFont font, float lineHeight, float maxWidth = Width - Margin * 2)
+        void WriteWrapped(string value, SKFont font, float lineHeight, float maxWidth = Width - Margin * 2, float x = Margin)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return;
@@ -87,7 +119,7 @@ internal static class SplitReceiptRenderer
                 var end = length == remaining.Length ? length : remaining[..length].LastIndexOf(' ');
                 if (end <= 0)
                     end = Math.Max(1, length);
-                Cell(remaining[..end].ToString().TrimEnd(), Margin, font);
+                Cell(remaining[..end].ToString().TrimEnd(), x, font);
                 y += lineHeight;
                 remaining = remaining[end..].TrimStart();
             }

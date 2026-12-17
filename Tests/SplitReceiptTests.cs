@@ -30,6 +30,40 @@ public sealed class SplitReceiptTests : IDisposable
     }
 
     [Fact]
+    public void PaceFollowsActualPunchesIncludingExtraControlsAndSkipsUncertainLegs()
+    {
+        var competition = new Competition(1, "Старт", new DateOnly(2027, 4, 17));
+        var course = new Course(1, "Середня", "31 42 45 50 60 70 80 81 82");
+        var start = new DateTimeOffset(2027, 4, 17, 12, 0, 0, TimeSpan.Zero);
+        var finish = start.AddMinutes(70);
+        CardPunch[] punches =
+        [
+            new(31, start.AddMinutes(1)), new(33, start.AddMinutes(11)), new(42, start.AddMinutes(16)),
+            new(50, start.AddMinutes(26)), new(60, start.AddMinutes(36)), new(70, start.AddMinutes(46)),
+            new(80, start.AddMinutes(56)), new(81, start.AddMinutes(55)), new(82, start.AddMinutes(65))
+        ];
+        ControlPoint[] points =
+        [
+            Point(31, 0), Point(33, 0.01), Point(42, 0.02), Point(45, 0.025), Point(50, 0.03),
+            Point(60, 0.04), Point(60, 0.05), Point(70, 0.05), Point(80, 0.05), Point(81, 0.06),
+            new("82", 82, MapPosition: new MapPosition(100, 100))
+        ];
+        var readout = new CardReadout(1, 101, finish, start, finish, 1, "Коваль Ірина", "Ж21", course.Id, punches.Length);
+        var rows = SplitReceipt.From(competition, readout, course, punches, points).Rows.ToDictionary(row => row.Control);
+
+        Assert.Equal("Зайва відмітка", rows["33"].Issue);
+        Assert.Equal("9:00", rows["33"].Pace);
+        Assert.Equal("4:30", rows["42"].Pace);
+        Assert.Null(rows["45"].Pace);
+        Assert.Equal("9:00", rows["50"].Pace);
+        foreach (var control in new[] { "31", "60", "70", "80", "81", "82", "Фініш" })
+            Assert.Null(rows[control].Pace);
+
+        static ControlPoint Point(int code, double longitude) =>
+            new(CourseControl.FormatCode(code), code, Position: new GeoPosition(0, longitude));
+    }
+
+    [Fact]
     public void PreviewAndPdfUseTheSame80MmRollAndGrowWithTheCourse()
     {
         var sample = SplitReceipt.Sample();
@@ -122,8 +156,10 @@ public sealed class SplitReceiptTests : IDisposable
         store.SaveReceiptPrinter("GEOS_RP_3101");
         var competition = CreateCompetitionWithReadouts(store, out var older);
         var course = Assert.Single(store.GetCourses(competition.Id));
-        var expected = SplitReceiptRenderer.Render(SplitReceipt.From(competition, older, course,
-            store.GetReadoutPunches(competition.Id, older.Id)));
+        var receipt = SplitReceipt.From(competition, older, course, store.GetReadoutPunches(competition.Id, older.Id),
+            store.GetControlPoints(competition.Id));
+        Assert.Equal("7:12", Assert.Single(receipt.Rows, row => row.Control == "42").Pace);
+        var expected = SplitReceiptRenderer.Render(receipt);
         var printer = new TestPrinter { FailNextJob = true };
         var window = new MainWindow(store, _ => throw new InvalidOperationException(), () => [], receiptPrinter: printer);
         window.Show();
@@ -201,6 +237,8 @@ public sealed class SplitReceiptTests : IDisposable
     {
         var eventId = store.AddCompetition("Перевірка друку сплітів", new DateOnly(2027, 4, 17));
         store.AddCourse(eventId, "Середня", "31 42");
+        foreach (var point in store.GetControlPoints(eventId))
+            store.UpdateControlPoint(eventId, point with { Position = new GeoPosition(0, point.Code == 31 ? 0 : 0.01) });
         store.AddClass(eventId, "Ж21", Assert.Single(store.GetCourses(eventId)).Id);
         store.AddParticipants(eventId, [new ParticipantRow { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Ж21", Chip = "8000101" }]);
         var start = new DateTimeOffset(2027, 4, 17, 12, 0, 0, TimeSpan.FromHours(3));
