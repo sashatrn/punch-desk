@@ -254,10 +254,7 @@ public sealed class CourseImportTests : IDisposable
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             var mappings = dialog.FindControl<ItemsControl>("CodeMappings")!;
             var import = dialog.FindControl<Button>("ImportButton")!;
-            Assert.False(import.IsEnabled);
             Assert.Equal(["92Т", "A31"], Mappings().Select(mapping => mapping.Name));
-
-            dialog.FindControl<Button>("UseSuggestions")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(92, Mappings()[0].Code);
             Assert.Null(Mappings()[1].Code);
             Assert.False(import.IsEnabled);
@@ -268,9 +265,10 @@ public sealed class CourseImportTests : IDisposable
 
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             var codeBox = Assert.Single(mappings.GetVisualDescendants().OfType<TextBox>());
+            Assert.Equal("92", codeBox.Text);
             codeBox.Text = "0";
             Assert.False(import.IsEnabled);
-            codeBox.Text = "92";
+            codeBox.Text = "96";
             Assert.True(import.IsEnabled);
             import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(new CourseImportResult(1, 0), await pending);
@@ -278,12 +276,12 @@ public sealed class CourseImportTests : IDisposable
             var reopened = OpenStore();
             var course = Assert.Single(reopened.GetCourses(race.Id));
             Assert.Equal("31 92Т 92Т", course.DisplayControls);
-            Assert.Equal([31, 92, 92], course.GetControlCodes());
+            Assert.Equal([31, 96, 96], course.GetControlCodes());
             reopened.AddClass(race.Id, "Аматори", course.Id);
             reopened.AddParticipants(race.Id, [new ParticipantRow { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Аматори", Chip = "101" }]);
             var start = new DateTimeOffset(2027, 4, 17, 12, 0, 0, TimeSpan.FromHours(3));
             var finish = start.AddMinutes(10);
-            CardPunch[] full = [new(31, start.AddMinutes(1)), new(92, start.AddMinutes(2)), new(92, start.AddMinutes(3))];
+            CardPunch[] full = [new(31, start.AddMinutes(1)), new(96, start.AddMinutes(2)), new(96, start.AddMinutes(3))];
             var completeId = reopened.AddReadout(race.Id, new CardReadoutInput(101, finish, start, finish, full));
             Assert.Equal(ReadoutStatus.Ok, Assert.Single(Assert.Single(reopened.GetResults(race.Id)!.Groups).Rows).Status);
             var complete = Assert.Single(reopened.GetReadouts(race.Id), row => row.Id == completeId);
@@ -306,7 +304,7 @@ public sealed class CourseImportTests : IDisposable
             Assert.True(await editing);
             var updated = Assert.Single(reopened.GetCourses(race.Id));
             Assert.Equal("31 92Т Третій КП", updated.DisplayControls);
-            Assert.Equal([31, 92, 93], updated.GetControlCodes());
+            Assert.Equal([31, 96, 93], updated.GetControlCodes());
 
             ControlCodeMapping[] Mappings() => Assert.IsAssignableFrom<IEnumerable<ControlCodeMapping>>(mappings.ItemsSource).ToArray();
         }

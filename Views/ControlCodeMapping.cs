@@ -5,10 +5,9 @@ namespace PunchDesk.Views;
 
 internal sealed class ControlCodeMapping(string name) : INotifyPropertyChanged
 {
-    private string? _codeText;
+    private string? _codeText = SuggestCode(name);
 
     public string Name { get; } = name;
-    public string? Suggestion { get; } = SuggestCode(name);
     public int? Code => CourseControl.ParseCode(CodeText);
 
     public string? CodeText

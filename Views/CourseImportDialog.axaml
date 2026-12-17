@@ -8,7 +8,7 @@
       <TextBlock Classes="heading" Text="Імпорт дистанцій" />
       <TextBlock x:Name="ImportSource" Classes="muted" TextWrapping="Wrap" />
       <StackPanel x:Name="GroupOption" Spacing="2" Margin="0,6,0,0">
-        <CheckBox x:Name="CreateGroups" Content="Створити групи за назвами дистанцій?" />
+        <CheckBox x:Name="CreateGroups" Content="Створити групи за назвами дистанцій" />
         <TextBlock Classes="muted" TextWrapping="Wrap"
                    Text="Групи створюються для позначених дистанцій. Наявні групи збережуть свої прив’язки." />
       </StackPanel>
@@ -17,10 +17,7 @@
       <StackPanel Spacing="8">
         <Border x:Name="MappingPanel" Classes="panel" Padding="12" IsVisible="False">
           <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-              <TextBlock Classes="section" Text="Відповідності КП" VerticalAlignment="Center" />
-              <Button x:Name="UseSuggestions" Grid.Column="1" Content="Підставити запропоновані коди" Click="ApplySuggestedCodes" />
-            </Grid>
+            <TextBlock Classes="section" Text="Відповідності КП" />
             <Grid ColumnDefinitions="*,160" ColumnSpacing="12">
               <TextBlock Classes="muted" Text="Назва на карті" />
               <TextBlock Grid.Column="1" Classes="muted" Text="Код станції" />
@@ -33,7 +30,7 @@
                 <DataTemplate x:DataType="views:ControlCodeMapping">
                   <Grid ColumnDefinitions="*,160" ColumnSpacing="12">
                     <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                    <TextBox Grid.Column="1" Text="{Binding CodeText, Mode=TwoWay}" PlaceholderText="{Binding Suggestion}"
+                    <TextBox Grid.Column="1" Text="{Binding CodeText, Mode=TwoWay}"
                              AutomationProperties.Name="{Binding Name, StringFormat='Код станції для {0}'}" />
                   </Grid>
                 </DataTemplate>

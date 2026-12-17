@@ -88,19 +88,12 @@ public partial class CourseImportDialog : Window
         UpdateSummary();
     }
 
-    private void ApplySuggestedCodes(object? sender, RoutedEventArgs args)
-    {
-        foreach (var mapping in _activeMappings.Where(mapping => string.IsNullOrWhiteSpace(mapping.CodeText) && mapping.Suggestion is not null))
-            mapping.CodeText = mapping.Suggestion;
-    }
-
     private void UpdateSummary()
     {
         var replace = _rows.Count(row => row.IsReplacing);
         var selected = _rows.Count(row => row.CanSelect && row.IsSelected);
         var add = _rows.Count(row => row.IsSelected && row.Choice?.Action is CourseImportAction.Add or CourseImportAction.Rename);
         ImportSummary.Text = $"Вибрано: {selected} із {_rows.Count} · Додати: {add} · Замінити: {replace}";
-        UseSuggestions.IsEnabled = _activeMappings.Any(mapping => string.IsNullOrWhiteSpace(mapping.CodeText) && mapping.Suggestion is not null);
         MappingHint.IsVisible = HasPendingMappings;
         ImportButton.IsEnabled = !HasPendingActions && !HasPendingMappings
             && (add + replace > 0 || ShouldCreateGroups && SelectedMatchingCourses().Any());
