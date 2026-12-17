@@ -237,27 +237,29 @@
                   <DataGrid x:Name="ReadoutsGrid" AutoGenerateColumns="False" IsReadOnly="True"
                             CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
                             SelectionMode="Single" CanUserSortColumns="False" SelectionChanged="JournalReadoutSelected"
-                            AutomationProperties.Name="Журнал зчитувань">
+                            LoadingRow="StyleJournalRow" AutomationProperties.Name="Журнал зчитувань">
+                    <DataGrid.Styles>
+                      <Style Selector="DataGridRow.deleted">
+                        <Setter Property="Opacity" Value="0.7" />
+                      </Style>
+                    </DataGrid.Styles>
                     <DataGrid.Columns>
                       <DataGridTextColumn ColumnKey="received" Header="Зчитано" Width="108" Binding="{Binding ReceivedLabel, DataType=views:ReadoutListRow}" />
                       <DataGridTextColumn ColumnKey="source" Header="Джерело" Width="84" Binding="{Binding SourceLabel, DataType=views:ReadoutListRow}" />
                       <DataGridTemplateColumn ColumnKey="chip" Header="№ чипа" Width="94">
                         <DataGridTemplateColumn.CellTemplate>
                           <DataTemplate x:DataType="views:ReadoutListRow">
-                            <StackPanel VerticalAlignment="Center">
-                              <Border Classes.rented="{Binding Readout.IsChipRented}" CornerRadius="4"
-                                      Padding="5,2" Margin="3,2" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <Border.Styles>
-                                  <Style Selector="Border.rented">
-                                    <Setter Property="Background" Value="#FFF0D0" />
-                                    <Setter Property="ToolTip.Tip" Value="Орендований чип" />
-                                    <Setter Property="AutomationProperties.HelpText" Value="Орендований чип" />
-                                  </Style>
-                                </Border.Styles>
-                                <TextBlock Text="{Binding ChipLabel}" />
-                              </Border>
-                              <TextBlock Text="Видалено" Classes="muted" IsVisible="{Binding Readout.IsDeleted}" Margin="8,0,0,3" />
-                            </StackPanel>
+                            <Border Classes.rented="{Binding Readout.IsChipRented}" CornerRadius="4"
+                                    Padding="5,2" Margin="3,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                              <Border.Styles>
+                                <Style Selector="Border.rented">
+                                  <Setter Property="Background" Value="#FFF0D0" />
+                                  <Setter Property="ToolTip.Tip" Value="Орендований чип" />
+                                  <Setter Property="AutomationProperties.HelpText" Value="Орендований чип" />
+                                </Style>
+                              </Border.Styles>
+                              <TextBlock Text="{Binding ChipLabel}" />
+                            </Border>
                           </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                       </DataGridTemplateColumn>

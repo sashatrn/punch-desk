@@ -87,6 +87,9 @@ public partial class MainWindow
         }
     }
 
+    private void StyleJournalRow(object? sender, DataGridRowEventArgs e) =>
+        e.Row.Classes.Set("deleted", e.Row.DataContext is ReadoutListRow { Readout.IsDeleted: true });
+
     private async void SwapSelectedReadoutChips(object? sender, RoutedEventArgs e)
     {
         if (_event is not { } competition || ReadoutsGrid.SelectedItem is not ReadoutListRow row)

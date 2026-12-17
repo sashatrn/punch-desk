@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 using PunchDesk.Views;
@@ -248,17 +249,23 @@ public sealed class ReadoutTests : IDisposable
             await FlushUi();
             journal.SelectedItem = Assert.Single(Rows(), row => row.Readout.IsDeleted);
             await FlushUi();
+            var deletedRow = JournalRow(latest);
+            Assert.True(deletedRow.Opacity < JournalRow(earlier).Opacity);
+            Assert.DoesNotContain(deletedRow.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Видалено");
             Assert.Equal("Відновити зчитку", action.Content);
             Assert.Equal(latest, Assert.IsType<ReadoutListRow>(journal.SelectedItem).Readout.Id);
             Click(window, "ChangeReadoutStateButton");
             await FlushUi();
             Assert.Equal(latest, Assert.IsType<ReadoutListRow>(journal.SelectedItem).Readout.Id);
             Assert.All(Rows(), row => Assert.False(row.Readout.IsDeleted));
+            Assert.Equal(JournalRow(earlier).Opacity, JournalRow(latest).Opacity);
             Assert.Equal(ReadoutStatus.CourseError, CurrentResult().Status);
             showDeleted.IsChecked = false;
             Assert.Equal(2, Rows().Count());
 
             IEnumerable<ReadoutListRow> Rows() => journal.ItemsSource!.Cast<ReadoutListRow>();
+            DataGridRow JournalRow(long id) => Assert.Single(journal.GetVisualDescendants().OfType<DataGridRow>(),
+                row => (row.DataContext as ReadoutListRow)?.Readout.Id == id);
             IndividualResult CurrentResult() => Assert.Single(Assert.Single(store.GetResults(competition)!.Groups).Rows);
         }
         finally
