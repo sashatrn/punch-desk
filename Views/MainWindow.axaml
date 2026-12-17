@@ -9,6 +9,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="MinHeight" Value="40" />
       <Setter Property="Padding" Value="10,6" />
       <Setter Property="CornerRadius" Value="8" />
     </Style>
@@ -30,6 +31,12 @@
       <Setter Property="Stretch" Value="Uniform" />
       <Setter Property="Stroke" Value="#285640" />
       <Setter Property="StrokeThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Path#NavigationToggleArrow">
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="Window.compact-nav Path#NavigationToggleArrow">
+      <Setter Property="RenderTransform" Value="rotate(180deg)" />
     </Style>
   </Window.Styles>
 
@@ -140,7 +147,18 @@
             <Button x:Name="ToggleNavigation" Classes="nav" Click="ToggleNavigationMode"
                     AutomationProperties.Name="Згорнути панель" ToolTip.Tip="Згорнути панель">
               <StackPanel Orientation="Horizontal" Spacing="10">
-                <Path Classes="nav-icon" Data="M 1,2 H 17 V 16 H 1 Z M 6,2 V 16 M 13,6 L 10,9 L 13,12" />
+                <Grid Width="18" Height="18">
+                  <Path Classes="nav-icon" Data="M 1,2 H 17 V 16 H 1 Z M 6,2 V 16" />
+                  <Path x:Name="NavigationToggleArrow" Classes="nav-icon" Width="5" Height="8" Stretch="None"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0"
+                        Data="M 4,1 L 1,4 L 4,7">
+                    <Path.Transitions>
+                      <Transitions>
+                        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseInOut" />
+                      </Transitions>
+                    </Path.Transitions>
+                  </Path>
+                </Grid>
                 <TextBlock Classes="nav-label" Text="Згорнути панель" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
@@ -164,7 +182,7 @@
           <Grid x:Name="ParticipantsPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Classes="heading" Text="Учасники" />
-              <ToggleButton x:Name="ParticipantReadoutToggle" Grid.Column="1" Classes="form-control" Content="Зчитування" IsChecked="True"
+              <ToggleButton x:Name="ParticipantReadoutToggle" Grid.Column="1" Content="Зчитування" IsChecked="True"
                             AutomationProperties.Name="Показувати зчитування вибраного учасника" />
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
@@ -173,7 +191,7 @@
               <Button x:Name="PasteButton" Grid.Column="2" Content="Вставити з Excel…" Click="PasteParticipants" />
               <TextBox x:Name="ParticipantSearch" Grid.Column="3" Classes="form-control" PlaceholderText="Прізвище або № чипа"
                        AutomationProperties.Name="Пошук учасників" />
-              <CheckBox x:Name="WithoutChip" Grid.Column="4" Classes="form-control" Content="Без чипа" />
+              <CheckBox x:Name="WithoutChip" Grid.Column="4" Content="Без чипа" />
             </Grid>
             <TextBlock x:Name="ParticipantsHint" Grid.Row="2" Classes="muted" TextWrapping="Wrap" />
             <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
@@ -236,7 +254,7 @@
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
               <TextBox x:Name="ReadoutSearch" Classes="form-control" PlaceholderText="Прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
-              <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Classes="form-control" Content="Без учасника" />
+              <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Content="Без учасника" />
               <CheckBox x:Name="ShowDeletedReadouts" Grid.Column="2" Content="Показувати видалені" />
             </Grid>
             <Grid Grid.Row="2" ColumnDefinitions="*,346" ColumnSpacing="12">
@@ -330,7 +348,7 @@
                           <TextBlock Classes="muted" Text="{Binding Group.CourseName, StringFormat='Дистанція: {0}'}" TextWrapping="Wrap" />
                           <TextBlock Classes="muted" Text="{Binding ParticipantCount, StringFormat='Учасників: {0}'}" />
                         </StackPanel>
-                        <Button Grid.Column="1" Classes="compact" VerticalAlignment="Center" Content="Редагувати"
+                        <Button Grid.Column="1" VerticalAlignment="Center" Content="Редагувати"
                                 Tag="{Binding Group}" Click="EditRaceClass" />
                       </Grid>
                     </Border>
@@ -369,8 +387,8 @@
                           <TextBlock Classes="muted" Text="{Binding Groups, StringFormat='Групи: {0}'}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                          <Button Classes="compact" Content="Редагувати" Tag="{Binding Course}" Click="EditCourse" />
-                          <Button Classes="compact" Content="Створити копію" Tag="{Binding Course}" Click="CopyCourse" />
+                          <Button Content="Редагувати" Tag="{Binding Course}" Click="EditCourse" />
+                          <Button Content="Створити копію" Tag="{Binding Course}" Click="CopyCourse" />
                         </StackPanel>
                       </Grid>
                     </Border>

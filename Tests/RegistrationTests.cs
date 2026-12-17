@@ -32,7 +32,7 @@ public sealed class RegistrationTests : IDisposable
     private string DatabasePath => Path.Combine(_directory.FullName, "test.db");
 
     [AvaloniaFact]
-    public async Task StandardActionsAndAdjacentInputsAlignWhileListButtonsStayCompact()
+    public async Task TextInputsAndDropdownsAreCompactWhileButtonsUseTheThemeHeight()
     {
         var store = new EventStore(DatabasePath);
         CreateRace(store, "Змагання");
@@ -41,40 +41,43 @@ public sealed class RegistrationTests : IDisposable
         try
         {
             await FlushUi();
-            AssertAligned(Field<Button>(window, "AddParticipantButton"), Field<Button>(window, "PasteButton"),
-                Field<TextBox>(window, "ParticipantSearch"), Field<CheckBox>(window, "WithoutChip"));
+            AssertCompactInput(Field<TextBox>(window, "ParticipantSearch"), Field<Button>(window, "AddParticipantButton"));
+            Assert.True(double.IsNaN(Field<CheckBox>(window, "WithoutChip").Height));
+            Assert.True(double.IsNaN(Field<ToggleButton>(window, "ParticipantReadoutToggle").Height));
+            Assert.Equal(40, Field<Button>(window, "ParticipantsNav").MinHeight);
 
             ClickField(window, "AddParticipantButton");
             var participant = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
             await FlushUi();
-            AssertAligned(Field<TextBox>(participant, "ChipInput"), Field<Button>(participant, "ScanChipButton"));
+            AssertCompactInput(Field<TextBox>(participant, "ChipInput"), Field<Button>(participant, "ScanChipButton"));
+            Assert.Equal(32, Field<ComboBox>(participant, "ClassInput").Bounds.Height, precision: 2);
             var cancel = Assert.Single(participant.GetVisualDescendants().OfType<Button>(), button => button.IsCancel);
-            AssertAligned(Field<Button>(participant, "SaveParticipantButton"), cancel);
+            var save = Field<Button>(participant, "SaveParticipantButton");
+            Assert.True(double.IsNaN(save.Height));
+            Assert.True(double.IsNaN(cancel.Height));
+            Assert.Equal(cancel.Bounds.Height, save.Bounds.Height, precision: 2);
             await ClickControl(participant, cancel);
 
             ClickField(window, "SettingsNav");
             await FlushUi();
-            AssertAligned(Field<ComboBox>(window, "ReaderPort"), Field<Button>(window, "RefreshReaderPorts"),
-                Field<Button>(window, "ReaderConnectionButton"));
+            AssertCompactInput(Field<ComboBox>(window, "ReaderPort"), Field<Button>(window, "RefreshReaderPorts"));
 
             ClickField(window, "CoursesNav");
             await FlushUi();
             var rowButtons = Field<ItemsControl>(window, "CourseList").GetVisualDescendants().OfType<Button>().ToArray();
             Assert.Equal(2, rowButtons.Length);
-            Assert.All(rowButtons, button => Assert.InRange(button.Bounds.Height, 1, 37));
+            Assert.All(rowButtons, button => Assert.True(double.IsNaN(button.Height)));
         }
         finally
         {
             window.Close();
         }
 
-        static void AssertAligned(params Control[] controls)
+        static void AssertCompactInput(Control input, Button button)
         {
-            foreach (var control in controls)
-            {
-                Assert.Equal(38, control.Bounds.Height, precision: 2);
-                Assert.Equal(controls[0].Bounds.Top, control.Bounds.Top, precision: 2);
-            }
+            Assert.Equal(32, input.Bounds.Height, precision: 2);
+            Assert.True(double.IsNaN(button.Height));
+            Assert.InRange(Math.Abs(input.Bounds.Center.Y - button.Bounds.Center.Y), 0, 1);
         }
     }
 
@@ -173,8 +176,8 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal(DateTime.Today, picker.SelectedDate);
             Assert.Equal(DayOfWeek.Monday, picker.FirstDayOfWeek);
             var textBox = Assert.Single(picker.GetVisualDescendants().OfType<TextBox>());
-            Assert.Equal(38, picker.Bounds.Height, precision: 2);
-            Assert.Equal(picker.Bounds.Height, Field<TextBox>(dialog, "NameInput").Bounds.Height, precision: 2);
+            Assert.Equal(34, picker.MinHeight);
+            Assert.Equal(32, Field<TextBox>(dialog, "NameInput").Bounds.Height, precision: 2);
             var calendarButton = Assert.Single(picker.GetVisualDescendants().OfType<Button>(), button => button.Name == "PART_Button");
             var calendarButtonTop = calendarButton.TranslatePoint(new Point(0, 0), picker)!.Value.Y;
             Assert.InRange(calendarButtonTop, 0, picker.Bounds.Height - calendarButton.Bounds.Height);
@@ -486,9 +489,11 @@ public sealed class RegistrationTests : IDisposable
         firstWindow.Show();
         try
         {
+            AssertArrowDirection(firstWindow, 1);
             ClickField(firstWindow, "ToggleNavigation");
             ClickField(firstWindow, "CoursesNav");
             await FlushUi();
+            AssertArrowDirection(firstWindow, -1);
             Assert.True(Field<Grid>(firstWindow, "CoursesPage").IsVisible);
             Assert.Contains("active", Field<Button>(firstWindow, "CoursesNav").Classes);
             Assert.False(Field<Grid>(firstWindow, "ParticipantsPage").IsVisible);
@@ -505,15 +510,24 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal("Перший старт — Відмітка", reopened.Title);
             var sidebar = Field<Border>(reopened, "Sidebar");
             Assert.Equal(60, sidebar.Width);
+            AssertArrowDirection(reopened, -1);
             var label = Assert.Single(Field<Button>(reopened, "ParticipantsNav")
                 .GetVisualDescendants().OfType<TextBlock>());
             Assert.False(label.IsVisible);
             ClickField(reopened, "ToggleNavigation");
             Assert.True(label.IsVisible);
+            AssertArrowDirection(reopened, 1);
         }
         finally
         {
             reopened.Close();
+        }
+
+        static void AssertArrowDirection(Window window, double expected)
+        {
+            var arrow = Field<Avalonia.Controls.Shapes.Path>(window, "NavigationToggleArrow");
+            var targetTransform = arrow.GetBaseValue(Visual.RenderTransformProperty).Value!;
+            Assert.Equal(expected, targetTransform.Value.M11, precision: 2);
         }
     }
 
