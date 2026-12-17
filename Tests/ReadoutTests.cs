@@ -356,6 +356,105 @@ public sealed class ReadoutTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task JournalSwapsBothChipNumbersAndOnlyTheConfirmedReadouts(int otherReadoutCount)
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var firstOwner = AddParticipant(store, competition, "Коваль", "8000001");
+        var other = AddParticipant(store, competition, "Савчук", "8000002");
+        var input = new CardReadoutInput(8000001, Start, Start, Start.AddMinutes(19), [new(31, Start)]);
+        var firstId = store.AddReadout(competition, input);
+        var otherIds = Enumerable.Range(1, otherReadoutCount).Select(minutes => store.AddReadout(competition,
+            input with { Chip = 8000002, ReceivedAt = Start.AddMinutes(minutes) })).ToArray();
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ReadoutsNav");
+            await FlushUi();
+            var journal = Field<DataGrid>(window, "ReadoutsGrid");
+            journal.SelectedItem = Assert.Single(journal.ItemsSource!.Cast<ReadoutListRow>(), row => row.Readout.Id == firstId);
+            await FlushUi();
+            Assert.True(Field<Button>(window, "SwapReadoutChipsButton").IsVisible);
+
+            async Task<ReadoutChipSwapDialog> OpenConfirmation()
+            {
+                Click(window, "SwapReadoutChipsButton");
+                var picker = Assert.Single(window.OwnedWindows.OfType<ReadoutParticipantPickerDialog>());
+                var people = Field<ListBox>(picker, "ParticipantPicker");
+                Assert.Equal(other.Id, Assert.IsType<ParticipantRow>(Assert.Single(people.Items)).Id);
+                people.SelectedIndex = 0;
+                Click(picker, "ConfirmLinkButton");
+                await FlushUi();
+                return Assert.Single(window.OwnedWindows.OfType<ReadoutChipSwapDialog>());
+            }
+
+            var confirm = await OpenConfirmation();
+            Assert.Contains("8000001 → 8000002", Field<TextBlock>(confirm, "SwapSummary").Text);
+            Click(confirm, "CancelSwapButton");
+            await FlushUi();
+            Assert.Equal(["8000001", "8000002"], store.GetParticipants(competition).Select(row => row.Chip));
+
+            confirm = await OpenConfirmation();
+            var choices = Field<ComboBox>(confirm, "OtherReadoutPicker");
+            Assert.Equal(otherReadoutCount > 0, choices.IsVisible);
+            if (otherReadoutCount > 1)
+            {
+                Assert.False(Field<Button>(confirm, "ConfirmSwapButton").IsEnabled);
+                choices.SelectedItem = Assert.Single(choices.Items.OfType<ChipSwapReadoutOption>(), option => option.Id == otherIds[0]);
+            }
+            Assert.True(Field<Button>(confirm, "ConfirmSwapButton").IsEnabled);
+            Click(confirm, "ConfirmSwapButton");
+            await FlushUi();
+
+            Assert.Equal(["8000002", "8000001"], store.GetParticipants(competition).Select(row => row.Chip));
+            var readouts = store.GetReadouts(competition);
+            Assert.Equal(other.Id, Assert.Single(readouts, row => row.Id == firstId).ParticipantId);
+            Assert.Equal(input.Punches, store.GetReadoutPunches(competition, firstId));
+            if (otherReadoutCount > 0)
+                Assert.Equal(firstOwner.Id, Assert.Single(readouts, row => row.Id == otherIds[0]).ParticipantId);
+            if (otherReadoutCount > 1)
+                Assert.Equal(other.Id, Assert.Single(readouts, row => row.Id == otherIds[1]).ParticipantId);
+            if (otherReadoutCount == 0)
+            {
+                var later = store.AddReadout(competition, input with { Chip = 8000002 });
+                Assert.Equal(later, Assert.Single(store.GetReadouts(competition, firstOwner.Id)).Id);
+            }
+            Assert.Equal(other.Id, Assert.IsType<ReadoutListRow>(journal.SelectedItem).Readout.ParticipantId);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void ChipSwapRejectsAnOutdatedPreviewWithoutMovingEitherChipOrReadout()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        var firstOwner = AddParticipant(store, competition, "Коваль", "8000001");
+        var other = AddParticipant(store, competition, "Савчук", "8000002");
+        var input = new CardReadoutInput(8000001, Start, null, null, []);
+        var firstId = store.AddReadout(competition, input);
+        var first = Assert.Single(store.GetReadouts(competition));
+        var secondId = store.AddReadout(competition, input with { Chip = 8000002 });
+
+        Assert.Throws<RegistrationException>(() => store.SwapReadoutChips(competition, first, other, [], null));
+        Assert.Equal(firstId, Assert.Single(store.GetReadouts(competition, firstOwner.Id)).Id);
+        store.SetReadoutDeleted(competition, firstId, deleted: true);
+        var notifications = new List<long>();
+        store.ResultsChanged += notifications.Add;
+        Assert.Throws<RegistrationException>(() => store.SwapReadoutChips(competition, first, other, [secondId], secondId));
+        Assert.Equal(["8000001", "8000002"], store.GetParticipants(competition).Select(row => row.Chip));
+        Assert.Equal(secondId, Assert.Single(store.GetReadouts(competition, other.Id)).Id);
+        Assert.Empty(notifications);
+    }
+
     [AvaloniaFact]
     public async Task JournalCreatesAParticipantWithTheReadoutChipAndShowsTheResult()
     {

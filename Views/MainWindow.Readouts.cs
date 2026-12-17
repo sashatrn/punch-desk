@@ -60,11 +60,14 @@ public partial class MainWindow
         {
             JournalReadoutDetails.ShowEmpty("Зчитування чипа", "Виберіть зчитування");
             LinkReadoutPanel.IsVisible = false;
+            SwapReadoutChipsButton.IsVisible = false;
             ChangeReadoutStateButton.IsVisible = false;
             return;
         }
 
         DisplayReadout(JournalReadoutDetails, row.Readout);
+        SwapReadoutChipsButton.IsVisible = CurrentReadoutOwner(_participants, row.Readout) is not null
+            && _participants.Any(participant => participant.Id != row.Readout.ParticipantId && EventStore.ParseChip(participant.Chip).HasValue);
         ChangeReadoutStateButton.IsVisible = true;
         ChangeReadoutStateButton.Content = row.Readout.IsDeleted ? "Відновити зчитку" : "Видалити зчитку…";
         LinkReadoutPanel.IsVisible = row.Readout is { ParticipantId: null, IsDeleted: false };
@@ -80,6 +83,38 @@ public partial class MainWindow
                 : _classes.Count == 0 ? "Щоб створити учасника, спочатку додайте групу."
                 : $"Чип {row.Readout.Chip} не зареєстровано.";
         }
+    }
+
+    private async void SwapSelectedReadoutChips(object? sender, RoutedEventArgs e)
+    {
+        if (_event is not { } competition || ReadoutsGrid.SelectedItem is not ReadoutListRow row)
+            return;
+
+        await ShowRegistrationDialog(async () =>
+        {
+            var first = row.Readout;
+            var participants = _store.GetParticipants(competition.Id);
+            var firstOwner = CurrentReadoutOwner(participants, first)
+                ?? throw new RegistrationException("Чип уже призначено іншому учаснику. Оновіть вибір у журналі.");
+            var candidates = participants.Where(participant => participant.Id != firstOwner.Id
+                && EventStore.ParseChip(participant.Chip).HasValue).ToArray();
+            if (candidates.Length == 0)
+                throw new RegistrationException("Для обміну потрібен ще один учасник із призначеним чипом.");
+
+            var picker = new ReadoutParticipantPickerDialog(candidates, first.Chip, forChipSwap: true);
+            if (await picker.ShowDialog<ParticipantRow?>(this) is not { } other || _event?.Id != competition.Id)
+                return;
+
+            var otherChip = EventStore.ParseChip(other.Chip);
+            var otherReadouts = _store.GetReadouts(competition.Id, other.Id).Where(readout => readout.Chip == otherChip).ToArray();
+            var confirmation = new ReadoutChipSwapDialog(firstOwner, first, other, otherReadouts);
+            if (!await confirmation.ShowDialog<bool>(this) || _event?.Id != competition.Id)
+                return;
+
+            _store.SwapReadoutChips(competition.Id, first, other, otherReadouts.Select(readout => readout.Id).ToArray(),
+                confirmation.OtherReadoutId);
+            RefreshLinkedReadout(competition.Id, first.Id, other.Id);
+        });
     }
 
     private async void ChangeSelectedReadoutState(object? sender, RoutedEventArgs e)
@@ -153,6 +188,10 @@ public partial class MainWindow
 
     private static ParticipantRow? FindChipOwner(IReadOnlyList<ParticipantRow> participants, int chip) =>
         participants.FirstOrDefault(participant => EventStore.ParseChip(participant.Chip) == chip);
+
+    private static ParticipantRow? CurrentReadoutOwner(IReadOnlyList<ParticipantRow> participants, CardReadout readout) =>
+        readout.IsDeleted || readout.ParticipantId is not long id ? null
+            : participants.FirstOrDefault(participant => participant.Id == id && EventStore.ParseChip(participant.Chip) == readout.Chip);
 
     private void RefreshLinkedReadout(long eventId, long readoutId, long? participantId = null)
     {

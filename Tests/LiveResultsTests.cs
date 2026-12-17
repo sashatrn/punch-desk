@@ -232,6 +232,35 @@ public sealed class LiveResultsTests : IDisposable
         return document.RootElement.Clone();
     }
 
+    [Fact]
+    public async Task OpenWebReportUpdatesBothResultsAfterAChipSwap()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        store.AddReadout(competition, Readout(101, minutes: 25));
+        var secondId = store.AddReadout(competition, Readout(102, minutes: 20));
+        var first = Assert.Single(store.GetReadouts(competition), readout => readout.Chip == 101);
+        var other = Assert.Single(store.GetParticipants(competition), participant => participant.Chip == "102");
+        await using var server = await LiveResultsServer.StartAsync(store);
+        using var client = new HttpClient { BaseAddress = server.GetAddress(competition) };
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        using var response = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        await using var updates = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
+        var before = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
+        Assert.Equal("Савчук Олена", before[0].GetProperty("name").GetString());
+
+        store.SwapReadoutChips(competition, first, other, [secondId], secondId);
+        var after = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
+        Assert.Equal("Коваль Ірина", after[0].GetProperty("name").GetString());
+        Assert.Equal("20:00", after[0].GetProperty("time").GetString());
+        Assert.Equal("Савчук Олена", after[1].GetProperty("name").GetString());
+        Assert.Equal("25:00", after[1].GetProperty("time").GetString());
+    }
+
     private static long CreateCompetition(EventStore store)
     {
         var id = store.AddCompetition("Весняний старт", RaceDate);

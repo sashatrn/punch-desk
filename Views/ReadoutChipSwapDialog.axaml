@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:PunchDesk.Views" x:Class="PunchDesk.Views.ReadoutChipSwapDialog"
+        Title="Поміняти чипи" Width="510" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="22" Spacing="12">
+    <TextBlock Classes="section" Text="Обмін номерами чипів" />
+    <TextBlock x:Name="SwapSummary" TextWrapping="Wrap" />
+    <StackPanel Spacing="5">
+      <TextBlock Classes="section" Text="Перша зчитка" />
+      <TextBlock x:Name="FirstReadoutSummary" TextWrapping="Wrap" />
+    </StackPanel>
+    <StackPanel Spacing="5">
+      <TextBlock Classes="section" Text="Друга зчитка" />
+      <TextBlock x:Name="OtherReadoutSummary" TextWrapping="Wrap" />
+      <ComboBox x:Name="OtherReadoutPicker" Classes="form-control" HorizontalAlignment="Stretch"
+                PlaceholderText="Виберіть зчитку" AutomationProperties.Name="Друга зчитка для обміну"
+                SelectionChanged="OtherReadoutSelected">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="views:ChipSwapReadoutOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelSwapButton" Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button x:Name="ConfirmSwapButton" Classes="primary" Content="Поміняти чипи" Click="Confirm" />
+    </StackPanel>
+  </StackPanel>
+</Window>
