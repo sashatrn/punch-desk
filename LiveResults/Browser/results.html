@@ -8,6 +8,14 @@
   <script src="/assets/results.js" defer></script>
 </head>
 <body>
+  <div id="viewer-controls" class="viewer-controls">
+    <button id="panel-toggle" class="panel-toggle" type="button" aria-controls="viewer-actions"
+            aria-expanded="true">Приховати панель</button>
+    <div id="viewer-actions" class="toolbar" role="group" aria-label="Керування табло">
+      <button id="auto-scroll" type="button" aria-pressed="false">Автопрокрутка</button>
+      <button id="fullscreen" type="button" aria-pressed="false" hidden>На весь екран</button>
+    </div>
+  </div>
   <main class="page">
     <header class="top-content">
       <h1 id="event-name">Живі результати</h1>
@@ -16,10 +24,6 @@
         <span id="updated-at"></span>
       </div>
       <p id="simulation" hidden>Протокол містить тестові зчитування.</p>
-      <div class="toolbar">
-        <button id="auto-scroll" type="button" aria-pressed="false">Автопрокрутка</button>
-        <button id="fullscreen" type="button" aria-pressed="false" hidden>На весь екран</button>
-      </div>
     </header>
     <p id="connection" role="status">Завантаження результатів…</p>
     <div id="groups"></div>

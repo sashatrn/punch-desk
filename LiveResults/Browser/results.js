@@ -4,6 +4,9 @@ const connection = document.getElementById("connection");
 const updatedAt = document.getElementById("updated-at");
 const autoScroll = document.getElementById("auto-scroll");
 const fullscreen = document.getElementById("fullscreen");
+const viewerControls = document.getElementById("viewer-controls");
+const viewerActions = document.getElementById("viewer-actions");
+const panelToggle = document.getElementById("panel-toggle");
 const eventsUrl = location.pathname.replace(/\/$/, "") + "/events";
 const clock = new Intl.DateTimeFormat("uk-UA", { timeStyle: "medium" });
 let lastSnapshot;
@@ -90,6 +93,17 @@ function scrollStep(timestamp) {
   scrollFrame = requestAnimationFrame(scrollStep);
 }
 
+function setPanelExpanded(expanded) {
+  const moveFocus = !expanded && viewerActions.contains(document.activeElement);
+  viewerActions.hidden = !expanded;
+  viewerControls.classList.toggle("collapsed", !expanded);
+  panelToggle.setAttribute("aria-expanded", expanded);
+  panelToggle.textContent = expanded ? "Приховати панель" : "Показати панель";
+  if (moveFocus) panelToggle.focus({ preventScroll: true });
+}
+
+panelToggle.addEventListener("click", () => setPanelExpanded(viewerActions.hidden));
+
 autoScroll.addEventListener("click", () => {
   running = !running;
   autoScroll.setAttribute("aria-pressed", running);
@@ -115,6 +129,7 @@ if (document.fullscreenEnabled) {
   });
   document.addEventListener("fullscreenchange", () => {
     const isFullscreen = Boolean(document.fullscreenElement);
+    setPanelExpanded(!isFullscreen);
     fullscreen.setAttribute("aria-pressed", isFullscreen);
     fullscreen.textContent = isFullscreen ? "Вийти з повноекранного режиму" : "На весь екран";
   });
