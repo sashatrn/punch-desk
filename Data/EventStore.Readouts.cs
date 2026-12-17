@@ -53,7 +53,7 @@ public sealed partial class EventStore
 
     public long AddReadout(long eventId, CardReadoutInput input) => RecordReadout(eventId, input).Id;
 
-    internal (long Id, bool IsChipRented) RecordReadout(long eventId, CardReadoutInput input)
+    internal (long Id, bool IsChipRented, long? ParticipantId) RecordReadout(long eventId, CardReadoutInput input)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -132,7 +132,7 @@ public sealed partial class EventStore
         if (useUnregisteredChip)
             input = input with { Chip = FindUnregisteredChip(connection, transaction, eventId, input.Chip) };
 
-        var (readoutId, _) = InsertReadout(connection, transaction, eventId, input);
+        var readoutId = InsertReadout(connection, transaction, eventId, input).Id;
         using var command = Command(connection, "INSERT INTO simulated_readouts(readout_id, run_id) VALUES ($readout, $run)",
             ("$readout", readoutId), ("$run", runId.ToString("D")));
         command.Transaction = transaction;
@@ -158,7 +158,7 @@ public sealed partial class EventStore
             : throw new RegistrationException("Не вдалося підібрати вільний номер для тестового чипа.");
     }
 
-    private static (long Id, bool IsChipRented) InsertReadout(SqliteConnection connection, SqliteTransaction transaction,
+    private static (long Id, bool IsChipRented, long? ParticipantId) InsertReadout(SqliteConnection connection, SqliteTransaction transaction,
         long eventId, CardReadoutInput input)
     {
         var punches = input.Punches.ToArray();
@@ -169,17 +169,19 @@ public sealed partial class EventStore
             INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at, chip_rented)
             SELECT $event, p.id, $chip, $received, $start, $finish, COALESCE(p.chip_rented, 0)
             FROM (SELECT 1) LEFT JOIN participants p ON p.competition_id = $event AND p.chip = $chip
-            RETURNING id, chip_rented
+            RETURNING id, chip_rented, participant_id
             """, ("$event", eventId), ("$chip", input.Chip), ("$received", WriteTimestamp(input.ReceivedAt.ToUniversalTime())),
             ("$start", WriteTimestamp(input.Start)), ("$finish", WriteTimestamp(input.Finish)));
         readout.Transaction = transaction;
         long readoutId;
         bool rented;
+        long? participantId;
         using (var row = readout.ExecuteReader())
         {
             row.Read();
             readoutId = row.GetInt64(0);
             rented = row.GetBoolean(1);
+            participantId = row.IsDBNull(2) ? null : row.GetInt64(2);
         }
 
         using var insertPunch = Command(connection, """
@@ -197,7 +199,7 @@ public sealed partial class EventStore
             insertPunch.ExecuteNonQuery();
         }
 
-        return (readoutId, rented);
+        return (readoutId, rented, participantId);
     }
 
     public IReadOnlyList<CardReadout> GetReadouts(long eventId, long? participantId = null, bool includeDeleted = false) =>

@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 using PunchDesk.SportIdent;
 using PunchDesk.Views;
 using Xunit;
@@ -337,6 +338,108 @@ public sealed class SportIdentTests : IDisposable
         {
             station.Remove();
             station.Insert(number);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AutomaticReceiptsFollowSavedRegisteredScansWithoutWaitingForThePrinter()
+    {
+        const int firstChip = 8503953;
+        const int nextChip = 8503954;
+        var path = Path.Combine(_directory.FullName, "test.db");
+        var store = new EventStore(path);
+        var race = store.AddCompetition("Тест автодруку", new DateOnly(2026, 12, 18));
+        store.AddCourse(race, "Середня", "31 42 31");
+        var course = Assert.Single(store.GetCourses(race));
+        store.AddClass(race, "Ж21", course.Id);
+        store.AddParticipants(race,
+        [
+            new ParticipantRow { FamilyName = "Коваль", GivenName = "Олена", ClassName = "Ж21", Chip = "8503953" },
+            new ParticipantRow { FamilyName = "Савчук", GivenName = "Ірина", ClassName = "Ж21", Chip = "8503954" }
+        ]);
+        var competition = Assert.Single(store.GetCompetitions());
+        store.SaveReceiptPrinter("GEOS_RP_3101");
+
+        using var station = new FakeStation();
+        var printer = new WaitingReceiptPrinter(store, race);
+        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], _ => Task.FromResult(true), printer);
+        var token = TestContext.Current.CancellationToken;
+        window.Show();
+        try
+        {
+            Click(window, "SettingsNav");
+            var automatic = window.FindControl<CheckBox>("AutomaticReceiptPrintEnabled")!;
+            Assert.False(automatic.IsChecked);
+            automatic.IsChecked = true;
+            Assert.True(new EventStore(path).GetReceiptPrintPreferences().AutoPrint);
+
+            window.FindControl<MenuItem>("StartOrResumeSimulationMenu")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            window.FindControl<MenuItem>("StopSimulationMenu")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.NotNull(Assert.Single(store.GetReadouts(race)).SimulationRunId);
+
+            Click(window, "SettingsNav");
+            window.FindControl<ComboBox>("ReaderPort")!.SelectedIndex = 0;
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text!.Contains("підключена ·"), token);
+
+            automatic.IsChecked = false;
+            await Scan(firstChip, total: 2);
+            automatic.IsChecked = true;
+            await Scan(8503955, total: 3);
+            Assert.Empty(printer.Jobs);
+
+            await Scan(firstChip, total: 4);
+            await WaitFor(() => printer.Jobs.Count == 1, token);
+            var first = store.GetReadouts(race)[0];
+            var firstJob = Assert.Single(printer.Jobs);
+            Assert.Equal(first.Id, firstJob.LastSavedReadoutId);
+            Assert.Equal(ExpectedReceipt(first), firstJob.Receipt.PreviewPng);
+            Assert.False(firstJob.OnUiThread);
+
+            await Scan(nextChip, total: 5);
+            var second = store.GetReadouts(race)[0];
+            Assert.Single(printer.Jobs);
+            printer.ReleaseFirstJob.TrySetException(new IOException("Принтер офлайн."));
+            await WaitFor(() => printer.Jobs.Count >= 2, token);
+            await WaitFor(() => window.FindControl<TextBlock>("Status")!.Text!.Contains("Не вдалося надрукувати спліти"), token);
+            var secondJob = printer.Jobs.ToArray()[1];
+            Assert.Equal(second.Id, secondJob.LastSavedReadoutId);
+            Assert.Equal(ExpectedReceipt(second), secondJob.Receipt.PreviewPng);
+            Assert.False(secondJob.OnUiThread);
+            Assert.Equal(5, store.GetReadouts(race).Count);
+            Assert.All(printer.Jobs, job => Assert.Equal("GEOS_RP_3101", job.Printer));
+
+            Click(window, "ReaderConnectionButton");
+            await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text == "BSM7-USB від’єднана", token);
+        }
+        finally
+        {
+            printer.ReleaseFirstJob.TrySetResult();
+            window.Close();
+        }
+
+        async Task Scan(int chip, int total)
+        {
+            station.Remove();
+            station.Insert(chip);
+            await WaitFor(() => store.GetReadouts(race).Count == total, token);
+        }
+
+        byte[] ExpectedReceipt(CardReadout readout) => SplitReceiptRenderer.Render(SplitReceipt.From(
+            competition, readout, course, store.GetReadoutPunches(race, readout.Id))).PreviewPng;
+    }
+
+    private sealed class WaitingReceiptPrinter(EventStore store, long race) : IReceiptPrinter
+    {
+        public bool IsSupported => true;
+        public TaskCompletionSource ReleaseFirstJob { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ConcurrentQueue<(string Printer, ReceiptPrintout Receipt, bool OnUiThread, long LastSavedReadoutId)> Jobs { get; } = new();
+        public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>(["GEOS_RP_3101"]);
+
+        public Task PrintAsync(string printer, ReceiptPrintout receipt)
+        {
+            Jobs.Enqueue((printer, receipt, Dispatcher.UIThread.CheckAccess(), store.GetReadouts(race)[0].Id));
+            return Jobs.Count == 1 ? ReleaseFirstJob.Task : Task.CompletedTask;
         }
     }
 

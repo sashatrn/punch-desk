@@ -408,6 +408,7 @@
                   <Button Grid.Column="1" x:Name="RefreshReceiptPrintersButton" Content="Оновити список"
                           Click="RefreshReceiptPrinters" />
                 </Grid>
+                <CheckBox x:Name="AutomaticReceiptPrintEnabled" Content="Друкувати спліти після зчитування" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Button x:Name="PreviewReceiptButton" Content="Попередній перегляд" Click="PreviewReceipt" />
                   <Button x:Name="PrintTestReceiptButton" Content="Тестовий друк" Click="PrintTestReceipt" />

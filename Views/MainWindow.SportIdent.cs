@@ -165,7 +165,9 @@ public partial class MainWindow
         {
             if (result is null)
                 return;
-            var (id, isChipRented) = _store.RecordReadout(competition.Id, result);
+            var (id, isChipRented, participantId) = _store.RecordReadout(competition.Id, result);
+            if (participantId is long registered)
+                QueueAutomaticReceipt(competition, id, registered, result.Chip);
             if (isChipRented && _readerPreferences is { RentalPromptEnabled: true, RentalPromptVolume: > 0 } settings)
                 _ = _playRentedChipPrompt(settings.RentalPromptVolume);
             try

@@ -53,7 +53,8 @@ public sealed partial class EventStore
             );
             CREATE TABLE IF NOT EXISTS print_preferences (
                 id INTEGER PRIMARY KEY CHECK(id = 1),
-                printer_name TEXT NOT NULL
+                printer_name TEXT NOT NULL,
+                auto_print INTEGER NOT NULL DEFAULT 0 CHECK(auto_print IN (0, 1))
             );
             CREATE TABLE IF NOT EXISTS grid_layouts (
                 grid_key TEXT NOT NULL PRIMARY KEY,
@@ -68,6 +69,7 @@ public sealed partial class EventStore
         command.ExecuteNonQuery();
         InitializeReadouts(connection, transaction);
         InitializeResults(connection, transaction);
+        InitializePrintPreferences(connection, transaction);
 
         using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'is_test'");
         column.Transaction = transaction;

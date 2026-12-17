@@ -8,14 +8,17 @@ namespace PunchDesk.Views;
 public partial class MainWindow
 {
     private readonly IReceiptPrinter _receiptPrinter;
-    private string? _receiptPrinterName;
+    private ReceiptPrintPreferences _receiptPrintPreferences = new();
     private ReceiptPrintout? _sampleReceipt;
     private bool _loadingReceiptPrinters;
     private bool _printingReceipt;
 
     private void InitializeReceiptPrinting()
     {
-        _receiptPrinterName = _store.GetReceiptPrinter();
+        _receiptPrintPreferences = _store.GetReceiptPrintPreferences();
+        AutomaticReceiptPrintEnabled.IsChecked = _receiptPrintPreferences.AutoPrint;
+        AutomaticReceiptPrintEnabled.IsCheckedChanged += (_, _) => SaveAutomaticReceiptPrinting();
+        InitializeAutomaticReceiptQueue();
         UpdateReceiptPrinterControls();
     }
 
@@ -32,9 +35,10 @@ public partial class MainWindow
         {
             var printers = await _receiptPrinter.GetPrinterNamesAsync();
             ReceiptPrinterPicker.ItemsSource = printers;
-            ReceiptPrinterPicker.SelectedItem = printers.FirstOrDefault(printer => printer == _receiptPrinterName);
-            ReceiptPrinterStatus.Text = _receiptPrinterName is not null && ReceiptPrinterPicker.SelectedItem is null
-                ? $"Збережений принтер «{_receiptPrinterName}» зараз недоступний."
+            var savedPrinter = _receiptPrintPreferences.PrinterName;
+            ReceiptPrinterPicker.SelectedItem = printers.FirstOrDefault(printer => printer == savedPrinter);
+            ReceiptPrinterStatus.Text = savedPrinter is not null && ReceiptPrinterPicker.SelectedItem is null
+                ? $"Збережений принтер «{savedPrinter}» зараз недоступний."
                 : printers.Length == 0 ? "Системних принтерів не знайдено." : "";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -51,19 +55,32 @@ public partial class MainWindow
 
     private void ReceiptPrinterSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (_loadingReceiptPrinters || ReceiptPrinterPicker.SelectedItem is not string printer || printer == _receiptPrinterName)
+        if (_loadingReceiptPrinters || ReceiptPrinterPicker.SelectedItem is not string printer || printer == _receiptPrintPreferences.PrinterName)
             return;
 
         if (Run(() => _store.SaveReceiptPrinter(printer)))
         {
-            _receiptPrinterName = printer;
+            _receiptPrintPreferences = _receiptPrintPreferences with { PrinterName = printer };
             ReceiptPrinterStatus.Text = "";
         }
         else
         {
-            ReceiptPrinterPicker.SelectedItem = (ReceiptPrinterPicker.ItemsSource as string[])?.FirstOrDefault(name => name == _receiptPrinterName);
+            ReceiptPrinterPicker.SelectedItem = (ReceiptPrinterPicker.ItemsSource as string[])?
+                .FirstOrDefault(name => name == _receiptPrintPreferences.PrinterName);
         }
         UpdateReceiptPrinterControls();
+    }
+
+    private void SaveAutomaticReceiptPrinting()
+    {
+        var enabled = AutomaticReceiptPrintEnabled.IsChecked == true;
+        if (enabled == _receiptPrintPreferences.AutoPrint)
+            return;
+
+        if (Run(() => _store.SetReceiptAutoPrint(enabled)))
+            _receiptPrintPreferences = _receiptPrintPreferences with { AutoPrint = enabled };
+        else
+            AutomaticReceiptPrintEnabled.IsChecked = _receiptPrintPreferences.AutoPrint;
     }
 
     private async void PreviewReceipt(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
@@ -96,11 +113,16 @@ public partial class MainWindow
             if (readout is null || readout.ParticipantId != selected.ParticipantId)
                 throw new RegistrationException("Зчитку змінено або видалено. Оновіть вибір у журналі.");
 
-            var course = _courses.FirstOrDefault(course => course.Id == readout.CourseId);
-            var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
-            var receipt = SplitReceiptRenderer.Render(SplitReceipt.From(competition, readout, course, punches));
-            await new ReceiptPreviewDialog(receipt, _receiptPrinter, _receiptPrinterName).ShowDialog(this);
+            var receipt = RenderReadoutReceipt(competition, readout, _courses);
+            await new ReceiptPreviewDialog(receipt, _receiptPrinter, _receiptPrintPreferences.PrinterName).ShowDialog(this);
         });
+    }
+
+    private ReceiptPrintout RenderReadoutReceipt(Competition competition, CardReadout readout, IReadOnlyList<Course> courses)
+    {
+        var course = courses.FirstOrDefault(course => course.Id == readout.CourseId);
+        var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
+        return SplitReceiptRenderer.Render(SplitReceipt.From(competition, readout, course, punches));
     }
 
     private async void PrintTestReceipt(object? sender, RoutedEventArgs e)
@@ -135,5 +157,6 @@ public partial class MainWindow
         var canSelect = _receiptPrinter.IsSupported && !_loadingReceiptPrinters && !_printingReceipt;
         RefreshReceiptPrintersButton.IsEnabled = ReceiptPrinterPicker.IsEnabled = canSelect;
         PrintTestReceiptButton.IsEnabled = canSelect && ReceiptPrinterPicker.SelectedItem is string;
+        AutomaticReceiptPrintEnabled.IsEnabled = _receiptPrinter.IsSupported && _receiptPrintPreferences.PrinterName is not null;
     }
 }

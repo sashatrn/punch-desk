@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Microsoft.Data.Sqlite;
 using PdfSharp.Pdf.IO;
 using PunchDesk.Data;
 using PunchDesk.Reports;
@@ -78,7 +79,7 @@ public sealed class SplitReceiptTests : IDisposable
             window.FindControl<ComboBox>("ReceiptPrinterPicker")!.SelectedItem = "GEOS_RP_3101";
             await FlushUi();
             Assert.True(printButton.IsEnabled);
-            Assert.Equal("GEOS_RP_3101", new EventStore(path).GetReceiptPrinter());
+            Assert.Equal(new ReceiptPrintPreferences("GEOS_RP_3101"), new EventStore(path).GetReceiptPrintPreferences());
             Click(window, "PrintTestReceiptButton");
             var job = Assert.Single(printer.Jobs);
             Assert.Equal("GEOS_RP_3101", job.Printer);
@@ -89,6 +90,27 @@ public sealed class SplitReceiptTests : IDisposable
         {
             window.Close();
         }
+    }
+
+    [Fact]
+    public void ExistingPrinterSettingsMigrateWithAutoPrintOffAndKeepTheChoiceOnPrinterChange()
+    {
+        var path = Path.Combine(_directory.FullName, "print.db");
+        var store = new EventStore(path);
+        store.SaveReceiptPrinter("GEOS_RP_3101");
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE print_preferences DROP COLUMN auto_print";
+            command.ExecuteNonQuery();
+        }
+
+        store = new EventStore(path);
+        Assert.Equal(new ReceiptPrintPreferences("GEOS_RP_3101"), store.GetReceiptPrintPreferences());
+        store.SetReceiptAutoPrint(true);
+        store.SaveReceiptPrinter("OtherPrinter");
+        Assert.Equal(new ReceiptPrintPreferences("OtherPrinter", AutoPrint: true), new EventStore(path).GetReceiptPrintPreferences());
     }
 
     [AvaloniaTheory]
