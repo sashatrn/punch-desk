@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PunchDesk
+Name[uk]=Відмітка
+Exec=PunchDesk
+Icon=org.punchdesk.PunchDesk
+StartupWMClass=PunchDesk
+Categories=Utility;
+Terminal=false

@@ -2,6 +2,7 @@
         xmlns:data="using:PunchDesk.Data" xmlns:views="using:PunchDesk.Views"
         x:Class="PunchDesk.Views.MainWindow"
         Title="Відмітка" Width="1160" Height="740" MinWidth="900" MinHeight="600"
+        Icon="avares://PunchDesk/Assets/AppIcon.png"
         WindowStartupLocation="CenterScreen">
   <Window.Styles>
     <Style Selector="Button.nav">
