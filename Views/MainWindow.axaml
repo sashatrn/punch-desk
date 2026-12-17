@@ -250,6 +250,9 @@
                       <Style Selector="DataGridRow.deleted">
                         <Setter Property="Opacity" Value="0.7" />
                       </Style>
+                      <Style Selector="DataGridRow.deleted :is(TextBlock)">
+                        <Setter Property="TextDecorations" Value="Strikethrough" />
+                      </Style>
                     </DataGrid.Styles>
                     <DataGrid.Columns>
                       <DataGridTextColumn ColumnKey="received" Header="Зчитано" Width="108" Binding="{Binding ReceivedLabel, DataType=views:ReadoutListRow}" />
