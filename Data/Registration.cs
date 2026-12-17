@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace PunchDesk.Data;
 
@@ -14,8 +15,18 @@ public sealed record Competition(long Id, string Name, DateOnly Date)
 
 public sealed record Course(long Id, string Name, string Controls)
 {
+    internal string? ControlNames { get; init; }
+
+    public string DisplayControls => ControlNames is null ? Controls : string.Join(' ', GetControlNames());
+
+    internal string[] GetControlNames() => ControlNames is null
+        ? Controls.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        : JsonSerializer.Deserialize<string[]>(ControlNames)!;
+
     internal int[] GetControlCodes() => Controls.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Select(code => int.Parse(code, CultureInfo.InvariantCulture)).ToArray();
+
+    internal CourseControl[] GetControls() => GetControlNames().Zip(GetControlCodes(), (name, code) => new CourseControl(name, code)).ToArray();
 }
 
 public sealed record RaceClass(long Id, string Name, long CourseId, string CourseName);

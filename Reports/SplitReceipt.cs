@@ -24,7 +24,7 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
                 _ => null
             };
             var onCourse = comparison.Match is PunchMatch.Matched or PunchMatch.Recorded;
-            rows.Add(new Row((comparison.ExpectedCode ?? comparison.Punch!.Code).ToString(CultureInfo.InvariantCulture),
+            rows.Add(new Row(comparison.ExpectedName ?? CourseControl.FormatCode(comparison.Punch!.Code),
                 Duration(time - readout.Start), onCourse ? Duration(time - previous) : null, issue));
             if (onCourse || comparison.ExpectedCode.HasValue)
                 previous = onCourse ? time : null;

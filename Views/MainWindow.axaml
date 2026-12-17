@@ -354,7 +354,7 @@
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                         <StackPanel Spacing="5">
                           <TextBlock Classes="section" Text="{Binding Course.Name}" TextWrapping="Wrap" />
-                          <TextBlock Text="{Binding Course.Controls, StringFormat='КП: {0}'}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Course.DisplayControls, StringFormat='КП: {0}'}" TextWrapping="Wrap" />
                           <TextBlock Classes="muted" Text="{Binding Groups, StringFormat='Групи: {0}'}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">

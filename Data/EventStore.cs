@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace PunchDesk.Data;
@@ -24,7 +25,7 @@ public sealed partial class EventStore
             );
             CREATE TABLE IF NOT EXISTS courses (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
-                name TEXT NOT NULL COLLATE UNICODE_NOCASE, controls TEXT NOT NULL,
+                name TEXT NOT NULL COLLATE UNICODE_NOCASE, controls TEXT NOT NULL, control_names TEXT,
                 UNIQUE(competition_id, name), UNIQUE(competition_id, id)
             );
             CREATE TABLE IF NOT EXISTS race_classes (
@@ -83,6 +84,14 @@ public sealed partial class EventStore
         }
 
         InitializeChipRental(connection, transaction);
+        using var courseNames = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('courses') WHERE name = 'control_names'");
+        courseNames.Transaction = transaction;
+        if (courseNames.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, "ALTER TABLE courses ADD COLUMN control_names TEXT");
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
         transaction.Commit();
     }
 
@@ -166,8 +175,14 @@ public sealed partial class EventStore
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
-        "SELECT id, name, controls FROM courses WHERE competition_id = $event ORDER BY name",
-        row => new Course(row.GetInt64(0), row.GetString(1), row.GetString(2)), ("$event", eventId));
+        "SELECT id, name, controls, control_names FROM courses WHERE competition_id = $event ORDER BY name",
+        row => ReadCourse(row, 0), ("$event", eventId));
+
+    private static Course ReadCourse(SqliteDataReader row, int start) =>
+        new(row.GetInt64(start), row.GetString(start + 1), row.GetString(start + 2))
+        {
+            ControlNames = row.IsDBNull(start + 3) ? null : row.GetString(start + 3)
+        };
 
     public IReadOnlyList<RaceClass> GetClasses(long eventId) => Read("""
         SELECT c.id, c.name, d.id, d.name FROM race_classes c
@@ -208,7 +223,7 @@ public sealed partial class EventStore
         using var transaction = connection.BeginTransaction();
         var eventId = InsertCompetition(connection, name, date, transaction, isTest: true);
         var courses = TestCompetitionData.Courses.ToDictionary(course => course.Name,
-            course => InsertCourse(connection, eventId, course.Name, course.Controls, transaction));
+            course => InsertCourse(connection, eventId, course.Name, ParseControls(course.Controls), transaction));
         foreach (var group in TestCompetitionData.Groups)
             InsertClass(connection, eventId, group.Name, courses[group.Course], transaction);
 
@@ -229,41 +244,47 @@ public sealed partial class EventStore
     }
 
     public void AddCourse(long eventId, string name, string controls)
+        => AddCourse(eventId, name, ParseControls(controls));
+
+    internal void AddCourse(long eventId, string name, IReadOnlyList<CourseControl> controls)
     {
         using var connection = Open();
         InsertCourse(connection, eventId, name, controls);
     }
 
-    private static long InsertCourse(SqliteConnection connection, long eventId, string name, string controls,
+    private static long InsertCourse(SqliteConnection connection, long eventId, string name, IReadOnlyList<CourseControl> controls,
         SqliteTransaction? transaction = null)
     {
         name = Required(name, "Введіть назву дистанції.");
-        controls = NormalizeControls(controls);
+        var (codes, names) = SerializeControls(controls);
         using var command = Command(connection, """
-            INSERT INTO courses(competition_id, name, controls) VALUES ($event, $name, $controls)
+            INSERT INTO courses(competition_id, name, controls, control_names) VALUES ($event, $name, $codes, $names)
             ON CONFLICT(competition_id, name) DO NOTHING
             RETURNING id
-            """, ("$event", eventId), ("$name", name), ("$controls", controls));
+            """, ("$event", eventId), ("$name", name), ("$codes", codes), ("$names", names));
         command.Transaction = transaction;
         return (long?)command.ExecuteScalar() ?? throw new RegistrationException("Дистанція з такою назвою вже є.");
     }
 
     public void UpdateCourse(long eventId, long courseId, string name, string controls)
+        => UpdateCourse(eventId, courseId, name, ParseControls(controls));
+
+    internal void UpdateCourse(long eventId, long courseId, string name, IReadOnlyList<CourseControl> controls)
     {
         using var connection = Open();
         UpdateCourse(connection, eventId, courseId, name, controls);
         NotifyResultsChanged(eventId);
     }
 
-    private static void UpdateCourse(SqliteConnection connection, long eventId, long courseId, string name, string controls,
+    private static void UpdateCourse(SqliteConnection connection, long eventId, long courseId, string name, IReadOnlyList<CourseControl> controls,
         SqliteTransaction? transaction = null)
     {
         name = Required(name, "Введіть назву дистанції.");
-        controls = NormalizeControls(controls);
+        var (codes, names) = SerializeControls(controls);
         using var command = Command(connection, """
-            UPDATE courses SET name = $name, controls = $controls
+            UPDATE courses SET name = $name, controls = $codes, control_names = $names
             WHERE competition_id = $event AND id = $course
-            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$controls", controls));
+            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$codes", codes), ("$names", names));
         command.Transaction = transaction;
         try
         {
@@ -444,19 +465,26 @@ public sealed partial class EventStore
 
     private static string Clean(string? value) => value?.Trim() ?? "";
 
-    private static string NormalizeControls(string controls)
+    internal static CourseControl[] ParseControls(string controls)
     {
         var codes = controls.Split([' ', '\t', '\n', '\r', ',', ';'], StringSplitOptions.RemoveEmptyEntries);
-        var normalized = new string[codes.Length];
-        for (var index = 0; index < codes.Length; index++)
+        return codes.Select(text =>
         {
-            if (!int.TryParse(codes[index], NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0)
-                throw new RegistrationException("Кожен код КП має бути цілим додатним числом.");
+            var code = CourseControl.ParseCode(text) ?? throw new RegistrationException("Кожен код КП має бути цілим додатним числом.");
+            return new CourseControl(CourseControl.FormatCode(code), code);
+        }).ToArray();
+    }
 
-            normalized[index] = value.ToString(CultureInfo.InvariantCulture);
-        }
+    private static (string Codes, string? Names) SerializeControls(IReadOnlyList<CourseControl> controls)
+    {
+        if (controls.Count == 0)
+            throw new RegistrationException("Введіть коди КП у порядку проходження, наприклад 31 42 56.");
+        if (controls.Any(control => control.Code <= 0 || string.IsNullOrWhiteSpace(control.Name)))
+            throw new RegistrationException("Для кожного КП введіть назву та цілий додатний код станції.");
 
-        return Required(string.Join(' ', normalized), "Введіть коди КП у порядку проходження, наприклад 31 42 56.");
+        var codes = controls.Select(control => CourseControl.FormatCode(control.Code)).ToArray();
+        var names = controls.Select(control => control.Name.Trim()).ToArray();
+        return (string.Join(' ', codes), names.SequenceEqual(codes) ? null : JsonSerializer.Serialize(names));
     }
 
     private static string Required(string value, string message) =>

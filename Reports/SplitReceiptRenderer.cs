@@ -41,11 +41,10 @@ internal static class SplitReceiptRenderer
         y += 14;
         foreach (var row in receipt.Rows)
         {
-            Cell(row.Control, Margin, body);
             Cell(row.Elapsed ?? "-", 91, body, SKTextAlign.Right);
             Cell(row.Split ?? "-", 134, body, SKTextAlign.Right);
             Cell(row.Issue ?? "", 142, body);
-            y += 12;
+            WriteWrapped(row.Control, body, 12, 40);
         }
 
         var height = (float)Math.Ceiling((y + Margin) / PointsPerMm) * PointsPerMm;
@@ -76,7 +75,7 @@ internal static class SplitReceiptRenderer
             y += 7;
         }
 
-        void WriteWrapped(string value, SKFont font, float lineHeight)
+        void WriteWrapped(string value, SKFont font, float lineHeight, float maxWidth = Width - Margin * 2)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return;
@@ -84,7 +83,7 @@ internal static class SplitReceiptRenderer
             var remaining = value.AsSpan().Trim();
             while (!remaining.IsEmpty)
             {
-                var length = font.BreakText(remaining, Width - Margin * 2, out _);
+                var length = font.BreakText(remaining, maxWidth, out _);
                 var end = length == remaining.Length ? length : remaining[..length].LastIndexOf(' ');
                 if (end <= 0)
                     end = Math.Max(1, length);

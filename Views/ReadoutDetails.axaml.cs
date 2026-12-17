@@ -38,9 +38,8 @@ public partial class ReadoutDetails : UserControl
         else if (elapsed == TimeSpan.Zero)
             issues.Add("Старт і фініш мають однаковий час");
 
-        var missing = rows.Where(row => row.Match == PunchMatch.Missing).Select(row => row.ExpectedCode).ToArray();
-        var outOfOrder = rows.Where(row => row.Match == PunchMatch.OutOfOrder && row.ExpectedCode.HasValue)
-            .Select(row => row.ExpectedCode).ToArray();
+        var missing = rows.Where(row => row.Match == PunchMatch.Missing).Select(row => row.ExpectedName).ToArray();
+        var outOfOrder = rows.Where(row => row.Match == PunchMatch.OutOfOrder).Select(row => row.ExpectedName).OfType<string>().ToArray();
         if (missing.Length > 0)
             issues.Add($"Пропущено КП {string.Join(", ", missing)}");
         if (outOfOrder.Length > 0)
@@ -92,7 +91,7 @@ public partial class ReadoutDetails : UserControl
 
 internal sealed record PunchComparisonRow(PunchComparison Comparison)
 {
-    public string Expected => Comparison.ExpectedCode?.ToString(CultureInfo.InvariantCulture) ?? "—";
+    public string Expected => Comparison.ExpectedName ?? "—";
     public string Recorded => Comparison.Punch is { } punch ? $"{punch.Code} · {ReadoutDetails.FormatTime(punch.Time)}" : "—";
     public string Status => Comparison.Match switch
     {

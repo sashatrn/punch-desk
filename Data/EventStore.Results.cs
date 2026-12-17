@@ -66,7 +66,7 @@ public sealed partial class EventStore
 
             using var command = Command(connection, """
                 SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
-                       g.id, g.name, c.id, c.name, c.controls, r.start_at, r.finish_at,
+                       g.id, g.name, c.id, c.name, c.controls, c.control_names, r.start_at, r.finish_at,
                        s.readout_id IS NOT NULL, punch.code, punch.punched_at
                 FROM card_readouts r
                 JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
@@ -85,15 +85,15 @@ public sealed partial class EventStore
                 var id = rows.GetInt64(0);
                 if (readout?.Id != id)
                 {
-                    var course = new Course(rows.GetInt64(6), rows.GetString(7), rows.GetString(8));
+                    var course = ReadCourse(rows, 6);
                     readout = new ResultReadout(id, rows.GetInt64(1), rows.GetString(2), rows.GetString(3),
-                        rows.GetInt64(4), rows.GetString(5), course, ReadTimestamp(rows, 9), ReadTimestamp(rows, 10),
-                        rows.GetBoolean(11), []);
+                        rows.GetInt64(4), rows.GetString(5), course, ReadTimestamp(rows, 10), ReadTimestamp(rows, 11),
+                        rows.GetBoolean(12), []);
                     readouts.Add(readout);
                 }
 
-                if (!rows.IsDBNull(12))
-                    readout.Punches.Add(new CardPunch(rows.GetInt32(12), ReadTimestamp(rows, 13)));
+                if (!rows.IsDBNull(13))
+                    readout.Punches.Add(new CardPunch(rows.GetInt32(13), ReadTimestamp(rows, 14)));
             }
         }
 

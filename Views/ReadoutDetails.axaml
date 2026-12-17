@@ -39,7 +39,7 @@
             <DataTemplate x:DataType="views:PunchComparisonRow">
               <Border BorderBrush="#E9F0EA" BorderThickness="0,0,0,1" Padding="6,5">
                 <Grid ColumnDefinitions="70,*,110" ColumnSpacing="5">
-                  <TextBlock Text="{Binding Expected}" />
+                  <TextBlock Text="{Binding Expected}" TextWrapping="Wrap" />
                   <TextBlock Grid.Column="1" Text="{Binding Recorded}" TextWrapping="Wrap" />
                   <TextBlock Grid.Column="2" Text="{Binding Status}" TextWrapping="Wrap" Classes.error="{Binding IsIssue}" />
                 </Grid>

@@ -4,7 +4,7 @@ namespace PunchDesk.Data;
 
 internal sealed record CourseImportTarget(Course Course, bool HasReadouts);
 
-internal sealed record CourseImportChange(string Name, string Controls, CourseImportTarget? Replace = null);
+internal sealed record CourseImportChange(string Name, IReadOnlyList<CourseControl> Controls, CourseImportTarget? Replace = null);
 
 internal sealed record CourseImportResult(int Added, int Replaced, int GroupsAdded = 0, int GroupConflicts = 0);
 
@@ -99,7 +99,7 @@ public sealed partial class EventStore
         SqliteTransaction? transaction = null)
     {
         using var command = Command(connection, """
-            SELECT c.id, c.name, c.controls, EXISTS(
+            SELECT c.id, c.name, c.controls, c.control_names, EXISTS(
                 SELECT 1
                 FROM race_classes g
                 JOIN participants p ON p.competition_id = g.competition_id AND p.class_id = g.id
@@ -112,7 +112,7 @@ public sealed partial class EventStore
         using var rows = command.ExecuteReader();
         var courses = new List<CourseImportTarget>();
         while (rows.Read())
-            courses.Add(new CourseImportTarget(new Course(rows.GetInt64(0), rows.GetString(1), rows.GetString(2)), rows.GetBoolean(3)));
+            courses.Add(new CourseImportTarget(ReadCourse(rows, 0), rows.GetBoolean(4)));
 
         return courses;
     }

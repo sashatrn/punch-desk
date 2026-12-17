@@ -1,10 +1,12 @@
-using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 
 namespace PunchDesk.Data;
 
-internal sealed record IofCourse(string Name, string Controls, string? Race, string? Issue = null);
+internal sealed record IofCourse(string Name, IReadOnlyList<string> ControlNames, string? Race, string? Issue = null)
+{
+    internal string Controls => string.Join(' ', ControlNames);
+}
 
 internal sealed record IofCourseFile(IReadOnlyList<IofCourse> Courses, bool HasClassAssignments);
 
@@ -56,7 +58,7 @@ internal static class IofCourseImport
     {
         var name = course.Element(Iof + "Name")?.Value.Trim();
         if (string.IsNullOrEmpty(name))
-            return new IofCourse($"Дистанція №{number}", "", race, "У файлі бракує назви.");
+            return new IofCourse($"Дистанція №{number}", [], race, "У файлі бракує назви.");
 
         var codes = new List<string>();
         foreach (var point in course.Elements(Iof + "CourseControl"))
@@ -81,14 +83,11 @@ internal static class IofCourseImport
             if (point.Element(Iof + "Score") is not null)
                 return Invalid("Дистанція містить нарахування балів за КП.");
 
-            if (!int.TryParse(ids[0], NumberStyles.None, CultureInfo.InvariantCulture, out var code) || code <= 0)
-                return Invalid($"Код КП «{ids[0]}» має бути цілим додатним числом.");
-
-            codes.Add(code.ToString(CultureInfo.InvariantCulture));
+            codes.Add(CourseControl.ParseCode(ids[0]) is { } code ? CourseControl.FormatCode(code) : ids[0]);
         }
 
-        return codes.Count == 0 ? Invalid("Дистанція не містить жодного КП.") : new IofCourse(name, string.Join(' ', codes), race);
+        return codes.Count == 0 ? Invalid("Дистанція не містить жодного КП.") : new IofCourse(name, codes, race);
 
-        IofCourse Invalid(string issue) => new(name, "", race, issue);
+        IofCourse Invalid(string issue) => new(name, [], race, issue);
     }
 }
