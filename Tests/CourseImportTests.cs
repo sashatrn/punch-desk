@@ -298,7 +298,7 @@ public sealed class CourseImportTests : IDisposable
             var missing = Assert.Single(CourseCheck.Compare(course, partial), comparison => comparison.Match == PunchMatch.Missing);
             Assert.Equal("92Т", new PunchComparisonRow(missing).Expected);
             var incomplete = Assert.Single(reopened.GetReadouts(race.Id), row => row.Id == partialId);
-            Assert.Contains(SplitReceipt.From(race, incomplete, course, partial).Rows, row => row.Control == "92Т" && row.Issue == "Пропущено");
+            Assert.Contains(SplitReceipt.From(race, incomplete, course, partial).Rows, row => row.ControlLabel == "92Т\u00a0×");
 
             var edit = new CourseDialog(reopened, race.Id, course, copy: false);
             var editing = edit.ShowDialog<bool>(window);

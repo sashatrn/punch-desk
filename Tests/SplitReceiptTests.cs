@@ -23,10 +23,32 @@ public sealed class SplitReceiptTests : IDisposable
         Assert.Equal("Помилки на дистанції", sample.Status);
         Assert.Equal("23:34", sample.Elapsed);
         Assert.Equal(new SplitReceipt.Row("33", "01:14", "01:14", null), sample.Rows[0]);
-        Assert.Equal("Зайва відмітка", Assert.Single(sample.Rows, row => row.Control == "47").Issue);
-        Assert.Equal(new SplitReceipt.Row("46", null, null, "Пропущено"), Assert.Single(sample.Rows, row => row.Control == "46"));
+        Assert.Contains(sample.Rows, row => row.ControlLabel == "47\u00a0+");
+        Assert.Equal(new SplitReceipt.Row("46", null, null, PunchMatch.Missing), Assert.Single(sample.Rows, row => row.Control == "46"));
+        Assert.Contains(sample.Rows, row => row.ControlLabel == "46\u00a0×");
+        Assert.Equal("×\u00a0—\u00a0пропущений КП    +\u00a0—\u00a0зайва відмітка", sample.Legend);
         Assert.Null(Assert.Single(sample.Rows, row => row.Control == "41").Split);
         Assert.Equal(new SplitReceipt.Row("Фініш", "23:34", "03:24", null), sample.Rows[^1]);
+    }
+
+    [Fact]
+    public void OutOfOrderMarkIsExplainedOnceAndCleanReceiptHasNoLegend()
+    {
+        var competition = new Competition(1, "Старт", new DateOnly(2027, 4, 17));
+        var course = new Course(1, "Середня", "31 42 45 46");
+        var start = new DateTimeOffset(2027, 4, 17, 12, 0, 0, TimeSpan.Zero);
+        var finish = start.AddMinutes(10);
+        var readout = new CardReadout(1, 101, finish, start, finish, 1, "Коваль Ірина", "Ж21", course.Id, 4);
+
+        var outOfOrder = SplitReceipt.From(competition, readout, course, Punches([31, 45, 46, 42]));
+        Assert.Equal(2, outOfOrder.Rows.Count(row => row.ControlLabel == "42\u00a0!"));
+        Assert.Equal("!\u00a0—\u00a0поза порядком", outOfOrder.Legend);
+
+        var clean = SplitReceipt.From(competition, readout, course, Punches([31, 42, 45, 46]));
+        Assert.All(clean.Rows, row => Assert.Equal(row.Control, row.ControlLabel));
+        Assert.Empty(clean.Legend);
+
+        CardPunch[] Punches(int[] codes) => codes.Select((code, index) => new CardPunch(code, start.AddMinutes(index + 1))).ToArray();
     }
 
     [Fact]
@@ -51,7 +73,7 @@ public sealed class SplitReceiptTests : IDisposable
         var readout = new CardReadout(1, 101, finish, start, finish, 1, "Коваль Ірина", "Ж21", course.Id, punches.Length);
         var rows = SplitReceipt.From(competition, readout, course, punches, points).Rows.ToDictionary(row => row.Control);
 
-        Assert.Equal("Зайва відмітка", rows["33"].Issue);
+        Assert.Equal("33\u00a0+", rows["33"].ControlLabel);
         Assert.Equal("9:00", rows["33"].Pace);
         Assert.Equal("4:30", rows["42"].Pace);
         Assert.Null(rows["45"].Pace);

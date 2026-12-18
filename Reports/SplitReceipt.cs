@@ -6,7 +6,21 @@ namespace PunchDesk.Reports;
 internal sealed record SplitReceipt(string Competition, string Participant, string ClassAndCourse, int Chip,
     string Start, string Finish, string? Elapsed, string Status, bool IsTest, IReadOnlyList<SplitReceipt.Row> Rows)
 {
-    internal sealed record Row(string Control, string? Elapsed, string? Split, string? Issue, string? Pace = null);
+    private static readonly (PunchMatch Issue, string Mark, string Description)[] Marks =
+    [
+        (PunchMatch.Missing, "×", "пропущений КП"),
+        (PunchMatch.Extra, "+", "зайва відмітка"),
+        (PunchMatch.OutOfOrder, "!", "поза порядком")
+    ];
+
+    internal sealed record Row(string Control, string? Elapsed, string? Split, PunchMatch? Issue, string? Pace = null)
+    {
+        internal string ControlLabel => Array.Find(Marks, entry => entry.Issue == Issue).Mark is { } mark
+            ? $"{Control}\u00a0{mark}" : Control;
+    }
+
+    internal string Legend => string.Join("    ", Marks.Where(mark => Rows.Any(row => row.Issue == mark.Issue))
+        .Select(mark => $"{mark.Mark}\u00a0—\u00a0{mark.Description}"));
 
     internal static SplitReceipt From(Competition competition, CardReadout readout, Course? course, IReadOnlyList<CardPunch> punches,
         IReadOnlyList<ControlPoint>? controlPoints = null)
@@ -25,13 +39,6 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
         foreach (var comparison in assessment.Comparison)
         {
             var time = comparison.Punch?.Time;
-            var issue = comparison.Match switch
-            {
-                PunchMatch.Missing => "Пропущено",
-                PunchMatch.Extra => "Зайва відмітка",
-                PunchMatch.OutOfOrder => "Поза порядком",
-                _ => null
-            };
             var onCourse = comparison.Match is PunchMatch.Matched or PunchMatch.Recorded;
             string? pace = null;
             if (comparison.Punch is { } punch)
@@ -42,7 +49,8 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
                 previousPunch = punch;
             }
             rows.Add(new Row(comparison.ExpectedName ?? CourseControl.FormatCode(comparison.Punch!.Code),
-                Duration(time - readout.Start), onCourse ? Duration(time - previous) : null, issue, pace));
+                Duration(time - readout.Start), onCourse ? Duration(time - previous) : null,
+                onCourse ? null : comparison.Match, pace));
             if (onCourse || comparison.ExpectedCode.HasValue)
                 previous = onCourse ? time : null;
         }
