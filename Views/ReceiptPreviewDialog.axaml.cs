@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
+using Microsoft.Data.Sqlite;
+using PunchDesk.Data;
 using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
@@ -10,18 +12,19 @@ public partial class ReceiptPreviewDialog : Window
     private readonly ReceiptPrintout _receipt;
     private readonly IReceiptPrinter? _printer;
     private readonly string? _printerName;
+    private readonly Func<ReceiptPrintout>? _refreshReceipt;
+    private Bitmap? _image;
 
-    internal ReceiptPreviewDialog(ReceiptPrintout receipt, IReceiptPrinter? printer = null, string? printerName = null)
+    internal ReceiptPreviewDialog(ReceiptPrintout receipt, IReceiptPrinter? printer = null, string? printerName = null,
+        Func<ReceiptPrintout>? refreshReceipt = null)
     {
         _receipt = receipt;
         _printer = printer;
         _printerName = printerName;
+        _refreshReceipt = refreshReceipt;
         InitializeComponent();
-        using var preview = new MemoryStream(receipt.PreviewPng);
-        var image = new Bitmap(preview);
-        ReceiptImage.Width = receipt.WidthMm * 96 / 25.4;
-        ReceiptImage.Source = image;
-        Closed += (_, _) => image.Dispose();
+        ShowReceipt(receipt);
+        Closed += (_, _) => _image?.Dispose();
 
         if (printer is not null)
         {
@@ -33,6 +36,16 @@ public partial class ReceiptPreviewDialog : Window
         }
     }
 
+    private void ShowReceipt(ReceiptPrintout receipt)
+    {
+        using var preview = new MemoryStream(receipt.PreviewPng);
+        var image = new Bitmap(preview);
+        ReceiptImage.Width = receipt.WidthMm * 96 / 25.4;
+        ReceiptImage.Source = image;
+        _image?.Dispose();
+        _image = image;
+    }
+
     private async void PrintReceipt(object? sender, RoutedEventArgs e)
     {
         if (!PrintReceiptButton.IsEnabled || _printer is not { IsSupported: true } || _printerName is not { } printerName)
@@ -42,10 +55,13 @@ public partial class ReceiptPreviewDialog : Window
         PrinterStatus.Text = $"Надсилання чека до «{printerName}»…";
         try
         {
-            await _printer.PrintAsync(printerName, _receipt);
+            var receipt = _refreshReceipt?.Invoke() ?? _receipt;
+            if (_refreshReceipt is not null)
+                ShowReceipt(receipt);
+            await _printer.PrintAsync(printerName, receipt);
             PrinterStatus.Text = $"Чек передано в чергу «{printerName}».";
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or RegistrationException or SqliteException)
         {
             PrinterStatus.Text = $"Не вдалося надіслати чек до «{printerName}». {error.Message}";
         }

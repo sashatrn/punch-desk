@@ -25,6 +25,7 @@ internal static class SplitReceiptRenderer
         using var body = new SKFont(regular, 9);
         using var emphasis = new SKFont(bold, 9);
         using var heading = new SKFont(bold, 12);
+        using var footer = new SKFont(regular, 8);
         using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = true, StrokeWidth = .65f };
         using var recording = new SKPictureRecorder();
         var canvas = recording.BeginRecording(new SKRect(0, 0, Width, int.MaxValue));
@@ -63,6 +64,25 @@ internal static class SplitReceiptRenderer
             y += 3;
             WriteWrapped("Темп між фактичними відмітками по прямій", body, 12);
         }
+        if (receipt.Standings is { } standings)
+        {
+            Rule();
+            WriteWrapped($"{standings.Group} · Станом на {standings.AsOf}", body, 12);
+            WriteWrapped($"Місце зараз: {standings.Place?.ToString() ?? "—"}", emphasis, 14);
+            if (standings.Leaders.Count > 0)
+            {
+                y += 3;
+                WriteWrapped("Перші 3 у групі", emphasis, 12);
+                foreach (var leader in standings.Leaders)
+                {
+                    NumberCell(leader.Time, Width - Margin, 40);
+                    WriteWrapped($"{leader.Place}  {leader.Name}", body, 12, Width - Margin * 2 - 46);
+                }
+            }
+        }
+        y += 8;
+        Cell("Зроблено у Відмітка", Width / 2, footer, SKTextAlign.Center);
+        y += 10;
 
         var height = (float)Math.Ceiling((y + Margin) / PointsPerMm) * PointsPerMm;
         using var picture = recording.EndRecording();

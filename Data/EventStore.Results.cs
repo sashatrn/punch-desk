@@ -46,7 +46,12 @@ public sealed partial class EventStore
         _ => throw new RegistrationException($"Невідоме правило нарахування балів «{code}».")
     };
 
-    internal ResultSnapshot? GetResults(long eventId)
+    internal ResultSnapshot? GetResults(long eventId) => GetResults(eventId, null);
+
+    internal ResultGroup? GetParticipantGroupResults(long eventId, long participantId) =>
+        GetResults(eventId, participantId)?.Groups.SingleOrDefault();
+
+    private ResultSnapshot? GetResults(long eventId, long? participantId)
     {
         Competition competition;
         var readouts = new List<ResultReadout>();
@@ -76,8 +81,11 @@ public sealed partial class EventStore
                 LEFT JOIN simulated_readouts s ON s.readout_id = r.id
                 LEFT JOIN card_punches punch ON punch.readout_id = r.id
                 WHERE r.competition_id = $event AND r.is_deleted = 0
+                    AND ($participant IS NULL OR g.id = (
+                        SELECT class_id FROM participants WHERE competition_id = $event AND id = $participant
+                    ))
                 ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
-                """, ("$event", eventId));
+                """, ("$event", eventId), ("$participant", participantId));
             command.Transaction = transaction;
             using var rows = command.ExecuteReader();
             ResultReadout? readout = null;

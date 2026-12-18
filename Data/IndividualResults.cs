@@ -10,7 +10,10 @@ internal sealed record ResultSnapshot(Competition Competition, bool HasSimulated
 internal sealed record ResultGroup(string Name, IReadOnlyList<IndividualResult> Rows);
 
 internal sealed record IndividualResult(string Name, string Club, ReadoutStatus Status, TimeSpan? Elapsed,
-    int? Place = null, TimeSpan? Behind = null, int? Points = null);
+    int? Place = null, TimeSpan? Behind = null, int? Points = null)
+{
+    internal long ParticipantId { get; init; }
+}
 
 internal static class IndividualResults
 {
@@ -53,7 +56,10 @@ internal static class IndividualResults
     private static IndividualResult Evaluate(ResultReadout readout)
     {
         var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches);
-        return new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed);
+        return new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed)
+        {
+            ParticipantId = readout.ParticipantId
+        };
     }
 
     private static int? CalculatePoints(ResultScoring scoring, TimeSpan leader, TimeSpan elapsed) => scoring switch

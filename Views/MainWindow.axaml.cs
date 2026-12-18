@@ -32,13 +32,14 @@ public partial class MainWindow : Window
     }
 
     internal MainWindow(EventStore store, Func<string, ISiTransport> openSiPort, Func<string[]> getSiPorts,
-        Func<int, Task<bool>>? playRentedChipPrompt = null, IReceiptPrinter? receiptPrinter = null)
+        Func<int, Task<bool>>? playRentedChipPrompt = null, IReceiptPrinter? receiptPrinter = null, TimeProvider? receiptClock = null)
     {
         _store = store;
         _openSiPort = openSiPort;
         _getSiPorts = getSiPorts;
         _playRentedChipPrompt = playRentedChipPrompt ?? RentedChipPrompt.PlayAsync;
         _receiptPrinter = receiptPrinter ?? new CupsReceiptPrinter();
+        _receiptClock = receiptClock ?? TimeProvider.System;
         InitializeComponent();
         InitializeReaderPreferences();
         InitializeReceiptPrinting();

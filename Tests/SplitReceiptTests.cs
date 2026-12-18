@@ -111,6 +111,49 @@ public sealed class SplitReceiptTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ReceiptStandingsUseTheLiveGroupOrderAndIdentifyParticipantsById()
+    {
+        var store = new EventStore(Path.Combine(_directory.FullName, "standings.db"));
+        var eventId = store.AddCompetition("Тест", new DateOnly(2027, 4, 17));
+        store.AddCourse(eventId, "Середня", "31");
+        var courseId = Assert.Single(store.GetCourses(eventId)).Id;
+        store.AddClass(eventId, "Ж21", courseId);
+        store.AddClass(eventId, "Ж35", courseId);
+        store.AddParticipants(eventId,
+        [
+            Participant("Коваль", "Ірина", 101), Participant("Коваль", "Ірина", 102), Participant("Бондар", "Ірина", 103),
+            Participant("Марчук", "Олена", 104), Participant("Лисенко", "Надія", 105), Participant("Олійник", "Софія", 201, "Ж35")
+        ]);
+        var start = new DateTimeOffset(2027, 4, 17, 12, 0, 0, TimeSpan.Zero);
+        AddReadout(101, 18);
+        AddReadout(102, 10);
+        AddReadout(103, 10);
+        AddReadout(104, 15);
+        AddReadout(105, 8, 45);
+        AddReadout(201, 7);
+
+        var participant = Assert.Single(store.GetParticipants(eventId), row => row.Chip == "101");
+        var group = store.GetParticipantGroupResults(eventId, participant.Id)!;
+        var standings = SplitReceipt.CurrentStandings.From(group, participant.Id, start.AddMinutes(20));
+        Assert.Equal("Ж21", standings.Group);
+        Assert.Equal("12:20:00", standings.AsOf);
+        Assert.Equal(4, standings.Place);
+        Assert.Equal([1, 1, 3], standings.Leaders.Select(leader => leader.Place));
+        Assert.Equal(["Бондар Ірина", "Коваль Ірина", "Марчук Олена"], standings.Leaders.Select(leader => leader.Name));
+        var liveGroup = Assert.Single(store.GetResults(eventId)!.Groups, item => item.Name == standings.Group);
+        Assert.Equal(liveGroup.Rows.ToArray(), group.Rows.ToArray());
+
+        static ParticipantRow Participant(string family, string given, int chip, string group = "Ж21") => new()
+        { FamilyName = family, GivenName = given, Chip = chip.ToString(), ClassName = group };
+
+        void AddReadout(int chip, int minutes, int code = 31)
+        {
+            var finish = start.AddMinutes(minutes);
+            store.AddReadout(eventId, new CardReadoutInput(chip, finish, start, finish, [new(code, start.AddMinutes(2))]));
+        }
+    }
+
     [AvaloniaFact]
     public async Task SettingsSaveThePrinterAndPreviewTheSameSampleSentForTestPrint()
     {
@@ -123,6 +166,10 @@ public sealed class SplitReceiptTests : IDisposable
         {
             Click(window, "SettingsNav");
             await FlushUi();
+            var standings = window.FindControl<CheckBox>("ReceiptStandingsEnabled")!;
+            Assert.True(standings.IsChecked);
+            standings.IsChecked = false;
+            Assert.Equal(new ReceiptPrintPreferences(IncludeStandings: false), new EventStore(path).GetReceiptPrintPreferences());
             Click(window, "PreviewReceiptButton");
             var dialog = Assert.Single(window.OwnedWindows.OfType<ReceiptPreviewDialog>());
             Assert.NotNull(dialog.FindControl<Image>("ReceiptImage")!.Source);
@@ -135,12 +182,18 @@ public sealed class SplitReceiptTests : IDisposable
             window.FindControl<ComboBox>("ReceiptPrinterPicker")!.SelectedItem = "GEOS_RP_3101";
             await FlushUi();
             Assert.True(printButton.IsEnabled);
-            Assert.Equal(new ReceiptPrintPreferences("GEOS_RP_3101"), new EventStore(path).GetReceiptPrintPreferences());
+            Assert.Equal(new ReceiptPrintPreferences("GEOS_RP_3101", IncludeStandings: false), new EventStore(path).GetReceiptPrintPreferences());
             Click(window, "PrintTestReceiptButton");
             var job = Assert.Single(printer.Jobs);
             Assert.Equal("GEOS_RP_3101", job.Printer);
             Assert.Equal(80, job.Receipt.WidthMm);
+            Assert.Equal(SplitReceiptRenderer.Render(SplitReceipt.Sample()).PreviewPng, job.Receipt.PreviewPng);
             Assert.Contains("передано в чергу", window.FindControl<TextBlock>("ReceiptPrinterStatus")!.Text);
+            standings.IsChecked = true;
+            Click(window, "PrintTestReceiptButton");
+            var withStandings = printer.Jobs[1].Receipt;
+            Assert.Equal(SplitReceiptRenderer.Render(SplitReceipt.Sample(includeStandings: true)).PreviewPng, withStandings.PreviewPng);
+            Assert.True(withStandings.HeightMm > job.Receipt.HeightMm);
         }
         finally
         {
@@ -148,25 +201,37 @@ public sealed class SplitReceiptTests : IDisposable
         }
     }
 
-    [Fact]
-    public void ExistingPrinterSettingsMigrateWithAutoPrintOffAndKeepTheChoiceOnPrinterChange()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExistingPrinterSettingsMigrateWithStandingsOnAndKeepChoicesOnPrinterChange(bool hasAutoPrint)
     {
         var path = Path.Combine(_directory.FullName, "print.db");
         var store = new EventStore(path);
-        store.SaveReceiptPrinter("GEOS_RP_3101");
         using (var connection = new SqliteConnection($"Data Source={path}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "ALTER TABLE print_preferences DROP COLUMN auto_print";
+            command.CommandText = """
+                DROP TABLE print_preferences;
+                CREATE TABLE print_preferences (id INTEGER PRIMARY KEY, printer_name TEXT NOT NULL);
+                INSERT INTO print_preferences VALUES (1, 'GEOS_RP_3101');
+                """;
             command.ExecuteNonQuery();
+            if (hasAutoPrint)
+            {
+                command.CommandText = "ALTER TABLE print_preferences ADD COLUMN auto_print INTEGER NOT NULL DEFAULT 1";
+                command.ExecuteNonQuery();
+            }
         }
 
         store = new EventStore(path);
-        Assert.Equal(new ReceiptPrintPreferences("GEOS_RP_3101"), store.GetReceiptPrintPreferences());
+        Assert.Equal(new ReceiptPrintPreferences("GEOS_RP_3101", AutoPrint: hasAutoPrint), store.GetReceiptPrintPreferences());
         store.SetReceiptAutoPrint(true);
+        store.SetReceiptStandings(false);
         store.SaveReceiptPrinter("OtherPrinter");
-        Assert.Equal(new ReceiptPrintPreferences("OtherPrinter", AutoPrint: true), new EventStore(path).GetReceiptPrintPreferences());
+        Assert.Equal(new ReceiptPrintPreferences("OtherPrinter", AutoPrint: true, IncludeStandings: false),
+            new EventStore(path).GetReceiptPrintPreferences());
     }
 
     [AvaloniaTheory]
@@ -181,9 +246,9 @@ public sealed class SplitReceiptTests : IDisposable
         var receipt = SplitReceipt.From(competition, older, course, store.GetReadoutPunches(competition.Id, older.Id),
             store.GetControlPoints(competition.Id));
         Assert.Equal("7:12", Assert.Single(receipt.Rows, row => row.Control == "42").Pace);
-        var expected = SplitReceiptRenderer.Render(receipt);
+        var clock = new ReceiptTestClock(new DateTimeOffset(2027, 4, 17, 12, 35, 0, TimeSpan.Zero));
         var printer = new TestPrinter { FailNextJob = true };
-        var window = new MainWindow(store, _ => throw new InvalidOperationException(), () => [], receiptPrinter: printer);
+        var window = new MainWindow(store, _ => throw new InvalidOperationException(), () => [], receiptPrinter: printer, receiptClock: clock);
         window.Show();
         try
         {
@@ -216,10 +281,22 @@ public sealed class SplitReceiptTests : IDisposable
             Assert.Empty(printer.Jobs);
             Assert.Contains("Не вдалося надіслати чек", dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
             Assert.True(dialog.FindControl<Button>("PrintReceiptButton")!.IsEnabled);
+            var beforePrint = dialog.FindControl<Image>("ReceiptImage")!.Source;
+            var participantId = older.ParticipantId!.Value;
+            Assert.Null(Assert.Single(store.GetParticipantGroupResults(competition.Id, participantId)!.Rows).Place);
+            store.AddReadout(competition.Id, new CardReadoutInput(older.Chip, older.ReceivedAt.AddHours(1), older.Start,
+                older.Start!.Value.AddMinutes(20), store.GetReadoutPunches(competition.Id, older.Id)));
+            clock.Now = clock.Now.AddMinutes(2);
+
             Click(dialog, "PrintReceiptButton");
             var job = Assert.Single(printer.Jobs);
             Assert.Equal("GEOS_RP_3101", job.Printer);
+            var expected = SplitReceiptRenderer.Render(receipt with
+            {
+                Standings = new SplitReceipt.CurrentStandings("Ж21", "12:37:00", 1, [new(1, "Коваль Ірина", "20:00")])
+            });
             Assert.Equal(expected.PreviewPng, job.Receipt.PreviewPng);
+            Assert.NotSame(beforePrint, dialog.FindControl<Image>("ReceiptImage")!.Source);
             Assert.Contains("передано в чергу", dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
             dialog.Close();
         }
@@ -299,4 +376,11 @@ public sealed class SplitReceiptTests : IDisposable
             return Task.CompletedTask;
         }
     }
+}
+
+internal sealed class ReceiptTestClock(DateTimeOffset now) : TimeProvider
+{
+    internal DateTimeOffset Now { get; set; } = now;
+    public override DateTimeOffset GetUtcNow() => Now.ToUniversalTime();
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 }

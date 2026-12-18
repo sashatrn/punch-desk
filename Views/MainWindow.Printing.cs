@@ -8,6 +8,7 @@ namespace PunchDesk.Views;
 public partial class MainWindow
 {
     private readonly IReceiptPrinter _receiptPrinter;
+    private readonly TimeProvider _receiptClock;
     private ReceiptPrintPreferences _receiptPrintPreferences = new();
     private ReceiptPrintout? _sampleReceipt;
     private bool _loadingReceiptPrinters;
@@ -18,6 +19,8 @@ public partial class MainWindow
         _receiptPrintPreferences = _store.GetReceiptPrintPreferences();
         AutomaticReceiptPrintEnabled.IsChecked = _receiptPrintPreferences.AutoPrint;
         AutomaticReceiptPrintEnabled.IsCheckedChanged += (_, _) => SaveAutomaticReceiptPrinting();
+        ReceiptStandingsEnabled.IsChecked = _receiptPrintPreferences.IncludeStandings;
+        ReceiptStandingsEnabled.IsCheckedChanged += (_, _) => SaveReceiptStandings();
         InitializeAutomaticReceiptQueue();
         UpdateReceiptPrinterControls();
     }
@@ -83,10 +86,27 @@ public partial class MainWindow
             AutomaticReceiptPrintEnabled.IsChecked = _receiptPrintPreferences.AutoPrint;
     }
 
+    private void SaveReceiptStandings()
+    {
+        var enabled = ReceiptStandingsEnabled.IsChecked == true;
+        if (enabled == _receiptPrintPreferences.IncludeStandings)
+            return;
+
+        if (Run(() => _store.SetReceiptStandings(enabled)))
+        {
+            _receiptPrintPreferences = _receiptPrintPreferences with { IncludeStandings = enabled };
+            _sampleReceipt = null;
+        }
+        else
+            ReceiptStandingsEnabled.IsChecked = _receiptPrintPreferences.IncludeStandings;
+    }
+
+    private ReceiptPrintout GetSampleReceipt() => _sampleReceipt ??=
+        SplitReceiptRenderer.Render(SplitReceipt.Sample(_receiptPrintPreferences.IncludeStandings));
+
     private async void PreviewReceipt(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
     {
-        var receipt = _sampleReceipt ??= SplitReceiptRenderer.Render(SplitReceipt.Sample());
-        await new ReceiptPreviewDialog(receipt).ShowDialog(this);
+        await new ReceiptPreviewDialog(GetSampleReceipt()).ShowDialog(this);
     });
 
     private async void PrintJournalSplits(object? sender, RoutedEventArgs e)
@@ -109,21 +129,33 @@ public partial class MainWindow
 
         return ShowRegistrationDialog(async () =>
         {
-            var readout = _store.GetReadout(competition.Id, selected.Id);
-            if (readout is null || readout.ParticipantId != selected.ParticipantId)
-                throw new RegistrationException("Зчитку змінено або видалено. Оновіть вибір у журналі.");
+            var includeStandings = _receiptPrintPreferences.IncludeStandings;
+            await new ReceiptPreviewDialog(Render(), _receiptPrinter, _receiptPrintPreferences.PrinterName,
+                includeStandings ? Render : null).ShowDialog(this);
 
-            var receipt = RenderReadoutReceipt(competition, readout, _courses);
-            await new ReceiptPreviewDialog(receipt, _receiptPrinter, _receiptPrintPreferences.PrinterName).ShowDialog(this);
+            ReceiptPrintout Render()
+            {
+                var readout = _store.GetReadout(competition.Id, selected.Id);
+                if (readout is null || readout.ParticipantId != selected.ParticipantId)
+                    throw new RegistrationException("Зчитку змінено або видалено. Оновіть вибір у журналі.");
+                return RenderReadoutReceipt(competition, readout, _courses, includeStandings);
+            }
         });
     }
 
-    private ReceiptPrintout RenderReadoutReceipt(Competition competition, CardReadout readout, IReadOnlyList<Course> courses)
+    private ReceiptPrintout RenderReadoutReceipt(Competition competition, CardReadout readout, IReadOnlyList<Course> courses,
+        bool includeStandings)
     {
         var course = courses.FirstOrDefault(course => course.Id == readout.CourseId);
         var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
-        return SplitReceiptRenderer.Render(SplitReceipt.From(competition, readout, course, punches,
-            _store.GetControlPoints(competition.Id)));
+        var receipt = SplitReceipt.From(competition, readout, course, punches, _store.GetControlPoints(competition.Id));
+        if (includeStandings && readout.ParticipantId is { } participantId)
+        {
+            var asOf = _receiptClock.GetLocalNow();
+            if (_store.GetParticipantGroupResults(competition.Id, participantId) is { } group)
+                receipt = receipt with { Standings = SplitReceipt.CurrentStandings.From(group, participantId, asOf) };
+        }
+        return SplitReceiptRenderer.Render(receipt);
     }
 
     private async void PrintTestReceipt(object? sender, RoutedEventArgs e)
@@ -136,8 +168,7 @@ public partial class MainWindow
         ReceiptPrinterStatus.Text = "Надсилання тестового чека…";
         try
         {
-            var receipt = _sampleReceipt ??= SplitReceiptRenderer.Render(SplitReceipt.Sample());
-            await _receiptPrinter.PrintAsync(printer, receipt);
+            await _receiptPrinter.PrintAsync(printer, GetSampleReceipt());
             ReceiptPrinterStatus.Text = $"Тестовий чек передано в чергу «{printer}».";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

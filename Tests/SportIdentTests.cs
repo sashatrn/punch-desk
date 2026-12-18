@@ -455,7 +455,8 @@ public sealed class SportIdentTests : IDisposable
 
         using var station = new FakeStation();
         var printer = new WaitingReceiptPrinter(store, race);
-        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], _ => Task.FromResult(true), printer);
+        var clock = new ReceiptTestClock(new DateTimeOffset(2027, 4, 17, 12, 35, 0, TimeSpan.Zero));
+        var window = new MainWindow(store, _ => station, () => ["BSM7 test"], _ => Task.FromResult(true), printer, clock);
         var token = TestContext.Current.CancellationToken;
         window.Show();
         try
@@ -486,9 +487,10 @@ public sealed class SportIdentTests : IDisposable
             var first = store.GetReadouts(race)[0];
             var firstJob = Assert.Single(printer.Jobs);
             Assert.Equal(first.Id, firstJob.LastSavedReadoutId);
-            Assert.Equal(ExpectedReceipt(first), firstJob.Receipt.PreviewPng);
+            Assert.Equal(ExpectedReceipt(first, includeStandings: true), firstJob.Receipt.PreviewPng);
             Assert.False(firstJob.OnUiThread);
 
+            window.FindControl<CheckBox>("ReceiptStandingsEnabled")!.IsChecked = false;
             await Scan(nextChip, total: 5);
             var second = store.GetReadouts(race)[0];
             Assert.Single(printer.Jobs);
@@ -497,7 +499,7 @@ public sealed class SportIdentTests : IDisposable
             await WaitFor(() => window.FindControl<TextBlock>("Status")!.Text!.Contains("Не вдалося надрукувати спліти"), token);
             var secondJob = printer.Jobs.ToArray()[1];
             Assert.Equal(second.Id, secondJob.LastSavedReadoutId);
-            Assert.Equal(ExpectedReceipt(second), secondJob.Receipt.PreviewPng);
+            Assert.Equal(ExpectedReceipt(second, includeStandings: false), secondJob.Receipt.PreviewPng);
             Assert.False(secondJob.OnUiThread);
             Assert.Equal(5, store.GetReadouts(race).Count);
             Assert.All(printer.Jobs, job => Assert.Equal("GEOS_RP_3101", job.Printer));
@@ -518,8 +520,16 @@ public sealed class SportIdentTests : IDisposable
             await WaitFor(() => store.GetReadouts(race).Count == total, token);
         }
 
-        byte[] ExpectedReceipt(CardReadout readout) => SplitReceiptRenderer.Render(SplitReceipt.From(
-            competition, readout, course, store.GetReadoutPunches(race, readout.Id))).PreviewPng;
+        byte[] ExpectedReceipt(CardReadout readout, bool includeStandings)
+        {
+            var receipt = SplitReceipt.From(competition, readout, course, store.GetReadoutPunches(race, readout.Id));
+            if (includeStandings && readout.ParticipantId is { } participantId)
+            {
+                var group = store.GetParticipantGroupResults(race, participantId)!;
+                receipt = receipt with { Standings = SplitReceipt.CurrentStandings.From(group, participantId, clock.GetLocalNow()) };
+            }
+            return SplitReceiptRenderer.Render(receipt).PreviewPng;
+        }
     }
 
     private sealed class WaitingReceiptPrinter(EventStore store, long race) : IReceiptPrinter

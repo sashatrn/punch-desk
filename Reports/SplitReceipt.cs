@@ -22,6 +22,21 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
     internal string Legend => string.Join("    ", Marks.Where(mark => Rows.Any(row => row.Issue == mark.Issue))
         .Select(mark => $"{mark.Mark}\u00a0—\u00a0{mark.Description}"));
 
+    internal CurrentStandings? Standings { get; init; }
+
+    internal sealed record Leader(int Place, string Name, string Time);
+
+    internal sealed record CurrentStandings(string Group, string AsOf, int? Place, IReadOnlyList<Leader> Leaders)
+    {
+        internal static CurrentStandings From(ResultGroup group, long participantId, DateTimeOffset asOf)
+        {
+            var place = group.Rows.FirstOrDefault(row => row.ParticipantId == participantId)?.Place;
+            var leaders = group.Rows.Where(row => row.Place.HasValue).Take(3)
+                .Select(row => new Leader(row.Place!.Value, row.Name, Duration(row.Elapsed)!)).ToArray();
+            return new CurrentStandings(group.Name, Time(asOf), place, leaders);
+        }
+    }
+
     internal static SplitReceipt From(Competition competition, CardReadout readout, Course? course, IReadOnlyList<CardPunch> punches,
         IReadOnlyList<ControlPoint>? controlPoints = null)
     {
@@ -72,7 +87,7 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
             competition.IsTest || readout.SimulationRunId.HasValue, rows);
     }
 
-    internal static SplitReceipt Sample()
+    internal static SplitReceipt Sample(bool includeStandings = false)
     {
         var start = new DateTimeOffset(2027, 4, 17, 12, 10, 0, TimeSpan.FromHours(3));
         var competition = new Competition(1, "Весняний старт", new DateOnly(2027, 4, 17)) { IsTest = true };
@@ -84,7 +99,12 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
             "Коваль Тарас", "Юніори", course.Id, punches.Length);
         var points = controls.Select((code, index) =>
             new ControlPoint(CourseControl.FormatCode(code), code, Position: new GeoPosition(50.23, 28.60 + index * 0.003))).ToArray();
-        return From(competition, readout, course, punches, points);
+        var receipt = From(competition, readout, course, punches, points);
+        return includeStandings ? receipt with
+        {
+            Standings = new CurrentStandings("Юніори", "12:34:58", null,
+                [new(1, "Марчук Олена", "18:14"), new(2, "Бондар Ірина", "19:02"), new(3, "Коваль Софія", "20:17")])
+        } : receipt;
     }
 
     private static string? Pace(TimeSpan? elapsed, GeoPosition from, GeoPosition to)
