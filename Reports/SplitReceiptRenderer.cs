@@ -25,7 +25,7 @@ internal static class SplitReceiptRenderer
         using var body = new SKFont(regular, 9);
         using var emphasis = new SKFont(bold, 9);
         using var heading = new SKFont(bold, 12);
-        using var footer = new SKFont(regular, 8);
+        using var footer = new SKFont(regular, 7);
         using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = true, StrokeWidth = .65f };
         using var recording = new SKPictureRecorder();
         var canvas = recording.BeginRecording(new SKRect(0, 0, Width, int.MaxValue));
@@ -59,16 +59,11 @@ internal static class SplitReceiptRenderer
             y += 3;
             WriteWrapped(legend, body, 12);
         }
-        if (receipt.Rows.Any(row => row.Pace is not null))
-        {
-            y += 3;
-            WriteWrapped("Темп між фактичними відмітками по прямій", body, 12);
-        }
         if (receipt.Standings is { } standings)
         {
             Rule();
             WriteWrapped($"{standings.Group} · Станом на {standings.AsOf}", body, 12);
-            WriteWrapped($"Місце зараз: {standings.Place?.ToString() ?? "—"}", emphasis, 14);
+            WriteWrapped($"Місце: {standings.Place?.ToString() ?? "—"}", emphasis, 14);
             if (standings.Leaders.Count > 0)
             {
                 y += 3;
