@@ -127,6 +127,51 @@ public sealed class StartProtocolTests : IDisposable
     }
 
     [Fact]
+    public void CompactDrawStartsEliteEarlyAndShortensThe101PersonSchedule()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = store.AddTestCompetition("Тренувальний старт", new DateOnly(2027, 4, 17));
+        store.AddParticipants(race, [new ParticipantRow { FamilyName = "Новий", GivenName = "Ігор", ClassName = "Аматори" }]);
+        var protocol = store.GetStartProtocol(race);
+        var groups = protocol.Entries.Select(entry => entry.GroupId).ToHashSet();
+        var elite = protocol.Entries.Where(entry => entry.Group == "Еліта").Select(entry => entry.ParticipantId).ToHashSet();
+        var eliteGroup = protocol.Entries.First(entry => elite.Contains(entry.ParticipantId)).GroupId;
+        var start = new TimeOnly(10, 0);
+
+        var fixedDraw = StartDraw.Generate(protocol, groups, start, 120, 60, 2, new Random(13), separateSharedFirstControl: false);
+        Assert.Equal(new TimeOnly(11, 18), fixedDraw[^1].Time);
+        Assert.Equal(new TimeOnly(10, 40), fixedDraw.First(assignment => elite.Contains(assignment.ParticipantId)).Time);
+        var prioritized = StartDraw.Generate(protocol, groups, start, 120, 60, 2, new Random(13), separateSharedFirstControl: false,
+            groupPriority: [eliteGroup]);
+        Assert.Equal(start, prioritized.First(assignment => elite.Contains(assignment.ParticipantId)).Time);
+
+        var compact = StartDraw.Generate(protocol, groups, start, 120, 60, 2, new Random(13), separateSharedFirstControl: false,
+            compact: true, groupPriority: [eliteGroup]);
+        Assert.Equal(101, compact.Length);
+        Assert.Equal(start, compact.First(assignment => elite.Contains(assignment.ParticipantId)).Time);
+        Assert.Equal(new TimeOnly(10, 50), compact[^1].Time);
+        Assert.Empty(StartDraw.FindConflicts(protocol, compact, 2, separateSharedFirstControl: false, minimumGroupIntervalSeconds: 120));
+
+        var separated = StartDraw.Generate(protocol, groups, start, 120, 60, 2, new Random(13), compact: true);
+        Assert.Equal(101, separated.Select(assignment => assignment.Time).Distinct().Count());
+        Assert.Empty(StartDraw.FindConflicts(protocol, separated, 2, minimumGroupIntervalSeconds: 120));
+    }
+
+    [Fact]
+    public void CompactDrawKeepsExistingStartsAndValidatesEditedMinimumIntervals()
+    {
+        var (store, race) = CreateCompetition();
+        var initial = store.GetStartProtocol(race);
+        var group = initial.Entries.First(entry => entry.Group == "А").GroupId;
+        var draft = StartDraw.Generate(initial, [group], new TimeOnly(10, 0), 90, 60, 2, new Random(13), compact: true);
+        Assert.Equal([new TimeOnly(10, 1), new TimeOnly(10, 3)], draft.Select(assignment => assignment.Time));
+        draft[1] = draft[1] with { Time = new TimeOnly(10, 2) };
+        Assert.Contains("00:01:30", Assert.Single(StartDraw.FindConflicts(initial, draft, 2, minimumGroupIntervalSeconds: 90)));
+        Assert.Throws<RegistrationException>(() => store.SaveStartProtocol(initial, [group], draft, 2, minimumGroupIntervalSeconds: 90));
+        Assert.Equal("Раніше", Assert.Single(store.GetStartProtocol(race).Entries, entry => entry.Time.HasValue).Group);
+    }
+
+    [Fact]
     public void ApplyRejectsStaleSelectionsAndNewConflictsWithoutSavingAnyDraftTimes()
     {
         var (store, race) = CreateCompetition();
@@ -190,9 +235,30 @@ public sealed class StartProtocolTests : IDisposable
 
             foreach (var group in autoGroups.ItemsSource!.Cast<StartDrawGroup>().Where(group => group.Name is "А" or "Б"))
                 autoGroups.SelectedItems.Add(group);
+            var compact = automatic.FindControl<CheckBox>("CompactStart")!;
+            Assert.False(compact.IsChecked);
+            compact.IsChecked = true;
+            for (var move = 0; move < 2; move++)
+            {
+                await FlushUi();
+                var raisePriority = Assert.Single(autoGroups.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "RaiseGroupPriorityButton" && button.CommandParameter is StartDrawGroup { Name: "Б" });
+                raisePriority.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            Assert.Equal("Б", autoGroups.Items.Cast<StartDrawGroup>().First().Name);
+            Assert.Equal(["А", "Б"], autoGroups.SelectedItems.Cast<StartDrawGroup>().Select(group => group.Name).Order());
+
             Click(automatic, "GenerateButton");
-            Assert.Equal(3, autoPreview.ItemsSource!.Cast<StartPreviewRow>().Count());
+            var automaticRows = autoPreview.ItemsSource!.Cast<StartPreviewRow>().ToArray();
+            Assert.Equal(3, automaticRows.Length);
             Assert.True(autoApply.IsEnabled);
+            var windows = automatic.FindControl<DataGrid>("GroupWindows")!;
+            Assert.Equal(2, windows.ItemsSource!.Cast<StartGroupWindow>().Count());
+            var groupAWindow = Assert.Single(windows.ItemsSource!.Cast<StartGroupWindow>(), window => window.Group == "А");
+            Assert.Equal("10:02", groupAWindow.FirstLabel);
+            Assert.Equal("10:04", groupAWindow.LastLabel);
+            Assert.Single(automaticRows, row => row.Group == "А" && row.TimeText == "10:04").TimeText = "10:05";
+            Assert.Equal("10:05", Assert.Single(windows.ItemsSource!.Cast<StartGroupWindow>(), window => window.Group == "А").LastLabel);
             Click(automatic, "CancelButton");
             await FlushUi();
             Assert.Single(store.GetStartProtocol(race).Entries, entry => entry.Time.HasValue);

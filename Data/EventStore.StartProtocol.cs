@@ -28,10 +28,11 @@ public sealed partial class EventStore
     }
 
     internal void SaveStartProtocol(StartProtocol expected, HashSet<long> groupIds, IReadOnlyList<StartAssignment> assignments,
-        int parallelLimit, bool separateSharedFirstControl = true)
+        int parallelLimit, bool separateSharedFirstControl = true, int? minimumGroupIntervalSeconds = null)
     {
-        if (assignments.Count == 0 || parallelLimit <= 0 || assignments.Any(assignment => assignment.Time.Ticks % TimeSpan.TicksPerSecond != 0))
-            throw new RegistrationException("Перевірте стартові часи й ліміт одночасних стартів.");
+        if (assignments.Count == 0 || parallelLimit <= 0 || minimumGroupIntervalSeconds is <= 0 or >= StartDraw.SecondsPerDay ||
+            assignments.Any(assignment => assignment.Time.Ticks % TimeSpan.TicksPerSecond != 0))
+            throw new RegistrationException("Перевірте стартові часи й параметри старту.");
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -45,7 +46,7 @@ public sealed partial class EventStore
         if (participantIds.Count != assignments.Count || !participantIds.SetEquals(selected.Select(entry => entry.ParticipantId)))
             throw new RegistrationException("Стартовий протокол має містити по одному часу для кожного учасника вибраних груп.");
 
-        var conflicts = StartDraw.FindConflicts(current, assignments, parallelLimit, separateSharedFirstControl);
+        var conflicts = StartDraw.FindConflicts(current, assignments, parallelLimit, separateSharedFirstControl, minimumGroupIntervalSeconds);
         if (conflicts.Count > 0)
             throw new RegistrationException(conflicts[0]);
 
