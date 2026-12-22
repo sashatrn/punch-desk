@@ -3,11 +3,12 @@ using System.Globalization;
 namespace PunchDesk.Data;
 
 internal sealed record StartProtocolEntry(long ParticipantId, long GroupId, string Group, long CourseId,
-    long? FirstControlId, int? FirstControlCode, string Participant, string Club, TimeOnly? Time)
+    long? FirstControlId, int? FirstControlCode, string FamilyName, string GivenName, string Club, TimeOnly? Time)
 {
     public string CourseName { get; init; } = "";
     public double? CourseLengthMeters { get; init; }
     public int? Chip { get; init; }
+    public string Participant => $"{FamilyName} {GivenName}";
     public string TimeLabel => EditableTimeLabel ?? "—";
     public string? EditableTimeLabel => Time.HasValue ? StartDraw.FormatTime(Time.Value) : null;
 }

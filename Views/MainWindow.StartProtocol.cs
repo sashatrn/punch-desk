@@ -1,8 +1,10 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
@@ -22,7 +24,7 @@ public partial class MainWindow
         var protocol = _store.GetStartProtocol(eventId);
         _startProtocolEntries = protocol.Entries;
         AutomaticStartDrawButton.IsEnabled = ManualStartDrawButton.IsEnabled = _startProtocolEntries.Count > 0;
-        ExportStartProtocolButton.IsEnabled = _startProtocolEntries.Count > 0;
+        ExportStartProtocolButton.IsEnabled = ExportStartProtocolXmlButton.IsEnabled = _startProtocolEntries.Count > 0;
         ApplyStartProtocolFilters(select);
         ShowStartConflicts(StartDraw.FindConflicts(protocol, [], protocol.ParallelLimit, protocol.SeparateSharedFirstControl));
     }
@@ -130,6 +132,46 @@ public partial class MainWindow
             return;
 
         await new StartProtocolExportDialog(competition, protocol, StartPdfPreviewDirectory).ShowDialog(this);
+    });
+
+    private async void ExportStartProtocolXml(object? sender, RoutedEventArgs args) => await ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition || !StartProtocolGrid.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true))
+            return;
+
+        var protocol = _store.GetStartProtocol(competition.Id);
+        if (protocol.Entries.Count == 0)
+            return;
+
+        try
+        {
+            using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Зберегти стартовий протокол у форматі IOF XML",
+                SuggestedFileName = $"Стартовий протокол {competition.Date:yyyy-MM-dd}.xml",
+                DefaultExtension = "xml",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("IOF XML")
+                    {
+                        Patterns = ["*.xml"], MimeTypes = ["application/xml"], AppleUniformTypeIdentifiers = ["public.xml"]
+                    }
+                ],
+                ShowOverwritePrompt = true
+            });
+            if (file is null || _event?.Id != competition.Id)
+                return;
+
+            var xml = IofStartList.Create(competition, protocol);
+            await using var output = await file.OpenWriteAsync();
+            if (output.CanSeek)
+                output.SetLength(0);
+            await output.WriteAsync(xml);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            ShowError($"Не вдалося зберегти стартовий протокол у форматі IOF XML. {error.Message}");
+        }
     });
 
     private DirectoryInfo StartPdfPreviewDirectory()

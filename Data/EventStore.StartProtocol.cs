@@ -178,7 +178,7 @@ public sealed partial class EventStore
 
         using var command = Command(connection, """
             SELECT p.id, g.id, g.name, g.course_id, first.point_id, kp.station_code,
-                   p.family_name || ' ' || p.given_name, p.club, draw.start_second, c.name, p.chip, c.length_meters
+                   p.family_name, p.given_name, p.club, draw.start_second, c.name, p.chip, c.length_meters
             FROM participants p
             JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
             JOIN courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
@@ -193,12 +193,12 @@ public sealed partial class EventStore
         var entries = new List<StartProtocolEntry>();
         while (rows.Read())
             entries.Add(new StartProtocolEntry(rows.GetInt64(0), rows.GetInt64(1), rows.GetString(2), rows.GetInt64(3),
-                rows.IsDBNull(4) ? null : rows.GetInt64(4), rows.IsDBNull(5) ? null : rows.GetInt32(5), rows.GetString(6), rows.GetString(7),
-                rows.IsDBNull(8) ? null : StartDraw.Time(rows.GetInt32(8)))
+                rows.IsDBNull(4) ? null : rows.GetInt64(4), rows.IsDBNull(5) ? null : rows.GetInt32(5),
+                rows.GetString(6), rows.GetString(7), rows.GetString(8), rows.IsDBNull(9) ? null : StartDraw.Time(rows.GetInt32(9)))
             {
-                CourseName = rows.GetString(9),
-                Chip = rows.IsDBNull(10) ? null : rows.GetInt32(10),
-                CourseLengthMeters = rows.IsDBNull(11) ? null : rows.GetDouble(11)
+                CourseName = rows.GetString(10),
+                Chip = rows.IsDBNull(11) ? null : rows.GetInt32(11),
+                CourseLengthMeters = rows.IsDBNull(12) ? null : rows.GetDouble(12)
             });
         return new StartProtocol(eventId, parallelLimit, separateSharedFirstControl, groupPriority, groupMinimumIntervals, entries);
     }

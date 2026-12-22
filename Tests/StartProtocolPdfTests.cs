@@ -185,8 +185,11 @@ public sealed class StartProtocolPdfTests
 
     private static StartProtocol Protocol(params StartProtocolEntry[] entries) => new(1, 2, true, [], new Dictionary<long, int>(), entries);
 
-    private static StartProtocolEntry Entry(long id, long groupId, string group, string course, string name, string club, TimeOnly? time) =>
-        new(id, groupId, group, groupId, null, null, name, club, time) { CourseName = course };
+    private static StartProtocolEntry Entry(long id, long groupId, string group, string course, string name, string club, TimeOnly? time)
+    {
+        var nameParts = name.Split(' ', 2);
+        return new(id, groupId, group, groupId, null, null, nameParts[0], nameParts[1], club, time) { CourseName = course };
+    }
 
     private static string CellText(Cell cell) => string.Join("\n", cell.Elements.OfType<Paragraph>().Select(ParagraphText));
 
