@@ -2,6 +2,7 @@ using System.Globalization;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
 using PdfSharp.Drawing;
+using PunchDesk.Data;
 using static PunchDesk.Reports.ReportPdf;
 
 namespace PunchDesk.Reports;
@@ -57,8 +58,58 @@ internal static class ResultsPdf
         var headingFont = new XFont(FontFamily, 11, XFontStyleEx.Bold);
         foreach (var group in report.Groups)
             AddGroup(section, group, report.ShowPoints, measure, rowFont, headingFont);
+        if (report.ShowTeamResults)
+            AddTeamStandings(section, report.TeamGroups, measure, rowFont);
 
         return document;
+    }
+
+    private static void AddTeamStandings(Section section, IReadOnlyList<TeamResultGroup> groups, XGraphics measure, XFont rowFont)
+    {
+        var title = section.AddParagraph("Командний залік");
+        title.Format.SpaceBefore = Unit.FromMillimeter(5);
+        title.Format.SpaceAfter = Unit.FromMillimeter(1);
+        title.Format.Font.Size = Unit.FromPoint(12);
+        title.Format.Font.Bold = true;
+        title.Format.KeepWithNext = true;
+        if (groups.Count == 0)
+            section.AddParagraph("Командних результатів ще немає.");
+
+        foreach (var group in groups)
+        {
+            var heading = section.AddParagraph(group.Name);
+            heading.Format.SpaceBefore = Unit.FromMillimeter(3);
+            heading.Format.SpaceAfter = Unit.FromMillimeter(1);
+            heading.Format.Font.Bold = true;
+            heading.Format.KeepWithNext = true;
+
+            var table = section.AddTable();
+            table.Rows.LeftIndent = Unit.Zero;
+            table.LeftPadding = table.RightPadding = Unit.FromMillimeter(1);
+            table.Borders.Width = Unit.FromMillimeter(0.3);
+            table.Format.Font.Size = Unit.FromPoint(BodySize);
+            table.AddColumn(Unit.FromMillimeter(16)).Format.Alignment = ParagraphAlignment.Center;
+            var nameColumn = table.AddColumn(Unit.FromMillimeter(144));
+            table.AddColumn(Unit.FromMillimeter(20)).Format.Alignment = ParagraphAlignment.Center;
+
+            var labels = table.AddRow();
+            labels.HeadingFormat = true;
+            labels.Format.Font.Bold = true;
+            labels.Shading.Color = new Color(238, 238, 238);
+            labels.Cells[0].AddParagraph("Місце");
+            labels.Cells[1].AddParagraph("Команда");
+            labels.Cells[2].AddParagraph("Бали");
+
+            foreach (var result in group.Teams)
+            {
+                var row = table.AddRow();
+                row.TopPadding = row.BottomPadding = Unit.FromMillimeter(0.5);
+                row.Cells[0].AddParagraph(result.Place.ToString(CultureInfo.InvariantCulture));
+                AddWrappedText(row.Cells[1].AddParagraph(), result.Name,
+                    nameColumn.Width.Point - table.LeftPadding.Point - table.RightPadding.Point, measure, rowFont);
+                row.Cells[2].AddParagraph(result.Points.ToString(CultureInfo.InvariantCulture));
+            }
+        }
     }
 
     private static void AddGroup(Section section, IndividualResultsReport.Group group, bool showPoints,

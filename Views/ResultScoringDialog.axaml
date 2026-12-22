@@ -1,12 +1,17 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="PunchDesk.Views.ResultScoringDialog" Title="Нарахування балів" Width="400"
+        x:Class="PunchDesk.Views.ResultScoringDialog" Title="Нарахування балів" Width="500"
         SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
   <StackPanel Margin="22" Spacing="12">
-    <TextBlock Classes="section" Text="Нарахування балів" />
-    <ComboBox x:Name="Scoring" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Правило нарахування балів">
-      <ComboBoxItem Content="Без балів" />
-      <ComboBoxItem Content="1000 балів лідеру" />
-    </ComboBox>
+    <StackPanel Spacing="6">
+      <TextBlock Classes="section" Text="Індивідуальні бали" />
+      <ComboBox x:Name="Scoring" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Індивідуальні бали" />
+      <TextBlock x:Name="ScoringDescription" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
+    <StackPanel Spacing="6">
+      <TextBlock Classes="section" Text="Командний залік" />
+      <ComboBox x:Name="TeamMethod" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Командний залік" />
+      <TextBlock x:Name="TeamDescription" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
       <Button x:Name="SaveScoring" Classes="primary" Content="Зберегти" IsDefault="True" Click="Save" />

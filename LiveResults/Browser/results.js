@@ -3,6 +3,9 @@ const groups = document.getElementById("groups");
 const connection = document.getElementById("connection");
 const updatedAt = document.getElementById("updated-at");
 const autoScroll = document.getElementById("auto-scroll");
+const teamToggle = document.getElementById("team-toggle");
+const teamResults = document.getElementById("team-results");
+const teamGroups = document.getElementById("team-groups");
 const fullscreen = document.getElementById("fullscreen");
 const viewerControls = document.getElementById("viewer-controls");
 const viewerActions = document.getElementById("viewer-actions");
@@ -10,6 +13,7 @@ const panelToggle = document.getElementById("panel-toggle");
 const eventsUrl = location.pathname.replace(/\/$/, "") + "/events";
 const clock = new Intl.DateTimeFormat("uk-UA", { timeStyle: "medium" });
 let lastSnapshot;
+let showTeams = true;
 
 function makeCell(tag, value, className) {
   const cell = document.createElement(tag);
@@ -62,8 +66,47 @@ function render(snapshot) {
   document.getElementById("simulation").hidden = !snapshot.simulated;
   updatedAt.textContent = `Оновлено о ${clock.format(new Date())}`;
   groups.replaceChildren(...snapshot.groups.map(group => buildTable(group, snapshot.showPoints)));
+  renderTeams(snapshot);
   window.scrollTo(0, scrollTop);
 }
+
+function renderTeams(snapshot) {
+  teamToggle.hidden = !snapshot.showTeamResults;
+  teamResults.hidden = teamToggle.hidden || !showTeams;
+  teamGroups.replaceChildren();
+  if (!snapshot.showTeamResults) return;
+
+  if (snapshot.teamGroups.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "Командних результатів ще немає.";
+    teamGroups.append(empty);
+  }
+
+  for (const group of snapshot.teamGroups) {
+    const section = document.createElement("section");
+    const heading = document.createElement("h3");
+    heading.textContent = group.name;
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    const table = document.createElement("table");
+    table.setAttribute("aria-label", `Командний залік · ${group.name}`);
+    const header = table.createTHead().insertRow();
+    for (const label of ["Місце", "Команда", "Бали"]) header.append(makeCell("th", label));
+    const body = table.createTBody();
+    for (const team of group.teams) {
+      body.insertRow().append(makeCell("td", team.place, "numeric"), makeCell("td", team.name), makeCell("td", team.points, "numeric"));
+    }
+    wrap.append(table);
+    section.append(heading, wrap);
+    teamGroups.append(section);
+  }
+}
+
+teamToggle.addEventListener("click", () => {
+  showTeams = !showTeams;
+  teamToggle.setAttribute("aria-pressed", showTeams);
+  teamResults.hidden = teamToggle.hidden || !showTeams;
+});
 
 let running = false;
 let direction = 1;
@@ -148,6 +191,8 @@ updates.onmessage = ({ data }) => {
 function clearStandings(message) {
   lastSnapshot = undefined;
   groups.replaceChildren();
+  teamGroups.replaceChildren();
+  teamResults.hidden = teamToggle.hidden = true;
   document.title = "Живі результати";
   document.getElementById("event-name").textContent = "Живі результати";
   document.getElementById("event-date").textContent = "";

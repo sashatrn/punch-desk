@@ -32,12 +32,13 @@ public sealed class LiveResultsTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "ALTER TABLE competitions DROP COLUMN result_scoring";
+            command.CommandText = "ALTER TABLE competitions DROP COLUMN result_scoring; ALTER TABLE competitions DROP COLUMN team_scoring;";
             command.ExecuteNonQuery();
         }
 
         store = new EventStore(DatabasePath);
         Assert.All(store.GetCompetitions(), race => Assert.Equal(ResultScoring.None, race.Scoring));
+        Assert.All(store.GetCompetitions(), race => Assert.Equal(TeamScoring.None, race.TeamScoring));
         store.SetResultScoring(second, ResultScoring.ThousandPoints);
         store = new EventStore(DatabasePath);
         Assert.Equal(ResultScoring.ThousandPoints, Assert.Single(store.GetRecentCompetitions()).Scoring);
@@ -93,15 +94,23 @@ public sealed class LiveResultsTests : IDisposable
             OpenScoringDialog(window);
             var dialog = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
             var choices = Assert.IsType<ComboBox>(dialog.FindControl<ComboBox>("Scoring"));
+            var teams = Assert.IsType<ComboBox>(dialog.FindControl<ComboBox>("TeamMethod"));
             Assert.Equal(0, choices.SelectedIndex);
-            choices.SelectedIndex = 1;
+            Assert.Equal(0, teams.SelectedIndex);
+            Assert.Equal("Вимкнено", teams.SelectedItem);
+            choices.SelectedItem = "Пліч-о-пліч";
+            teams.SelectedItem = "Військовий";
+            Assert.Contains("100, 95, 90", dialog.FindControl<TextBlock>("ScoringDescription")!.Text);
+            Assert.Contains("ВВНЗ і ЗСУ", dialog.FindControl<TextBlock>("TeamDescription")!.Text);
             dialog.FindControl<Button>("SaveScoring")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Assert.Equal(ResultScoring.ThousandPoints, store.GetResults(competition)!.Competition.Scoring);
+            Assert.Equal(ResultScoring.SideBySide, store.GetResults(competition)!.Competition.Scoring);
+            Assert.Equal(TeamScoring.Military, new EventStore(DatabasePath).GetResults(competition)!.Competition.TeamScoring);
 
             OpenScoringDialog(window);
             var reopened = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
-            Assert.Equal(1, reopened.FindControl<ComboBox>("Scoring")!.SelectedIndex);
+            Assert.Equal("Пліч-о-пліч", reopened.FindControl<ComboBox>("Scoring")!.SelectedItem);
+            Assert.Equal("Військовий", reopened.FindControl<ComboBox>("TeamMethod")!.SelectedItem);
             reopened.Close();
         }
         finally
@@ -223,6 +232,32 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal(2, withNewcomer.GetArrayLength());
         Assert.Equal("Шевченко Анна", withNewcomer[0].GetProperty("name").GetString());
         Assert.Equal("OK", withNewcomer[0].GetProperty("status").GetString());
+
+        store.SetResultScoring(competition, ResultScoring.SideBySide, TeamScoring.Military);
+        var teamSnapshot = await NextStandings(reconnectedUpdates);
+        Assert.True(teamSnapshot.GetProperty("showPoints").GetBoolean());
+        Assert.Equal(100, teamSnapshot.GetProperty("groups")[0].GetProperty("rows")[0].GetProperty("points").GetInt32());
+        Assert.True(teamSnapshot.GetProperty("showTeamResults").GetBoolean());
+        var teamGroup = Assert.Single(teamSnapshot.GetProperty("teamGroups").EnumerateArray());
+        Assert.Equal("Загальний залік", teamGroup.GetProperty("name").GetString());
+        var team = Assert.Single(teamGroup.GetProperty("teams").EnumerateArray());
+        Assert.Equal("Січ", team.GetProperty("name").GetString());
+        Assert.Equal(42, team.GetProperty("points").GetInt32());
+
+        store.AddReadout(competition, Readout(102, minutes: 17) with { ReceivedAt = Start.AddHours(2) });
+        var teamUpdated = Assert.Single((await NextStandings(reconnectedUpdates)).GetProperty("teamGroups").EnumerateArray());
+        Assert.Equal(45, Assert.Single(teamUpdated.GetProperty("teams").EnumerateArray()).GetProperty("points").GetInt32());
+
+        store.SetResultScoring(competition, ResultScoring.Military, TeamScoring.None);
+        var individualSnapshot = await NextStandings(reconnectedUpdates);
+        Assert.False(individualSnapshot.GetProperty("showTeamResults").GetBoolean());
+        Assert.Empty(individualSnapshot.GetProperty("teamGroups").EnumerateArray());
+        Assert.Equal(45, individualSnapshot.GetProperty("groups")[0].GetProperty("rows")[0].GetProperty("points").GetInt32());
+
+        store.AddReadout(competition, Readout(103, minutes: 15, missingControl: true));
+        var unplaced = (await NextStandings(reconnectedUpdates)).GetProperty("groups")[0].GetProperty("rows")[2];
+        Assert.Equal(JsonValueKind.Null, unplaced.GetProperty("place").ValueKind);
+        Assert.Equal(0, unplaced.GetProperty("points").GetInt32());
     }
 
     private static async Task<JsonElement> NextStandings(IAsyncEnumerator<SseItem<string>> updates)
@@ -301,7 +336,7 @@ public sealed class LiveResultsTests : IDisposable
         store.AddParticipants(id,
         [
             new() { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Ж21", Club = "Компас", Chip = "101" },
-            new() { FamilyName = "Савчук", GivenName = "Олена", ClassName = "Ж21", Chip = "102" },
+            new() { FamilyName = "Савчук", GivenName = "Олена", ClassName = "Ж21", Club = "Січ", Chip = "102" },
             new() { FamilyName = "Лисенко", GivenName = "Ольга", ClassName = "Ж21", Chip = "103" },
             new() { FamilyName = "Петренко", GivenName = "Ганна", ClassName = "Ж35", Chip = "104" },
             new() { FamilyName = "Нечай", GivenName = "Катерина", ClassName = "Ж21", Chip = "105" },

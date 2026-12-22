@@ -13,6 +13,7 @@
             aria-expanded="true">Приховати панель</button>
     <div id="viewer-actions" class="toolbar" role="group" aria-label="Керування табло">
       <button id="auto-scroll" type="button" aria-pressed="false">Автопрокрутка</button>
+      <button id="team-toggle" type="button" aria-pressed="true" aria-controls="team-results" hidden>Командний залік</button>
       <button id="fullscreen" type="button" aria-pressed="false" hidden>На весь екран</button>
     </div>
   </div>
@@ -27,6 +28,10 @@
     </header>
     <p id="connection" role="status">Завантаження результатів…</p>
     <div id="groups"></div>
+    <section id="team-results" class="class-block" aria-labelledby="team-heading" hidden>
+      <h2 id="team-heading">Командний залік</h2>
+      <div id="team-groups"></div>
+    </section>
   </main>
 </body>
 </html>

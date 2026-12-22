@@ -21,7 +21,8 @@ public sealed partial class EventStore
             CREATE TABLE IF NOT EXISTS competitions (
                 id INTEGER PRIMARY KEY, name TEXT NOT NULL, race_date TEXT NOT NULL,
                 is_test INTEGER NOT NULL DEFAULT 0 CHECK(is_test IN (0, 1)),
-                result_scoring TEXT NOT NULL DEFAULT 'none'
+                result_scoring TEXT NOT NULL DEFAULT 'none',
+                team_scoring TEXT NOT NULL DEFAULT 'none'
             );
             CREATE TABLE IF NOT EXISTS courses (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
@@ -127,11 +128,11 @@ public sealed partial class EventStore
     }
 
     public IReadOnlyList<Competition> GetCompetitions() => Read(
-        "SELECT id, name, race_date, is_test, result_scoring FROM competitions WHERE is_trashed = 0 ORDER BY race_date DESC, id DESC",
+        "SELECT id, name, race_date, is_test, result_scoring, team_scoring FROM competitions WHERE is_trashed = 0 ORDER BY race_date DESC, id DESC",
         ReadCompetition);
 
     public IReadOnlyList<Competition> GetRecentCompetitions() => Read("""
-        SELECT c.id, c.name, c.race_date, c.is_test, c.result_scoring FROM recent_competitions r
+        SELECT c.id, c.name, c.race_date, c.is_test, c.result_scoring, c.team_scoring FROM recent_competitions r
         JOIN competitions c ON c.id = r.competition_id
         WHERE c.is_trashed = 0
         ORDER BY r.opened_order DESC LIMIT 5
@@ -188,7 +189,8 @@ public sealed partial class EventStore
         DateOnly.ParseExact(row.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture))
     {
         IsTest = row.GetBoolean(3),
-        Scoring = ReadScoring(row.GetString(4))
+        Scoring = ReadScoring(row.GetString(4)),
+        TeamScoring = ReadTeamScoring(row.GetString(5))
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(

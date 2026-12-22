@@ -10,30 +10,44 @@ public sealed partial class EventStore
 
     private static void InitializeResults(SqliteConnection connection, SqliteTransaction transaction)
     {
-        using var column = Command(connection,
-            "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'result_scoring'");
-        column.Transaction = transaction;
-        if (column.ExecuteScalar() is 0L)
+        foreach (var name in new[] { "result_scoring", "team_scoring" })
         {
-            using var migrate = Command(connection,
-                "ALTER TABLE competitions ADD COLUMN result_scoring TEXT NOT NULL DEFAULT 'none'");
+            using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = $name", ("$name", name));
+            column.Transaction = transaction;
+            if (column.ExecuteScalar() is not 0L)
+                continue;
+
+            using var migrate = Command(connection, $"ALTER TABLE competitions ADD COLUMN {name} TEXT NOT NULL DEFAULT 'none'");
             migrate.Transaction = transaction;
             migrate.ExecuteNonQuery();
         }
     }
 
-    public void SetResultScoring(long eventId, ResultScoring scoring)
+    public void SetResultScoring(long eventId, ResultScoring scoring) => SetResultScoring(eventId, scoring, null);
+
+    internal void SetResultScoring(long eventId, ResultScoring scoring, TeamScoring? teamScoring)
     {
         var code = scoring switch
         {
             ResultScoring.None => "none",
             ResultScoring.ThousandPoints => "regular",
+            ResultScoring.SideBySide => "side-by-side",
+            ResultScoring.Military => "military",
             _ => throw new ArgumentOutOfRangeException(nameof(scoring))
         };
+        var teamCode = teamScoring switch
+        {
+            null => null,
+            TeamScoring.None => "none",
+            TeamScoring.SideBySide => "side-by-side",
+            TeamScoring.Military => "military",
+            _ => throw new ArgumentOutOfRangeException(nameof(teamScoring))
+        };
         using var connection = Open();
-        using var command = Command(connection,
-            "UPDATE competitions SET result_scoring = $scoring WHERE id = $event AND is_trashed = 0",
-            ("$scoring", code), ("$event", eventId));
+        using var command = Command(connection, """
+            UPDATE competitions SET result_scoring = $scoring, team_scoring = COALESCE($teamScoring, team_scoring)
+            WHERE id = $event AND is_trashed = 0
+            """, ("$scoring", code), ("$teamScoring", teamCode), ("$event", eventId));
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Змагання вже немає в базі.");
         NotifyResultsChanged(eventId);
@@ -43,7 +57,17 @@ public sealed partial class EventStore
     {
         "none" => ResultScoring.None,
         "regular" => ResultScoring.ThousandPoints,
+        "side-by-side" => ResultScoring.SideBySide,
+        "military" => ResultScoring.Military,
         _ => throw new RegistrationException($"Невідоме правило нарахування балів «{code}».")
+    };
+
+    private static TeamScoring ReadTeamScoring(string code) => code switch
+    {
+        "none" => TeamScoring.None,
+        "side-by-side" => TeamScoring.SideBySide,
+        "military" => TeamScoring.Military,
+        _ => throw new RegistrationException($"Невідомий метод командного заліку «{code}».")
     };
 
     internal ResultSnapshot? GetResults(long eventId) => GetResults(eventId, null);
@@ -59,7 +83,7 @@ public sealed partial class EventStore
         using (var transaction = connection.BeginTransaction(deferred: true))
         {
             using (var query = Command(connection,
-                       "SELECT id, name, race_date, is_test, result_scoring FROM competitions WHERE id = $event AND is_trashed = 0",
+                       "SELECT id, name, race_date, is_test, result_scoring, team_scoring FROM competitions WHERE id = $event AND is_trashed = 0",
                        ("$event", eventId)))
             {
                 query.Transaction = transaction;

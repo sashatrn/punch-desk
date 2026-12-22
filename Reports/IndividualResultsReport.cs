@@ -9,12 +9,19 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
 
     internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status);
 
-    public static IndividualResultsReport From(ResultSnapshot snapshot) => new(
+    public bool ShowTeamResults { get; init; }
+    public IReadOnlyList<TeamResultGroup> TeamGroups { get; init; } = [];
+
+    public static IndividualResultsReport From(ResultSnapshot snapshot) => new IndividualResultsReport(
         snapshot.Competition.DisplayName,
         snapshot.Competition.DisplayDate,
         snapshot.HasSimulatedResults,
-        snapshot.Competition.Scoring == ResultScoring.ThousandPoints,
-        snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())).ToArray());
+        snapshot.Competition.Scoring != ResultScoring.None,
+        snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())).ToArray())
+    {
+        ShowTeamResults = snapshot.Competition.TeamScoring != TeamScoring.None,
+        TeamGroups = TeamResults.Build(snapshot)
+    };
 
     private static Row FormatRow(IndividualResult result) => new(result.Place, result.Name, result.Club, result.Points,
         FormatDuration(result.Elapsed),

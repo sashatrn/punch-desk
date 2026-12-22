@@ -44,6 +44,22 @@ public sealed class ResultsPdfTests
     }
 
     [Fact]
+    public void PdfUsesTheSameTeamRowsEvenWhenTheIndividualPointsColumnIsHidden()
+    {
+        var competition = new Competition(1, "Весняний старт", new DateOnly(2027, 4, 17)) { TeamScoring = TeamScoring.Military };
+        var snapshot = new ResultSnapshot(competition, false, [new ResultGroup("ВВНЗ",
+            [new IndividualResult("Коваль Ірина", "Академія", ReadoutStatus.Ok, TimeSpan.FromMinutes(20), Place: 1)])]);
+        var report = IndividualResultsReport.From(snapshot);
+        var tables = ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>().ToArray();
+        Assert.Equal(2, tables.Length);
+        Assert.False(report.ShowPoints);
+        Assert.Equal(["Місце", "Команда", "Бали"], tables[1].Rows[0].Cells.OfType<Cell>().Select(CellText));
+        Assert.Equal(["1", "Академія", "45"], tables[1].Rows[1].Cells.OfType<Cell>().Select(CellText));
+        using var pdf = ReadPdf(report);
+        Assert.Equal(1, pdf.PageCount);
+    }
+
+    [Fact]
     public void PdfRendersAnEmptyCompetitionAndPaginatesALongGroup()
     {
         var emptyReport = new IndividualResultsReport("Порожнє змагання", "17.04.2027", false, false, []);

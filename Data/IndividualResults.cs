@@ -1,6 +1,7 @@
 namespace PunchDesk.Data;
 
-public enum ResultScoring { None, ThousandPoints }
+public enum ResultScoring { None, ThousandPoints, SideBySide, Military }
+public enum TeamScoring { None, SideBySide, Military }
 
 internal sealed record ResultReadout(long Id, long ParticipantId, string Name, string Club, long ClassId,
     string ClassName, Course Course, DateTimeOffset? Start, DateTimeOffset? Finish, bool IsSimulated, List<CardPunch> Punches);
@@ -19,9 +20,10 @@ internal static class IndividualResults
 {
     public static ResultSnapshot Build(Competition competition, IReadOnlyList<ResultReadout> newestFirst)
     {
+        var pointsForUnplaced = competition.Scoring is ResultScoring.SideBySide or ResultScoring.Military ? (int?)0 : null;
         var groups = newestFirst.GroupBy(readout => readout.ClassId).Select(group =>
         {
-            var results = group.GroupBy(readout => readout.ParticipantId).Select(history => Evaluate(history.First()))
+            var results = group.GroupBy(readout => readout.ParticipantId).Select(history => Evaluate(history.First(), pointsForUnplaced))
                 .OrderBy(result => result.Status != ReadoutStatus.Ok)
                 .ThenBy(result => result.Status == ReadoutStatus.Ok ? result.Elapsed : null)
                 .ThenBy(result => result.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
@@ -43,7 +45,7 @@ internal static class IndividualResults
                 results[index] = result with
                 {
                     Place = place, Behind = elapsed - leader!.Value,
-                    Points = CalculatePoints(competition.Scoring, leader.Value, elapsed)
+                    Points = CalculatePoints(competition.Scoring, place, leader.Value, elapsed)
                 };
             }
 
@@ -53,18 +55,33 @@ internal static class IndividualResults
         return new ResultSnapshot(competition, newestFirst.Any(readout => readout.IsSimulated), groups);
     }
 
-    private static IndividualResult Evaluate(ResultReadout readout)
+    private static IndividualResult Evaluate(ResultReadout readout, int? pointsForUnplaced)
     {
         var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches);
-        return new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed)
+        return new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed, Points: pointsForUnplaced)
         {
             ParticipantId = readout.ParticipantId
         };
     }
 
-    private static int? CalculatePoints(ResultScoring scoring, TimeSpan leader, TimeSpan elapsed) => scoring switch
+    private static int? CalculatePoints(ResultScoring scoring, int place, TimeSpan leader, TimeSpan elapsed) => scoring switch
     {
         ResultScoring.ThousandPoints => (int)Math.Round(1000m * leader.Ticks / elapsed.Ticks, MidpointRounding.AwayFromZero),
+        ResultScoring.SideBySide or ResultScoring.Military => PointsFromPlace(scoring, place),
         _ => null
+    };
+
+    internal static int PointsFromPlace(ResultScoring scoring, int? place) => (scoring, place) switch
+    {
+        (_, null) => 0,
+        (ResultScoring.SideBySide, int position) => position switch
+        {
+            1 => 100, 2 => 95, 3 => 90, 4 => 85, _ => Math.Max(1, 89 - position)
+        },
+        (ResultScoring.Military, int position) => position switch
+        {
+            1 => 45, 2 => 42, 3 => 40, 4 => 38, _ => Math.Max(1, 41 - position)
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(scoring))
     };
 }

@@ -124,11 +124,11 @@ public partial class MainWindow
         if (_event is not { } competition)
             return;
 
-        var choice = await new ResultScoringDialog(competition.Scoring).ShowDialog<ResultScoring?>(this);
+        var choice = await new ResultScoringDialog(competition.Scoring, competition.TeamScoring).ShowDialog<ResultScoringSelection?>(this);
         if (choice is { } scoring && _event?.Id == competition.Id)
         {
-            _store.SetResultScoring(competition.Id, scoring);
-            _event = competition with { Scoring = scoring };
+            _store.SetResultScoring(competition.Id, scoring.Individual, scoring.Team);
+            _event = competition with { Scoring = scoring.Individual, TeamScoring = scoring.Team };
         }
     });
 }

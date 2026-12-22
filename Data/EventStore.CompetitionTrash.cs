@@ -27,7 +27,7 @@ public sealed partial class EventStore
     }
 
     internal IReadOnlyList<Competition> GetTrashedCompetitions() => Read("""
-        SELECT id, name, race_date, is_test, result_scoring FROM competitions WHERE is_trashed = 1 ORDER BY race_date DESC, id DESC
+        SELECT id, name, race_date, is_test, result_scoring, team_scoring FROM competitions WHERE is_trashed = 1 ORDER BY race_date DESC, id DESC
         """, ReadCompetition);
 
     internal bool IsCompetitionActive(long eventId)
