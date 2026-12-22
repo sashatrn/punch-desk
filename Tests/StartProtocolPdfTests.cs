@@ -1,5 +1,6 @@
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
+using MigraDoc.Rendering;
 using PdfSharp.Pdf.IO;
 using PunchDesk.Data;
 using PunchDesk.Reports;
@@ -20,7 +21,7 @@ public sealed class StartProtocolPdfTests
     {
         var format = (StartProtocolFormat)formatValue;
         var protocol = Protocol(
-            Entry(1, 1, "Юніори", "Довга", "Коваль Ірина", "Компас", new TimeOnly(10, 2, 30)),
+            Entry(1, 1, "Юніори", "Довга", "Коваль Ірина", "Компас", new TimeOnly(10, 2, 30)) with { Chip = 8022228 },
             Entry(2, 2, "Еліта", "Коротка", "Лисенко Ольга", "Січ", new TimeOnly(10, 0)),
             Entry(3, 1, "Юніори", "Довга", "Коваль Марія", "", null),
             Entry(4, 2, "Еліта", "Коротка", "Дорош Андрій", "Компас", new TimeOnly(10, 2, 30)),
@@ -36,6 +37,15 @@ public sealed class StartProtocolPdfTests
         Assert.Equal(unassignedBlocks, cells.Count(text => text == "Без стартового часу"));
         foreach (var entry in protocol.Entries)
             Assert.Single(cells, text => text == entry.Participant);
+        foreach (var table in tables)
+        {
+            var labels = table.Rows.OfType<Row>().First(row => CellText(row.Cells[0]) is "Хвилина" or "Час старту");
+            var headers = labels.Cells.OfType<Cell>().Select(CellText).ToArray();
+            Assert.Equal("Учасник", headers[Array.IndexOf(headers, "Чип") + 1]);
+        }
+        var chipRow = Assert.Single(rows, row => row.Cells.OfType<Cell>().Any(cell => CellText(cell) == "Коваль Ірина"));
+        var chipCells = chipRow.Cells.OfType<Cell>().Select(CellText).ToArray();
+        Assert.Equal("8022228", chipCells[Array.IndexOf(chipCells, "Коваль Ірина") - 1]);
 
         if (format == StartProtocolFormat.Minute)
         {
@@ -68,8 +78,8 @@ public sealed class StartProtocolPdfTests
         var document = StartProtocolPdf.CreateDocument(Competition, protocol, StartProtocolFormat.Minute);
         var table = Assert.Single(document.Sections[0].Elements.OfType<Table>());
         var expectedHeader = showSeconds
-            ? new[] { "Хвилина", "с", "Учасник", "Чип", "Група", "Клуб" }
-            : ["Хвилина", "Учасник", "Чип", "Група", "Клуб"];
+            ? new[] { "Хвилина", "с", "Чип", "Учасник", "Група", "Клуб" }
+            : ["Хвилина", "Чип", "Учасник", "Група", "Клуб"];
         Assert.Equal(expectedHeader, table.Rows[0].Cells.OfType<Cell>().Select(CellText));
         Assert.Equal(4, table.Rows[1].Cells[0].MergeDown);
         Assert.Equal(4, table.Rows[1].KeepWith);
@@ -80,6 +90,44 @@ public sealed class StartProtocolPdfTests
             table.Rows.OfType<Row>().Skip(1).Where(row => row.Cells[0].MergeRight == 0).Select(row => CellText(row.Cells[chipColumn])));
         if (showSeconds)
             Assert.Equal(["10", "20", "30", "40", "50", "00"], table.Rows.OfType<Row>().Skip(1).Take(6).Select(row => CellText(row.Cells[1])));
+    }
+
+    [Fact]
+    public void ClubPdfKeepsClubsTogetherWhenTheyFitOnOnePage()
+    {
+        var entries = MakeClub("Альфа", 1, 28).Concat(MakeClub("Буревій", 29, 24)).Concat(MakeClub("Великий клуб", 53, 70));
+        var document = StartProtocolPdf.CreateDocument(Competition, Protocol(entries.ToArray()), StartProtocolFormat.Club);
+        var renderer = new DocumentRenderer(document);
+        renderer.PrepareDocument();
+
+        var pages = Enumerable.Range(1, renderer.FormattedDocument!.PageCount)
+            .Select(page => renderer.GetDocumentObjectsFromPage(page).OfType<Table>()
+                .Select(table => CellText(table.Rows[0].Cells[0])).ToArray()).ToArray();
+        Assert.Equal(0, Array.FindIndex(pages, page => page.Contains("Альфа")));
+        Assert.Equal(1, Array.FindIndex(pages, page => page.Contains("Буревій")));
+        Assert.Single(pages, page => page.Contains("Буревій"));
+        Assert.True(pages.Count(page => page.Contains("Великий клуб")) > 1);
+        using var rendered = PdfReader.Open(new MemoryStream(StartProtocolPdf.Create(Competition, Protocol(entries.ToArray()), StartProtocolFormat.Club)),
+            PdfDocumentOpenMode.Import);
+        Assert.Equal(pages.Length, rendered.PageCount);
+
+        static IEnumerable<StartProtocolEntry> MakeClub(string name, int startId, int count) =>
+            Enumerable.Range(startId, count).Select(id => Entry(id, 1, "Еліта", "Довга", $"Учасник {id:D3}", name,
+                id % 11 == 0 ? null : new TimeOnly(10, 0).AddMinutes(id)) with { Chip = 8000000 + id });
+    }
+
+    [Fact]
+    public void ClubPdfStartsTheFirstClubBelowTheTitleWhenTheyNeedTwoPages()
+    {
+        var entries = Enumerable.Range(1, 46).Select(id => Entry(id, 1, "Еліта", "Довга", $"Учасник {id:D3}", "Компас",
+            new TimeOnly(10, 0))).ToArray();
+        var document = StartProtocolPdf.CreateDocument(Competition, Protocol(entries), StartProtocolFormat.Club);
+        var renderer = new DocumentRenderer(document);
+        renderer.PrepareDocument();
+
+        Assert.Equal(2, renderer.FormattedDocument!.PageCount);
+        Assert.Single(renderer.GetDocumentObjectsFromPage(1).OfType<Table>());
+        Assert.Single(renderer.GetDocumentObjectsFromPage(2).OfType<Table>());
     }
 
     [Fact]

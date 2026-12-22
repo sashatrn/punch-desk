@@ -1,6 +1,7 @@
 using System.Globalization;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
+using MigraDoc.Rendering;
 using PdfSharp.Drawing;
 using PunchDesk.Data;
 using static PunchDesk.Reports.ReportPdf;
@@ -60,10 +61,45 @@ internal static class StartProtocolPdf
                 foreach (var club in protocol.Entries.GroupBy(entry => entry.Club.Trim(), Names)
                     .OrderBy(group => group.Key.Length == 0).ThenBy(group => group.Key, Names))
                     layout.AddTable(club.Key.Length == 0 ? "Без клубу" : club.Key, null, Sort(club));
+                KeepClubsTogether(section);
                 break;
         }
 
         return document;
+    }
+
+    private static void KeepClubsTogether(Section source)
+    {
+        var clubs = source.Elements.OfType<Table>().ToArray();
+        // Use the actual title on page one. Other clubs can move to a fresh page.
+        var measurement = ReportPdf.CreateDocument("", "");
+        var section = measurement.Sections[0];
+        foreach (var heading in source.Elements.TakeWhile(element => element is Paragraph).Cast<Paragraph>())
+            section.Add(heading.Clone());
+        for (var index = 0; index < clubs.Length; index++)
+        {
+            if (index > 0)
+                section.AddPageBreak();
+            var copy = clubs[index].Clone();
+            copy.Tag = index;
+            section.Add(copy);
+        }
+
+        var renderer = new DocumentRenderer(measurement);
+        renderer.PrepareDocument();
+        var pageCounts = new int[clubs.Length];
+        var pageCount = renderer.FormattedDocument!.PageCount;
+        for (var page = 1; page <= pageCount; page++)
+        {
+            foreach (var index in renderer.GetDocumentObjectsFromPage(page).OfType<Table>().Select(table => (int)table.Tag!).Distinct())
+                pageCounts[index]++;
+        }
+        for (var index = 0; index < clubs.Length; index++)
+        {
+            // The first two rows are repeated headings. Keep the body of a one-page club together.
+            if (pageCounts[index] == 1)
+                clubs[index].Rows[2].KeepWith = clubs[index].Rows.Count - 3;
+        }
     }
 
     private static StartProtocolEntry[] Sort(IEnumerable<StartProtocolEntry> entries) => entries
@@ -114,11 +150,11 @@ internal static class StartProtocolPdf
             var showSeconds = _format == StartProtocolFormat.Minute && entries.Any(entry => entry.Time is { Second: > 0 });
             (string Label, int Width, Func<StartProtocolEntry, string> Text)[] columns = _format switch
             {
-                StartProtocolFormat.Group => [("Час старту", 26, Time), ("Учасник", 89, Name), ("Клуб", 65, Club)],
-                StartProtocolFormat.Club => [("Час старту", 26, Time), ("Учасник", 104, Name), ("Група", 50, Group)],
-                _ when showSeconds => [("Хвилина", 21, Minute), ("с", 10, Seconds), ("Учасник", 56, Name),
-                    ("Чип", 22, Chip), ("Група", 31, Group), ("Клуб", 40, Club)],
-                _ => [("Хвилина", 21, Minute), ("Учасник", 66, Name), ("Чип", 22, Chip), ("Група", 31, Group), ("Клуб", 40, Club)]
+                StartProtocolFormat.Group => [("Час старту", 26, Time), ("Чип", 22, Chip), ("Учасник", 77, Name), ("Клуб", 55, Club)],
+                StartProtocolFormat.Club => [("Час старту", 26, Time), ("Чип", 22, Chip), ("Учасник", 92, Name), ("Група", 40, Group)],
+                _ when showSeconds => [("Хвилина", 21, Minute), ("с", 10, Seconds), ("Чип", 22, Chip),
+                    ("Учасник", 56, Name), ("Група", 31, Group), ("Клуб", 40, Club)],
+                _ => [("Хвилина", 21, Minute), ("Чип", 22, Chip), ("Учасник", 66, Name), ("Група", 31, Group), ("Клуб", 40, Club)]
             };
             foreach (var column in columns)
                 table.AddColumn(Unit.FromMillimeter(column.Width));
