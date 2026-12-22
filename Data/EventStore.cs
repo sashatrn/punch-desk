@@ -51,6 +51,12 @@ public sealed partial class EventStore
                 parallel_limit INTEGER NOT NULL CHECK(parallel_limit > 0),
                 separate_shared_first_control INTEGER NOT NULL DEFAULT 1 CHECK(separate_shared_first_control IN (0, 1))
             );
+            CREATE TABLE IF NOT EXISTS start_group_priorities (
+                competition_id INTEGER NOT NULL, class_id INTEGER NOT NULL,
+                position INTEGER NOT NULL CHECK(position >= 0),
+                PRIMARY KEY(competition_id, position), UNIQUE(competition_id, class_id),
+                FOREIGN KEY(competition_id, class_id) REFERENCES race_classes(competition_id, id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS desktop_preferences (
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 navigation_collapsed INTEGER NOT NULL CHECK(navigation_collapsed IN (0, 1))

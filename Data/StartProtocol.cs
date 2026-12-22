@@ -9,7 +9,7 @@ internal sealed record StartProtocolEntry(long ParticipantId, long GroupId, stri
 }
 
 internal sealed record StartProtocol(long EventId, int ParallelLimit, bool SeparateSharedFirstControl,
-    IReadOnlyList<StartProtocolEntry> Entries);
+    IReadOnlyList<long> GroupPriority, IReadOnlyList<StartProtocolEntry> Entries);
 
 internal sealed record StartAssignment(long ParticipantId, TimeOnly Time);
 
@@ -29,6 +29,9 @@ internal static class StartDraw
 
     internal static TimeOnly Time(int seconds) => new(seconds * TimeSpan.TicksPerSecond);
 
+    internal static Dictionary<long, int> PriorityPositions(IReadOnlyList<long> groupPriority) =>
+        groupPriority.Distinct().Select((id, index) => (id, index)).ToDictionary(item => item.id, item => item.index);
+
     internal static StartAssignment[] Generate(StartProtocol protocol, HashSet<long> groups, TimeOnly firstStart,
         int intervalSeconds, int? slotSeconds, int parallelLimit, Random random, bool separateSharedFirstControl = true,
         bool compact = false, IReadOnlyList<long>? groupPriority = null)
@@ -40,7 +43,7 @@ internal static class StartDraw
         if (!compact && slotSeconds is { } step && intervalSeconds % step != 0)
             throw new RegistrationException("Інтервал у групі має бути кратним кроку сітки.");
 
-        var priority = (groupPriority ?? []).Distinct().Select((id, index) => (id, index)).ToDictionary(item => item.id, item => item.index);
+        var priority = PriorityPositions(groupPriority ?? protocol.GroupPriority);
         var selected = protocol.Entries.Where(entry => groups.Contains(entry.GroupId)).GroupBy(entry => entry.GroupId)
             .OrderBy(group => priority.GetValueOrDefault(group.Key, int.MaxValue))
             .ThenByDescending(group => group.Count()).ThenBy(group => group.Key).ToArray();

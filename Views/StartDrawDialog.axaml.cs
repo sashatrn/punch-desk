@@ -71,7 +71,9 @@ public partial class StartDrawDialog : Window
         Groups.SelectionMode = automatic ? SelectionMode.Multiple | SelectionMode.Toggle : SelectionMode.Single;
         var groups = _protocol.Entries.GroupBy(entry => entry.GroupId)
             .Select(group => new StartDrawGroup(group.Key, group.First().Group, group.Count(), automatic));
-        Groups.ItemsSource = (automatic ? groups.OrderByDescending(group => group.Count).ThenBy(group => group.Id) : groups).ToArray();
+        var priority = StartDraw.PriorityPositions(_protocol.GroupPriority);
+        Groups.ItemsSource = (automatic ? groups.OrderBy(group => priority.GetValueOrDefault(group.Id, int.MaxValue))
+            .ThenByDescending(group => group.Count).ThenBy(group => group.Id) : groups).ToArray();
         if (!automatic)
             Groups.SelectedIndex = 0;
         ParallelLimit.Value = _protocol.ParallelLimit;
@@ -95,6 +97,8 @@ public partial class StartDrawDialog : Window
     private void SelectAllGroups(object? sender, RoutedEventArgs args) => Groups.SelectAll();
 
     private void ClearGroupSelection(object? sender, RoutedEventArgs args) => Groups.UnselectAll();
+
+    private long[] GroupPriority() => Groups.Items.OfType<StartDrawGroup>().Select(group => group.Id).ToArray();
 
     private void RaiseGroupPriority(object? sender, RoutedEventArgs args) => MoveGroupPriority(sender, -1);
 
@@ -145,9 +149,8 @@ public partial class StartDrawDialog : Window
             _groups = Groups.SelectedItems!.OfType<StartDrawGroup>().Select(group => group.Id).ToHashSet();
             var compact = CompactStart.IsChecked == true;
             _minimumGroupIntervalSeconds = compact ? interval : null;
-            var groupPriority = Groups.Items.OfType<StartDrawGroup>().Select(group => group.Id).ToArray();
             var assignments = StartDraw.Generate(_protocol, _groups, first, interval, slot, _parallelLimit, Random.Shared,
-                SeparateSharedFirstControl.IsChecked == true, compact, groupPriority);
+                SeparateSharedFirstControl.IsChecked == true, compact, GroupPriority());
             var entries = _protocol.Entries.ToDictionary(entry => entry.ParticipantId);
             _rows = assignments.Select(assignment => new StartPreviewRow(entries[assignment.ParticipantId], assignment.Time)).ToArray();
             foreach (var row in _rows)
@@ -259,7 +262,7 @@ public partial class StartDrawDialog : Window
         try
         {
             _store.SaveStartProtocol(_protocol, _groups, assignments, _parallelLimit,
-                SeparateSharedFirstControl.IsChecked == true, _minimumGroupIntervalSeconds);
+                SeparateSharedFirstControl.IsChecked == true, _minimumGroupIntervalSeconds, _automatic ? GroupPriority() : null);
             Close(true);
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)

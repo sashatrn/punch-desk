@@ -206,6 +206,69 @@ public sealed class StartProtocolTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AutomaticDrawSavesTheWholePriorityOrderOnlyWhenApplied()
+    {
+        var (store, race) = CreateCompetition();
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "StartProtocolNav");
+            Click(window, "AutomaticStartDrawButton");
+            var automatic = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
+            var groups = automatic.FindControl<ListBox>("Groups")!;
+            for (var move = 0; move < 2; move++)
+            {
+                await FlushUi();
+                MoveGroupPriority(groups, "Б", "RaiseGroupPriorityButton");
+            }
+
+            var savedGroups = groups.Items.Cast<StartDrawGroup>().ToArray();
+            Assert.Equal(["Б", "А", "В", "Раніше"], savedGroups.Select(group => group.Name));
+            groups.SelectedItems!.Add(Assert.Single(savedGroups, group => group.Name == "А"));
+            Click(automatic, "GenerateButton");
+            Assert.Empty(store.GetStartProtocol(race).GroupPriority);
+            Click(automatic, "ApplyButton");
+            await FlushUi();
+
+            var reopenedStore = new EventStore(DatabasePath);
+            var savedOrder = savedGroups.Select(group => group.Id).ToArray();
+            Assert.Equal(savedOrder, reopenedStore.GetStartProtocol(race).GroupPriority);
+
+            var course = store.GetCourses(race).First();
+            store.AddClass(race, "Нова група", course.Id);
+            store.AddParticipants(race, [new ParticipantRow { FamilyName = "Новий", GivenName = "Ігор", ClassName = "Нова група" }]);
+            Click(window, "AutomaticStartDrawButton");
+            var reopened = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
+            var reopenedGroups = reopened.FindControl<ListBox>("Groups")!;
+            Assert.Equal(["Б", "А", "В", "Раніше", "Нова група"], reopenedGroups.Items.Cast<StartDrawGroup>().Select(group => group.Name));
+            await FlushUi();
+            MoveGroupPriority(reopenedGroups, "Б", "LowerGroupPriorityButton");
+            Assert.Equal("А", reopenedGroups.Items.Cast<StartDrawGroup>().First().Name);
+            Click(reopened, "CancelButton");
+            await FlushUi();
+            Assert.Equal(savedOrder, reopenedStore.GetStartProtocol(race).GroupPriority);
+
+            Click(window, "ManualStartDrawButton");
+            var manual = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
+            var manualGroups = manual.FindControl<ListBox>("Groups")!;
+            manualGroups.SelectedItem = Assert.Single(manualGroups.Items.Cast<StartDrawGroup>(), group => group.Name == "В");
+            Click(manual, "GenerateButton");
+            Assert.True(manual.FindControl<Button>("ApplyButton")!.IsEnabled);
+            Click(manual, "ApplyButton");
+            await FlushUi();
+            Assert.False(manual.IsVisible);
+            Assert.Equal(savedOrder, reopenedStore.GetStartProtocol(race).GroupPriority);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray())
+                dialog.Close();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task StartProtocolPagePreviewsAutomaticDrawAndAppliesEditedManualTimes()
     {
         var (store, race) = CreateCompetition();
@@ -241,9 +304,7 @@ public sealed class StartProtocolTests : IDisposable
             for (var move = 0; move < 2; move++)
             {
                 await FlushUi();
-                var raisePriority = Assert.Single(autoGroups.GetVisualDescendants().OfType<Button>(),
-                    button => button.Name == "RaiseGroupPriorityButton" && button.CommandParameter is StartDrawGroup { Name: "Б" });
-                raisePriority.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                MoveGroupPriority(autoGroups, "Б", "RaiseGroupPriorityButton");
             }
             Assert.Equal("Б", autoGroups.Items.Cast<StartDrawGroup>().First().Name);
             Assert.Equal(["А", "Б"], autoGroups.SelectedItems.Cast<StartDrawGroup>().Select(group => group.Name).Order());
@@ -330,6 +391,13 @@ public sealed class StartProtocolTests : IDisposable
     }
 
     private static void Click(Window window, string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void MoveGroupPriority(ListBox groups, string groupName, string buttonName)
+    {
+        var button = Assert.Single(groups.GetVisualDescendants().OfType<Button>(),
+            control => control.Name == buttonName && control.CommandParameter is StartDrawGroup group && group.Name == groupName);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
 
     private static async Task FlushUi() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 

@@ -28,7 +28,8 @@ public sealed partial class EventStore
     }
 
     internal void SaveStartProtocol(StartProtocol expected, HashSet<long> groupIds, IReadOnlyList<StartAssignment> assignments,
-        int parallelLimit, bool separateSharedFirstControl = true, int? minimumGroupIntervalSeconds = null)
+        int parallelLimit, bool separateSharedFirstControl = true, int? minimumGroupIntervalSeconds = null,
+        IReadOnlyList<long>? groupPriority = null)
     {
         if (assignments.Count == 0 || parallelLimit <= 0 || minimumGroupIntervalSeconds is <= 0 or >= StartDraw.SecondsPerDay ||
             assignments.Any(assignment => assignment.Time.Ticks % TimeSpan.TicksPerSecond != 0))
@@ -40,6 +41,7 @@ public sealed partial class EventStore
         var selected = Selected(current);
         if (current.ParallelLimit != expected.ParallelLimit ||
             current.SeparateSharedFirstControl != expected.SeparateSharedFirstControl ||
+            (groupPriority is not null && !current.GroupPriority.SequenceEqual(expected.GroupPriority)) ||
             !selected.SequenceEqual(Selected(expected)))
             throw new RegistrationException("Дані вибраних груп або налаштування старту змінилися. Відкрийте жеребкування знову.");
         var participantIds = assignments.Select(assignment => assignment.ParticipantId).ToHashSet();
@@ -72,10 +74,33 @@ public sealed partial class EventStore
             """, ("$event", current.EventId), ("$limit", parallelLimit), ("$separate", separateSharedFirstControl ? 1 : 0));
         preferences.Transaction = transaction;
         preferences.ExecuteNonQuery();
+        if (groupPriority is not null && !groupPriority.SequenceEqual(current.GroupPriority))
+            SaveStartGroupPriority(connection, transaction, current.EventId, groupPriority);
         transaction.Commit();
 
         StartProtocolEntry[] Selected(StartProtocol protocol) => protocol.Entries
             .Where(entry => groupIds.Contains(entry.GroupId)).OrderBy(entry => entry.ParticipantId).ToArray();
+    }
+
+    private static void SaveStartGroupPriority(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        IReadOnlyList<long> groupPriority)
+    {
+        using var clear = Command(connection, "DELETE FROM start_group_priorities WHERE competition_id = $event", ("$event", eventId));
+        clear.Transaction = transaction;
+        clear.ExecuteNonQuery();
+
+        using var insert = Command(connection, """
+            INSERT INTO start_group_priorities(competition_id, class_id, position) VALUES ($event, $class, $position)
+            """, ("$event", eventId));
+        insert.Transaction = transaction;
+        var classId = insert.Parameters.Add("$class", SqliteType.Integer);
+        var position = insert.Parameters.Add("$position", SqliteType.Integer);
+        for (var index = 0; index < groupPriority.Count; index++)
+        {
+            classId.Value = groupPriority[index];
+            position.Value = index;
+            insert.ExecuteNonQuery();
+        }
     }
 
     private static StartProtocol ReadStartProtocol(SqliteConnection connection, SqliteTransaction transaction, long eventId)
@@ -93,6 +118,16 @@ public sealed partial class EventStore
                 parallelLimit = settings.GetInt32(0);
                 separateSharedFirstControl = settings.GetBoolean(1);
             }
+        }
+
+        var groupPriority = new List<long>();
+        using (var priority = Command(connection,
+            "SELECT class_id FROM start_group_priorities WHERE competition_id = $event ORDER BY position", ("$event", eventId)))
+        {
+            priority.Transaction = transaction;
+            using var ranks = priority.ExecuteReader();
+            while (ranks.Read())
+                groupPriority.Add(ranks.GetInt64(0));
         }
 
         using var command = Command(connection, """
@@ -113,6 +148,6 @@ public sealed partial class EventStore
             entries.Add(new StartProtocolEntry(rows.GetInt64(0), rows.GetInt64(1), rows.GetString(2), rows.GetInt64(3),
                 rows.IsDBNull(4) ? null : rows.GetInt64(4), rows.IsDBNull(5) ? null : rows.GetInt32(5), rows.GetString(6), rows.GetString(7),
                 rows.IsDBNull(8) ? null : StartDraw.Time(rows.GetInt32(8))));
-        return new StartProtocol(eventId, parallelLimit, separateSharedFirstControl, entries);
+        return new StartProtocol(eventId, parallelLimit, separateSharedFirstControl, groupPriority, entries);
     }
 }
