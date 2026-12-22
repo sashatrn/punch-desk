@@ -42,6 +42,7 @@ public sealed class StartProtocolPdfTests
             var labels = table.Rows.OfType<Row>().First(row => CellText(row.Cells[0]) is "Хвилина" or "Час старту");
             var headers = labels.Cells.OfType<Cell>().Select(CellText).ToArray();
             Assert.Equal("Учасник", headers[Array.IndexOf(headers, "Чип") + 1]);
+            Assert.Equal(format == StartProtocolFormat.Minute, headers.Contains(""));
         }
         var chipRow = Assert.Single(rows, row => row.Cells.OfType<Cell>().Any(cell => CellText(cell) == "Коваль Ірина"));
         var chipCells = chipRow.Cells.OfType<Cell>().Select(CellText).ToArray();
@@ -78,14 +79,18 @@ public sealed class StartProtocolPdfTests
         var document = StartProtocolPdf.CreateDocument(Competition, protocol, StartProtocolFormat.Minute);
         var table = Assert.Single(document.Sections[0].Elements.OfType<Table>());
         var expectedHeader = showSeconds
-            ? new[] { "Хвилина", "с", "Чип", "Учасник", "Група", "Клуб" }
-            : ["Хвилина", "Чип", "Учасник", "Група", "Клуб"];
+            ? new[] { "Хвилина", "с", "", "Чип", "Учасник", "Група", "Клуб" }
+            : ["Хвилина", "", "Чип", "Учасник", "Група", "Клуб"];
         Assert.Equal(expectedHeader, table.Rows[0].Cells.OfType<Cell>().Select(CellText));
         Assert.Equal(4, table.Rows[1].Cells[0].MergeDown);
         Assert.Equal(4, table.Rows[1].KeepWith);
         Assert.Equal(["10:02", "", "", "", "", "10:04", "Без стартового часу", "-"],
             table.Rows.OfType<Row>().Skip(1).Select(row => CellText(row.Cells[0])));
         var chipColumn = Array.IndexOf(expectedHeader, "Чип");
+        var markColumn = chipColumn - 1;
+        Assert.Equal(8, table.Columns[markColumn].Width.Millimeter, precision: 2);
+        Assert.All(table.Rows.OfType<Row>().Where(row => row.Cells[0].MergeRight == 0),
+            row => Assert.Equal("", CellText(row.Cells[markColumn])));
         Assert.Equal(["8022221", "8022222", "8022223", "8022224", "8022225", "-", "8002886"],
             table.Rows.OfType<Row>().Skip(1).Where(row => row.Cells[0].MergeRight == 0).Select(row => CellText(row.Cells[chipColumn])));
         if (showSeconds)

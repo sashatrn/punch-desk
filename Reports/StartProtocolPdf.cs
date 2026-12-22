@@ -148,13 +148,14 @@ internal static class StartProtocolPdf
             table.Borders.Width = Unit.FromPoint(0.4);
 
             var showSeconds = _format == StartProtocolFormat.Minute && entries.Any(entry => entry.Time is { Second: > 0 });
+            (string Label, int Width, Func<StartProtocolEntry, string> Text) startMark = ("", 8, static _ => "");
             (string Label, int Width, Func<StartProtocolEntry, string> Text)[] columns = _format switch
             {
                 StartProtocolFormat.Group => [("Час старту", 26, Time), ("Чип", 22, Chip), ("Учасник", 77, Name), ("Клуб", 55, Club)],
                 StartProtocolFormat.Club => [("Час старту", 26, Time), ("Чип", 22, Chip), ("Учасник", 92, Name), ("Група", 40, Group)],
-                _ when showSeconds => [("Хвилина", 21, Minute), ("с", 10, Seconds), ("Чип", 22, Chip),
-                    ("Учасник", 56, Name), ("Група", 31, Group), ("Клуб", 40, Club)],
-                _ => [("Хвилина", 21, Minute), ("Чип", 22, Chip), ("Учасник", 66, Name), ("Група", 31, Group), ("Клуб", 40, Club)]
+                _ when showSeconds => [("Хвилина", 21, Minute), ("с", 10, Seconds), startMark, ("Чип", 22, Chip),
+                    ("Учасник", 56, Name), ("Група", 28, Group), ("Клуб", 35, Club)],
+                _ => [("Хвилина", 21, Minute), startMark, ("Чип", 22, Chip), ("Учасник", 66, Name), ("Група", 28, Group), ("Клуб", 35, Club)]
             };
             foreach (var column in columns)
                 table.AddColumn(Unit.FromMillimeter(column.Width));
