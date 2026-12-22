@@ -1,0 +1,65 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:PunchDesk.Views" x:Class="PunchDesk.Views.StartDrawDialog"
+        Width="920" Height="620" MinWidth="740" MinHeight="480" WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" ColumnDefinitions="240,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="18" RowSpacing="12">
+    <TextBlock x:Name="Heading" Grid.ColumnSpan="2" Classes="heading" />
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="8">
+        <TextBlock x:Name="GroupLabel" Classes="section" />
+        <ListBox x:Name="Groups" MinHeight="80" MaxHeight="170" AutomationProperties.Name="Групи для жеребкування">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="views:StartDrawGroup">
+              <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Text="Перший старт" />
+        <TextBox x:Name="FirstStart" Classes="form-control" Text="10:00" PlaceholderText="ГГ:ХХ"
+                 AutomationProperties.Name="Перший старт" />
+        <StackPanel x:Name="SlotSettings" Spacing="4">
+          <TextBlock Text="Крок сітки, с" />
+          <NumericUpDown x:Name="SlotSeconds" Value="60" Minimum="1" Maximum="86399" FormatString="0"
+                         ClipValueToMinMax="False" AutomationProperties.Name="Крок сітки, с" />
+        </StackPanel>
+        <TextBlock Text="Інтервал у групі, с" />
+        <NumericUpDown x:Name="IntervalSeconds" Value="120" Minimum="1" Maximum="86399" FormatString="0"
+                       ClipValueToMinMax="False" AutomationProperties.Name="Інтервал у групі, с" />
+        <TextBlock Text="Ліміт одночасних стартів" />
+        <NumericUpDown x:Name="ParallelLimit" Minimum="1" Maximum="2147483647" FormatString="0"
+                       ClipValueToMinMax="False" AutomationProperties.Name="Ліміт одночасних стартів" />
+        <Button x:Name="GenerateButton" Content="Розрахувати" Click="Generate" />
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
+      <TextBlock x:Name="PreviewSummary" Classes="muted" Text="Виберіть групи й розрахуйте стартові часи." TextWrapping="Wrap" />
+      <Border Grid.Row="1" Classes="panel" Padding="0" ClipToBounds="True">
+        <DataGrid x:Name="Preview" AutoGenerateColumns="False" SelectionMode="Single" CanUserSortColumns="False"
+                  ToolTip.Tip="Двічі клацніть клітинку «Час старту», щоб змінити час."
+                  HeadersVisibility="Column" AutomationProperties.Name="Попередній перегляд стартів">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Час старту" Width="110" Binding="{Binding TimeText, DataType=views:StartPreviewRow, Mode=TwoWay}" />
+            <DataGridTextColumn Header="Група" Width="90" IsReadOnly="True" Binding="{Binding Group, DataType=views:StartPreviewRow}" />
+            <DataGridTextColumn Header="Учасник" Width="1.6*" IsReadOnly="True" Binding="{Binding Participant, DataType=views:StartPreviewRow}" />
+            <DataGridTextColumn Header="Клуб" Width="*" IsReadOnly="True" Binding="{Binding Club, DataType=views:StartPreviewRow}" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </Border>
+      <StackPanel x:Name="SwapActions" Grid.Row="2" IsVisible="False" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="MoveEarlierButton" Content="Раніше" Click="MoveEarlier" />
+        <Button x:Name="MoveLaterButton" Content="Пізніше" Click="MoveLater" />
+      </StackPanel>
+      <ScrollViewer x:Name="ProblemsPanel" Grid.Row="3" MaxHeight="94" HorizontalScrollBarVisibility="Disabled" IsVisible="False"
+                    AutomationProperties.LiveSetting="Polite">
+        <ItemsControl x:Name="Problems">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String"><TextBlock Classes="error" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
+    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+      <Button x:Name="CancelButton" Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button x:Name="ApplyButton" Content="Застосувати" Classes="primary" IsEnabled="False" Click="Apply" />
+    </StackPanel>
+  </Grid>
+</Window>

@@ -42,6 +42,14 @@ public sealed partial class EventStore
                 FOREIGN KEY(competition_id, class_id) REFERENCES race_classes(competition_id, id),
                 UNIQUE(competition_id, chip)
             );
+            CREATE TABLE IF NOT EXISTS participant_starts (
+                participant_id INTEGER PRIMARY KEY REFERENCES participants(id) ON DELETE CASCADE,
+                start_second INTEGER NOT NULL CHECK(start_second >= 0 AND start_second < 86400)
+            );
+            CREATE TABLE IF NOT EXISTS start_protocol_preferences (
+                competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
+                parallel_limit INTEGER NOT NULL CHECK(parallel_limit > 0)
+            );
             CREATE TABLE IF NOT EXISTS desktop_preferences (
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 navigation_collapsed INTEGER NOT NULL CHECK(navigation_collapsed IN (0, 1))

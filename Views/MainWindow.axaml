@@ -100,6 +100,13 @@
                 <TextBlock Classes="nav-label" Text="Учасники" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="StartProtocolNav" Classes="nav" Click="ShowStartProtocol"
+                    AutomationProperties.Name="Стартовий протокол" ToolTip.Tip="Стартовий протокол">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 9,16 A 6,6 0 1 0 9,4 A 6,6 0 1 0 9,16 M 7,2 H 11 M 9,4 V 2 M 9,6 V 10 L 12,11" />
+                <TextBlock Classes="nav-label" Text="Старт" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="ReadoutsNav" Classes="nav" Click="ShowReadouts"
                     AutomationProperties.Name="Зчитування" ToolTip.Tip="Зчитування">
               <StackPanel Orientation="Horizontal" Spacing="10">
@@ -396,6 +403,27 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
+          </Grid>
+          <Grid x:Name="StartProtocolPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+            <TextBlock Classes="heading" Text="Стартовий протокол" />
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock x:Name="StartProtocolSummary" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="ManualStartDrawButton" Content="Ручне жеребкування…" Click="DrawStartsManually" />
+                <Button x:Name="AutomaticStartDrawButton" Content="Автоматичне жеребкування…" Classes="primary" Click="DrawStartsAutomatically" />
+              </StackPanel>
+            </Grid>
+            <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
+              <DataGrid x:Name="StartProtocolGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="False"
+                        SelectionMode="Single" HeadersVisibility="Column" AutomationProperties.Name="Стартовий протокол">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Час старту" Width="112" Binding="{Binding TimeLabel, DataType=data:StartProtocolEntry}" />
+                  <DataGridTextColumn Header="Група" Width="120" Binding="{Binding Group, DataType=data:StartProtocolEntry}" />
+                  <DataGridTextColumn Header="Учасник" Width="1.5*" Binding="{Binding Participant, DataType=data:StartProtocolEntry}" />
+                  <DataGridTextColumn Header="Клуб" Width="*" Binding="{Binding Club, DataType=data:StartProtocolEntry}" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </Border>
           </Grid>
           <Grid x:Name="ControlPointsPage" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="14">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">

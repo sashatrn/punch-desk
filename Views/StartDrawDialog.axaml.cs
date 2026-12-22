@@ -1,0 +1,208 @@
+using System.ComponentModel;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Microsoft.Data.Sqlite;
+using PunchDesk.Data;
+
+namespace PunchDesk.Views;
+
+internal sealed record StartDrawGroup(long Id, string Name, int Count)
+{
+    public string Label => $"{Name} · {Count}";
+}
+
+internal sealed class StartPreviewRow(StartProtocolEntry entry, TimeOnly time) : INotifyPropertyChanged
+{
+    private string _timeText = StartDraw.FormatTime(time);
+
+    internal long ParticipantId => entry.ParticipantId;
+    internal TimeOnly? ParsedTime => StartDraw.TryParseTime(TimeText, out var time) ? time : null;
+    public string Participant => entry.Participant;
+    public string Group => entry.Group;
+    public string Club => entry.Club;
+
+    public string TimeText
+    {
+        get => _timeText;
+        set
+        {
+            if (_timeText == value)
+                return;
+            _timeText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TimeText)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public partial class StartDrawDialog : Window
+{
+    private readonly EventStore _store;
+    private readonly StartProtocol _protocol;
+    private readonly bool _automatic;
+    private StartPreviewRow[] _rows = [];
+    private HashSet<long> _groups = [];
+    private int _parallelLimit;
+
+    internal StartDrawDialog(EventStore store, Competition competition, bool automatic)
+    {
+        _store = store;
+        _protocol = store.GetStartProtocol(competition.Id);
+        _automatic = automatic;
+        InitializeComponent();
+        Title = Heading.Text = automatic ? "Автоматичне жеребкування" : "Ручне жеребкування групи";
+        GroupLabel.Text = automatic ? "Групи" : "Група";
+        SlotSettings.IsVisible = automatic;
+        SwapActions.IsVisible = !automatic;
+        Groups.SelectionMode = automatic ? SelectionMode.Multiple | SelectionMode.Toggle : SelectionMode.Single;
+        Groups.ItemsSource = _protocol.Entries.GroupBy(entry => entry.GroupId)
+            .Select(group => new StartDrawGroup(group.Key, group.First().Group, group.Count())).ToArray();
+        if (!automatic)
+            Groups.SelectedIndex = 0;
+        ParallelLimit.Value = _protocol.ParallelLimit;
+
+        Groups.SelectionChanged += (_, _) => ResetPreview();
+        FirstStart.TextChanged += (_, _) => ResetPreview();
+        SlotSeconds.ValueChanged += (_, _) => ResetPreview();
+        IntervalSeconds.ValueChanged += (_, _) => ResetPreview();
+        ParallelLimit.ValueChanged += (_, _) => ResetPreview();
+        Preview.SelectionChanged += (_, _) => UpdateSwapButtons();
+        ResetPreview();
+    }
+
+    private void ResetPreview()
+    {
+        foreach (var row in _rows)
+            row.PropertyChanged -= TimeEdited;
+        _rows = [];
+        Preview.ItemsSource = _rows;
+        PreviewSummary.Text = _automatic ? "Виберіть групи й розрахуйте стартові часи." : "Задайте параметри старту групи.";
+        ShowProblems([]);
+        ApplyButton.IsEnabled = false;
+        UpdateSwapButtons();
+    }
+
+    private void Generate(object? sender, RoutedEventArgs args)
+    {
+        ResetPreview();
+        try
+        {
+            if (!StartDraw.TryParseTime(FirstStart.Text, out var first))
+                throw new RegistrationException("Вкажіть перший старт у форматі ГГ:ХХ або ГГ:ХХ:СС.");
+            var interval = ReadInteger(IntervalSeconds, "Вкажіть цілий додатний інтервал у секундах.");
+            int? slot = _automatic ? ReadInteger(SlotSeconds, "Вкажіть цілий додатний крок сітки в секундах.") : null;
+            _parallelLimit = ReadInteger(ParallelLimit, "Вкажіть цілий додатний ліміт одночасних стартів.");
+            _groups = Groups.SelectedItems!.OfType<StartDrawGroup>().Select(group => group.Id).ToHashSet();
+            var assignments = StartDraw.Generate(_protocol, _groups, first, interval, slot, _parallelLimit, Random.Shared);
+            var entries = _protocol.Entries.ToDictionary(entry => entry.ParticipantId);
+            _rows = assignments.Select(assignment => new StartPreviewRow(entries[assignment.ParticipantId], assignment.Time)).ToArray();
+            foreach (var row in _rows)
+                row.PropertyChanged += TimeEdited;
+            Preview.ItemsSource = _rows;
+            ValidatePreview();
+        }
+        catch (RegistrationException error)
+        {
+            ShowProblems([error.Message]);
+        }
+    }
+
+    private static int ReadInteger(NumericUpDown input, string error) =>
+        input.Value is { } number && number >= input.Minimum && number <= input.Maximum && number == decimal.Truncate(number)
+            ? (int)number : throw new RegistrationException(error);
+
+    private void TimeEdited(object? sender, PropertyChangedEventArgs args) => ValidatePreview();
+
+    private StartAssignment[]? ValidatePreview()
+    {
+        if (_rows.Length == 0)
+            return null;
+
+        var invalid = new List<string>();
+        var assignments = new List<StartAssignment>(_rows.Length);
+        foreach (var row in _rows)
+        {
+            if (row.ParsedTime is { } time)
+                assignments.Add(new StartAssignment(row.ParticipantId, time));
+            else
+                invalid.Add($"{row.Participant} — введіть час у форматі ГГ:ХХ або ГГ:ХХ:СС.");
+        }
+
+        if (invalid.Count == 0)
+        {
+            var first = StartDraw.FormatTime(assignments.Min(assignment => assignment.Time));
+            var last = StartDraw.FormatTime(assignments.Max(assignment => assignment.Time));
+            var replaced = _protocol.Entries.Count(entry => _groups.Contains(entry.GroupId) && entry.Time.HasValue);
+            PreviewSummary.Text = $"Учасників: {_rows.Length} · Старт: {first}–{last}" +
+                                  (replaced > 0 ? $" · Буде замінено часів: {replaced}" : "");
+        }
+
+        var problems = invalid.Count > 0 ? invalid : StartDraw.FindConflicts(_protocol, assignments, _parallelLimit);
+        ShowProblems(problems);
+        ApplyButton.IsEnabled = problems.Count == 0;
+        UpdateSwapButtons();
+        return problems.Count == 0 ? assignments.ToArray() : null;
+    }
+
+    private void ShowProblems(IReadOnlyList<string> problems)
+    {
+        Problems.ItemsSource = problems;
+        ProblemsPanel.IsVisible = problems.Count > 0;
+    }
+
+    private void UpdateSwapButtons()
+    {
+        var ordered = ChronologicalRows();
+        var index = Array.IndexOf(ordered, Preview.SelectedItem);
+        MoveEarlierButton.IsEnabled = index > 0;
+        MoveLaterButton.IsEnabled = index >= 0 && index < ordered.Length - 1;
+    }
+
+    private StartPreviewRow[] ChronologicalRows() => _automatic ? [] : _rows
+        .Select(row => (Row: row, Time: row.ParsedTime)).Where(item => item.Time.HasValue)
+        .OrderBy(item => item.Time).Select(item => item.Row).ToArray();
+
+    private void MoveEarlier(object? sender, RoutedEventArgs args) => Swap(-1);
+    private void MoveLater(object? sender, RoutedEventArgs args) => Swap(1);
+
+    private void Swap(int offset)
+    {
+        if (!Preview.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true) || Preview.SelectedItem is not StartPreviewRow selected)
+            return;
+
+        var ordered = ChronologicalRows();
+        var index = Array.IndexOf(ordered, selected);
+        var destination = index + offset;
+        if (index < 0 || destination < 0 || destination >= ordered.Length)
+            return;
+
+        var neighbor = ordered[destination];
+        selected.PropertyChanged -= TimeEdited;
+        neighbor.PropertyChanged -= TimeEdited;
+        (selected.TimeText, neighbor.TimeText) = (neighbor.TimeText, selected.TimeText);
+        selected.PropertyChanged += TimeEdited;
+        neighbor.PropertyChanged += TimeEdited;
+        Preview.ItemsSource = ChronologicalRows().Concat(_rows.Where(row => row.ParsedTime is null)).ToArray();
+        Preview.SelectedItem = selected;
+        ValidatePreview();
+    }
+
+    private void Apply(object? sender, RoutedEventArgs args)
+    {
+        if (!Preview.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true) || ValidatePreview() is not { } assignments)
+            return;
+
+        try
+        {
+            _store.SaveStartProtocol(_protocol, _groups, assignments, _parallelLimit);
+            Close(true);
+        }
+        catch (Exception error) when (error is RegistrationException or SqliteException)
+        {
+            ShowProblems([error.Message]);
+        }
+    }
+
+    private void Cancel(object? sender, RoutedEventArgs args) => Close(false);
+}
