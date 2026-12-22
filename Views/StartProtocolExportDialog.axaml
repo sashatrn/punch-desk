@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:reports="using:PunchDesk.Reports"
+        x:Class="PunchDesk.Views.StartProtocolExportDialog" Title="Експорт стартових протоколів"
+        Width="550" MinWidth="500" SizeToContent="Height" WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="12">
+    <TextBlock x:Name="Summary" TextWrapping="Wrap" Classes="muted" />
+    <Grid x:Name="ProtocolOptions" Grid.Row="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+      <CheckBox x:Name="MinuteProtocol" Content="Хвилинний" IsChecked="True" />
+      <Button Grid.Column="1" Content="Переглянути PDF" CommandParameter="{x:Static reports:StartProtocolFormat.Minute}"
+              Click="PreviewPdf" AutomationProperties.Name="Переглянути хвилинний протокол" />
+      <CheckBox x:Name="GroupProtocol" Grid.Row="1" Content="По групах" IsChecked="True" />
+      <Button Grid.Row="1" Grid.Column="1" Content="Переглянути PDF" CommandParameter="{x:Static reports:StartProtocolFormat.Group}"
+              Click="PreviewPdf" AutomationProperties.Name="Переглянути протокол по групах" />
+      <CheckBox x:Name="ClubProtocol" Grid.Row="2" Content="По клубах" IsChecked="True" />
+      <Button Grid.Row="2" Grid.Column="1" Content="Переглянути PDF" CommandParameter="{x:Static reports:StartProtocolFormat.Club}"
+              Click="PreviewPdf" AutomationProperties.Name="Переглянути протокол по клубах" />
+    </Grid>
+    <ScrollViewer x:Name="ConflictsPanel" Grid.Row="2" MaxHeight="105" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="Conflicts">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String"><TextBlock Classes="error" Text="{Binding}" /></DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <TextBlock x:Name="ExportStatus" Grid.Row="3" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="False" />
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CloseButton" Content="Закрити" IsCancel="True" Click="CloseExport" />
+      <Button x:Name="SaveButton" Content="Зберегти PDF…" Classes="primary" Click="SavePdfs" />
+    </StackPanel>
+  </Grid>
+</Window>

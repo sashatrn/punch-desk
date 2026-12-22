@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 using PunchDesk.Views;
 using Xunit;
 
@@ -389,6 +390,41 @@ public sealed class StartProtocolTests : IDisposable
             await FlushUi();
             Assert.False(manual.IsVisible);
             Assert.Equal(savedOrder, reopenedStore.GetStartProtocol(race).GroupPriority);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray())
+                dialog.Close();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task StartProtocolExportOffersAllFormatsForTheSavedProtocolDespiteFilters()
+    {
+        var (store, _) = CreateCompetition();
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "StartProtocolNav");
+            window.FindControl<TextBox>("StartProtocolSearch")!.Text = "Коваль";
+            await FlushUi();
+            Click(window, "ExportStartProtocolButton");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<StartProtocolExportDialog>());
+            Assert.Equal("Учасників: 6 · Без стартового часу: 5", dialog.FindControl<TextBlock>("Summary")!.Text);
+            await FlushUi();
+            var previews = dialog.GetVisualDescendants().OfType<Button>()
+                .Select(button => button.CommandParameter).OfType<StartProtocolFormat>().ToArray();
+            Assert.Equal(Enum.GetValues<StartProtocolFormat>(), previews);
+
+            var save = dialog.FindControl<Button>("SaveButton")!;
+            Assert.True(save.IsEnabled);
+            foreach (var name in new[] { "MinuteProtocol", "GroupProtocol", "ClubProtocol" })
+                dialog.FindControl<CheckBox>(name)!.IsChecked = false;
+            Assert.False(save.IsEnabled);
+            dialog.FindControl<CheckBox>("ClubProtocol")!.IsChecked = true;
+            Assert.True(save.IsEnabled);
         }
         finally
         {

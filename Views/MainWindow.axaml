@@ -409,6 +409,7 @@
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <TextBlock x:Name="StartProtocolSummary" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="ExportStartProtocolButton" Content="Експорт PDF…" Click="ExportStartProtocol" />
                 <Button x:Name="ManualStartDrawButton" Content="Ручне жеребкування…" Click="DrawStartsManually" />
                 <Button x:Name="AutomaticStartDrawButton" Content="Автоматичне жеребкування…" Classes="primary" Click="DrawStartsAutomatically" />
               </StackPanel>

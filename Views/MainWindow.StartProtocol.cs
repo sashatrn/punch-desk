@@ -9,6 +9,7 @@ namespace PunchDesk.Views;
 public partial class MainWindow
 {
     private IReadOnlyList<StartProtocolEntry> _startProtocolEntries = [];
+    private DirectoryInfo? _startPdfPreviews;
 
     private void ShowStartProtocol(object? sender, RoutedEventArgs args)
     {
@@ -21,6 +22,7 @@ public partial class MainWindow
         var protocol = _store.GetStartProtocol(eventId);
         _startProtocolEntries = protocol.Entries;
         AutomaticStartDrawButton.IsEnabled = ManualStartDrawButton.IsEnabled = _startProtocolEntries.Count > 0;
+        ExportStartProtocolButton.IsEnabled = _startProtocolEntries.Count > 0;
         ApplyStartProtocolFilters(select);
         ShowStartConflicts(StartDraw.FindConflicts(protocol, [], protocol.ParallelLimit, protocol.SeparateSharedFirstControl));
     }
@@ -117,6 +119,34 @@ public partial class MainWindow
     private async void DrawStartsAutomatically(object? sender, RoutedEventArgs args) => await OpenStartDraw(automatic: true);
 
     private async void DrawStartsManually(object? sender, RoutedEventArgs args) => await OpenStartDraw(automatic: false);
+
+    private async void ExportStartProtocol(object? sender, RoutedEventArgs args) => await ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition || !StartProtocolGrid.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true))
+            return;
+
+        var protocol = _store.GetStartProtocol(competition.Id);
+        if (protocol.Entries.Count == 0)
+            return;
+
+        await new StartProtocolExportDialog(competition, protocol, StartPdfPreviewDirectory).ShowDialog(this);
+    });
+
+    private DirectoryInfo StartPdfPreviewDirectory()
+    {
+        if (_startPdfPreviews is null)
+        {
+            var directory = Directory.CreateTempSubdirectory("punchdesk-start-pdf-");
+            _startPdfPreviews = directory;
+            Closed += (_, _) =>
+            {
+                try { directory.Delete(recursive: true); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            };
+        }
+
+        return _startPdfPreviews;
+    }
 
     private Task OpenStartDraw(bool automatic) => ShowRegistrationDialog(async () =>
     {
