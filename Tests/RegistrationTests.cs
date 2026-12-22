@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -64,9 +65,10 @@ public sealed class RegistrationTests : IDisposable
 
             ClickField(window, "CoursesNav");
             await FlushUi();
-            var rowButtons = Field<ItemsControl>(window, "CourseList").GetVisualDescendants().OfType<Button>().ToArray();
-            Assert.Equal(["Редагувати", "Створити копію", "Видалити…"], rowButtons.Select(button => button.Content as string));
-            Assert.All(rowButtons, button => Assert.True(double.IsNaN(button.Height)));
+            AssertRowActions(Field<ItemsControl>(window, "CourseList"));
+            ClickField(window, "ClassesNav");
+            await FlushUi();
+            AssertRowActions(Field<ItemsControl>(window, "ClassList"));
         }
         finally
         {
@@ -78,6 +80,23 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal(32, input.Bounds.Height, precision: 2);
             Assert.True(double.IsNaN(button.Height));
             Assert.InRange(Math.Abs(input.Bounds.Center.Y - button.Bounds.Center.Y), 0, 1);
+        }
+
+        static void AssertRowActions(ItemsControl list)
+        {
+            var buttons = list.GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.Equal(["Редагувати", "Створити копію", "Видалити"], buttons.Select(AutomationProperties.GetName));
+            Assert.All(buttons, button =>
+            {
+                Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button));
+                Assert.True(button.Focusable);
+                Assert.True(double.IsNaN(button.Height));
+                Assert.Equal(32, button.Bounds.Width, precision: 2);
+                var icon = Assert.IsType<Avalonia.Controls.Shapes.Path>(button.Content);
+                Assert.True(icon.Bounds.Width > 0);
+                Assert.NotNull(icon.Stroke);
+                Assert.NotNull(icon.Data);
+            });
         }
     }
 
@@ -639,6 +658,13 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal("31 56", copy.Controls);
             Assert.All(store.GetClasses(race), group => Assert.Equal(original.Id, group.CourseId));
 
+            Click(window, "Видалити", (Course course) => course.Id == copy.Id);
+            var delete = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            Assert.Contains(store.GetCourses(race), course => course.Id == copy.Id);
+            Click(delete, "Скасувати");
+            await FlushUi();
+            Assert.Contains(store.GetCourses(race), course => course.Id == copy.Id);
+
             ClickField(window, "ClassesNav");
             await FlushUi();
             Click(window, "Редагувати", (RaceClass group) => group.Name == "Ж21");
@@ -654,10 +680,24 @@ public sealed class RegistrationTests : IDisposable
             Click(classDialog, "Зберегти");
             await FlushUi();
 
+            Click(window, "Створити копію", (RaceClass group) => group.Name == "Ж20");
+            var groupCopy = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
+            Assert.Equal("Ж20 (копія)", Field<TextBox>(groupCopy, "NameInput").Text);
+            var copyCourse = Field<ComboBox>(groupCopy, "CourseInput");
+            Assert.Equal(copy.Id, Assert.IsType<Course>(copyCourse.SelectedItem).Id);
+            copyCourse.SelectedItem = Assert.IsAssignableFrom<IEnumerable<Course>>(copyCourse.ItemsSource)
+                .Single(course => course.Id == original.Id);
+            Assert.False(Field<TextBlock>(groupCopy, "Impact").IsVisible);
+            Click(groupCopy, "Створити копію");
+            await FlushUi();
+
             var reloaded = new EventStore(DatabasePath);
             var classes = reloaded.GetClasses(race);
             Assert.Equal(copy.Id, classes.Single(group => group.Name == "Ж20").CourseId);
             Assert.Equal(original.Id, classes.Single(group => group.Name == "Ч21").CourseId);
+            var copiedClass = Assert.Single(classes, group => group.Name == "Ж20 (копія)");
+            Assert.Equal(original.Id, copiedClass.CourseId);
+            Assert.Equal(0, reloaded.GetParticipantCount(race, copiedClass.Id));
             var participant = Assert.Single(reloaded.GetParticipants(race));
             Assert.Equal(participantId, participant.Id);
             Assert.Equal("Ж20", participant.ClassName);
@@ -988,7 +1028,7 @@ public sealed class RegistrationTests : IDisposable
 
     private static void Click<T>(Window window, string label, Func<T, bool> matches) =>
         Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-            button => Equals(button.Content, label) && button.Tag is T item && matches(item))
+            button => AutomationProperties.GetName(button) == label && button.Tag is T item && matches(item))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static async Task FlushUi() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);

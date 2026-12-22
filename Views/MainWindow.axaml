@@ -4,6 +4,11 @@
         Title="Відмітка" Width="1160" Height="740" MinWidth="900" MinHeight="600"
         Icon="avares://PunchDesk/Assets/AppIcon.png"
         WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <StreamGeometry x:Key="EditActionIcon">M 2,16 L 3,12 L 12,3 Q 13,2 14,3 L 15,4 Q 16,5 15,6 L 6,15 Z M 10.5,4.5 L 13.5,7.5</StreamGeometry>
+    <StreamGeometry x:Key="CopyActionIcon">M 6,5 H 15 V 15 H 6 Z M 12,3 H 3 V 12</StreamGeometry>
+    <StreamGeometry x:Key="DeleteActionIcon">M 2,5 H 16 M 6,5 V 2 H 12 V 5 M 4,5 L 5,16 H 13 L 14,5 M 7,8 V 12 M 11,8 V 12</StreamGeometry>
+  </Window.Resources>
   <Window.Styles>
     <Style Selector="Button.nav">
       <Setter Property="Background" Value="Transparent" />
@@ -37,6 +42,37 @@
     </Style>
     <Style Selector="Window.compact-nav Path#NavigationToggleArrow">
       <Setter Property="RenderTransform" Value="rotate(180deg)" />
+    </Style>
+    <Style Selector="Button.row-action">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.row-action Path">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Stroke" Value="#285640" />
+      <Setter Property="StrokeThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Button.row-action.edit">
+      <Setter Property="ToolTip.Tip" Value="Редагувати" />
+      <Setter Property="AutomationProperties.Name" Value="Редагувати" />
+    </Style>
+    <Style Selector="Button.row-action.copy">
+      <Setter Property="ToolTip.Tip" Value="Створити копію" />
+      <Setter Property="AutomationProperties.Name" Value="Створити копію" />
+    </Style>
+    <Style Selector="Button.row-action.delete">
+      <Setter Property="ToolTip.Tip" Value="Видалити" />
+      <Setter Property="AutomationProperties.Name" Value="Видалити" />
+    </Style>
+    <Style Selector="Button.row-action.delete:pointerover Path">
+      <Setter Property="Stroke" Value="#A12D27" />
     </Style>
   </Window.Styles>
 
@@ -363,8 +399,15 @@
                           <TextBlock Classes="muted" Text="{Binding ParticipantCount, StringFormat='Учасників: {0}'}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                          <Button Content="Редагувати" Tag="{Binding Group}" Click="EditRaceClass" />
-                          <Button Content="Видалити…" Tag="{Binding Group}" Click="DeleteRaceClass" />
+                          <Button Classes="row-action edit" Tag="{Binding Group}" Click="EditRaceClass">
+                            <Path Data="{StaticResource EditActionIcon}" />
+                          </Button>
+                          <Button Classes="row-action copy" Tag="{Binding Group}" Click="CopyRaceClass">
+                            <Path Data="{StaticResource CopyActionIcon}" />
+                          </Button>
+                          <Button Classes="row-action delete" Tag="{Binding Group}" Click="DeleteRaceClass">
+                            <Path Data="{StaticResource DeleteActionIcon}" />
+                          </Button>
                         </StackPanel>
                       </Grid>
                     </Border>
@@ -403,9 +446,15 @@
                           <TextBlock Classes="muted" Text="{Binding Groups, StringFormat='Групи: {0}'}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                          <Button Content="Редагувати" Tag="{Binding Course}" Click="EditCourse" />
-                          <Button Content="Створити копію" Tag="{Binding Course}" Click="CopyCourse" />
-                          <Button Content="Видалити…" Tag="{Binding Course}" Click="DeleteCourse" />
+                          <Button Classes="row-action edit" Tag="{Binding Course}" Click="EditCourse">
+                            <Path Data="{StaticResource EditActionIcon}" />
+                          </Button>
+                          <Button Classes="row-action copy" Tag="{Binding Course}" Click="CopyCourse">
+                            <Path Data="{StaticResource CopyActionIcon}" />
+                          </Button>
+                          <Button Classes="row-action delete" Tag="{Binding Course}" Click="DeleteCourse">
+                            <Path Data="{StaticResource DeleteActionIcon}" />
+                          </Button>
                         </StackPanel>
                       </Grid>
                     </Border>

@@ -16,7 +16,7 @@
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
-      <Button Classes="primary" Content="Зберегти" IsDefault="True" Click="Save" />
+      <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Click="Save" />
     </StackPanel>
   </StackPanel>
 </Window>

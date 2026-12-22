@@ -22,7 +22,7 @@ public partial class CourseDialog : Window
 
         Title = copy ? "Копія дистанції" : "Редагування дистанції";
         SaveButton.Content = copy ? "Створити копію" : "Зберегти";
-        NameInput.Text = copy ? CopyName(course.Name, store.GetCourses(eventId)) : course.Name;
+        NameInput.Text = copy ? SetupCopyName.Suggest(course.Name, store.GetCourses(eventId).Select(item => item.Name)) : course.Name;
         ControlsInput.Text = course.Controls;
         if (copy)
         {
@@ -36,16 +36,6 @@ public partial class CourseDialog : Window
                 : "Дистанцію ще не призначено групам.";
         }
         Opened += (_, _) => NameInput.Focus();
-    }
-
-    private static string CopyName(string name, IReadOnlyList<Course> courses)
-    {
-        var taken = courses.Select(course => course.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var candidate = $"{name} (копія)";
-        for (var number = 2; taken.Contains(candidate); number++)
-            candidate = $"{name} (копія {number})";
-
-        return candidate;
     }
 
     private void Save(object? sender, RoutedEventArgs e)

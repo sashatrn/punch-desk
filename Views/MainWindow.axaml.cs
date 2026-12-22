@@ -409,7 +409,11 @@ public partial class MainWindow : Window
         });
     }
 
-    private async void EditRaceClass(object? sender, RoutedEventArgs e)
+    private async void EditRaceClass(object? sender, RoutedEventArgs e) => await ShowRaceClassDialog(sender, copy: false);
+
+    private async void CopyRaceClass(object? sender, RoutedEventArgs e) => await ShowRaceClassDialog(sender, copy: true);
+
+    private async Task ShowRaceClassDialog(object? sender, bool copy)
     {
         if (_event is not { } race || sender is not Button { Tag: RaceClass raceClass })
             return;
@@ -417,7 +421,7 @@ public partial class MainWindow : Window
         await ShowRegistrationDialog(async () =>
         {
             var selectedCourse = (ClassCourse.SelectedItem as Course)?.Id;
-            var dialog = new RaceClassDialog(_store, race.Id, raceClass);
+            var dialog = new RaceClassDialog(_store, race.Id, raceClass, copy);
             if (await dialog.ShowDialog<bool>(this))
             {
                 RefreshSetup(race.Id, selectedCourse);

@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -111,7 +112,7 @@ public sealed class DeletionTests : IDisposable
             Click(window, "ClassesNav");
             await FlushUi();
             var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                item => Equals(item.Tag, source) && Equals(item.Content, "Видалити…"));
+                item => Equals(item.Tag, source) && AutomationProperties.GetName(item) == "Видалити");
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var dialog = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
             Assert.False(dialog.FindControl<Button>("ConfirmButton")!.IsEnabled);
