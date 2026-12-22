@@ -31,6 +31,7 @@ public sealed class CourseImportTests : IDisposable
                 <iof:Control type="Finish"><iof:Id>99</iof:Id></iof:Control>
                 <iof:Course>
                   <iof:Name> Довга </iof:Name>
+                  <iof:Length>4400.25</iof:Length>
                   <iof:CourseControl><iof:Control>S1</iof:Control></iof:CourseControl>
                   <iof:CourseControl><iof:Control>031</iof:Control></iof:CourseControl>
                   <iof:CourseControl><iof:Control>81</iof:Control></iof:CourseControl>
@@ -55,6 +56,8 @@ public sealed class CourseImportTests : IDisposable
         Assert.True(file.HasClassAssignments);
         Assert.Equal([("Довга", "031 99 31", "2"), ("Довга", "81", "3")],
             file.Courses.Select(course => (course.Name, string.Join(' ', course.Points.Select(point => point.Name)), course.Race)));
+        Assert.Equal(4400.25, file.Courses[0].LengthMeters);
+        Assert.Null(file.Courses[1].LengthMeters);
     }
 
     [Theory]
@@ -385,6 +388,81 @@ public sealed class CourseImportTests : IDisposable
                 dialog.Close();
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task ReimportCanUpdateLengthWithTheSameControls()
+    {
+        var store = OpenStore();
+        var race = AddRace(store);
+        store.AddCourse(race.Id, "Середня", "31 42");
+        var course = Assert.Single((await Read(Wrap("""
+            <Course><Name>Середня</Name><Length>4400</Length>
+              <CourseControl><Control>31</Control></CourseControl>
+              <CourseControl><Control>42</Control></CourseControl></Course>
+            """))).Courses);
+        var target = Assert.Single(store.GetCourseImportTargets(race.Id));
+        var row = new CourseImportRow(course, target, repeatedName: false, hasNamesakeGroup: false, "Середня (імпорт)");
+        Assert.Equal("Середня · 4,4 км", row.DisplayName);
+        row.IsSelected = true;
+        row.Choice = Assert.Single(row.Options, option => option.Action == CourseImportAction.Replace);
+        Assert.Equal(new CourseImportResult(0, 1), store.ImportCourses(race.Id, [row.GetChange(CourseControl.ParseCode)!]));
+
+        var reopened = OpenStore();
+        var saved = Assert.Single(reopened.GetCourses(race.Id));
+        Assert.Equal(target.Course.Id, saved.Id);
+        Assert.Equal(4400, saved.LengthMeters);
+        Assert.Equal("Середня · 4,4 км", saved.DisplayName);
+        reopened.AddClass(race.Id, "Ж21", saved.Id);
+        reopened.AddParticipants(race.Id, [new ParticipantRow { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Ж21" }]);
+        var protocol = reopened.GetStartProtocol(race.Id);
+        Assert.Equal(4400, Assert.Single(protocol.Entries).CourseLengthMeters);
+
+        var window = new MainWindow(reopened);
+        window.Show();
+        try
+        {
+            window.FindControl<Button>("CoursesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == saved.DisplayName);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        reopened.UpdateCourse(race.Id, saved.Id, "Середня нова назва", "31 42");
+        reopened.CopyCourse(race.Id, saved.Id, "Копія", "31 42");
+        Assert.All(reopened.GetCourses(race.Id), item => Assert.Equal(4400, item.LengthMeters));
+        reopened.UpdateCourse(race.Id, saved.Id, "Середня нова назва", "31 56");
+        Assert.Null(Assert.Single(reopened.GetCourses(race.Id), item => item.Id == saved.Id).LengthMeters);
+    }
+
+    [Fact]
+    public void OlderCourseSequenceViewIsUpdatedDuringMigration()
+    {
+        var store = OpenStore();
+        var race = AddRace(store);
+        store.AddCourse(race.Id, "Середня", "31 42");
+        var path = Path.Combine(_directory.FullName, "test.db");
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                DROP VIEW course_sequences;
+                ALTER TABLE courses DROP COLUMN length_meters;
+                CREATE VIEW course_sequences AS
+                    SELECT id, name, competition_id, '31 42' AS controls, NULL AS control_names FROM courses;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var reopened = OpenStore();
+        var course = Assert.Single(reopened.GetCourses(race.Id));
+        Assert.Equal("31 42", course.Controls);
+        Assert.Equal("Середня", course.DisplayName);
+        Assert.Null(course.LengthMeters);
     }
 
     [Fact]

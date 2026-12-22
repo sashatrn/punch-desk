@@ -22,7 +22,7 @@ public sealed class StartProtocolPdfTests
         var format = (StartProtocolFormat)formatValue;
         var protocol = Protocol(
             Entry(1, 1, "Юніори", "Довга", "Коваль Ірина", "Компас", new TimeOnly(10, 2, 30)) with { Chip = 8022228 },
-            Entry(2, 2, "Еліта", "Коротка", "Лисенко Ольга", "Січ", new TimeOnly(10, 0)),
+            Entry(2, 2, "Еліта", "Коротка", "Лисенко Ольга", "Січ", new TimeOnly(10, 0)) with { CourseLengthMeters = 4400 },
             Entry(3, 1, "Юніори", "Довга", "Коваль Марія", "", null),
             Entry(4, 2, "Еліта", "Коротка", "Дорош Андрій", "Компас", new TimeOnly(10, 2, 30)),
             Entry(5, 2, "Еліта", "Коротка", "Іваненко Іван", "Січ", null));
@@ -56,7 +56,8 @@ public sealed class StartProtocolPdfTests
         else if (format == StartProtocolFormat.Group)
         {
             Assert.Equal("Еліта", ParagraphText((Paragraph)tables[0].Rows[0].Cells[0].Elements[0]));
-            Assert.Contains("Коротка · Учасників: 3 · Перший старт: 10:00 · Останній старт: 10:02:30", cells[0]);
+            Assert.Contains("Коротка · 4,4 км · Учасників: 3 · Перший старт: 10:00 · Останній старт: 10:02:30", cells[0]);
+            Assert.Contains(cells, text => text.Contains("Довга · Учасників: 2"));
         }
         else
         {

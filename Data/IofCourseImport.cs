@@ -10,7 +10,7 @@ internal sealed record IofControl(string Name, string Kind, GeoPosition? Positio
 }
 
 internal sealed record IofCourse(string Name, IReadOnlyList<IofControl> Points, IReadOnlyList<IofControl> OtherPoints,
-    string? Race, string? Issue = null);
+    string? Race, string? Issue = null, double? LengthMeters = null);
 
 internal sealed record IofCourseFile(IReadOnlyList<IofCourse> Courses, bool HasClassAssignments);
 
@@ -80,6 +80,10 @@ internal static class IofCourseImport
         if (string.IsNullOrEmpty(name))
             return new IofCourse($"Дистанція №{number}", [], [], race, "У файлі бракує назви.");
 
+        var lengthText = course.Element(Iof + "Length")?.Value;
+        double? lengthMeters = double.TryParse(lengthText, NumberStyles.Float, CultureInfo.InvariantCulture, out var length)
+            && double.IsFinite(length) && length >= 0 ? length : null;
+
         var points = new List<IofControl>();
         var otherPoints = new List<IofControl>();
         foreach (var point in course.Elements(Iof + "CourseControl"))
@@ -115,7 +119,8 @@ internal static class IofCourseImport
             points.Add(definitions.SingleOrDefault() ?? new IofControl(ids[0], "Control"));
         }
 
-        return points.Count == 0 ? Invalid("Дистанція не містить жодного КП.") : new IofCourse(name, points, otherPoints, race);
+        return points.Count == 0 ? Invalid("Дистанція не містить жодного КП.") :
+            new IofCourse(name, points, otherPoints, race, LengthMeters: lengthMeters);
 
         IofCourse Invalid(string issue) => new(name, [], [], race, issue);
     }

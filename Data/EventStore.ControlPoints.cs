@@ -24,7 +24,8 @@ public sealed partial class EventStore
                     (SELECT group_concat(p.station_code, ' ' ORDER BY cp.position) FROM course_points cp
                         JOIN control_points p ON p.id = cp.point_id WHERE cp.course_id = c.id) AS controls,
                     (SELECT json_group_array(p.name ORDER BY cp.position) FROM course_points cp
-                        JOIN control_points p ON p.id = cp.point_id WHERE cp.course_id = c.id) AS control_names
+                        JOIN control_points p ON p.id = cp.point_id WHERE cp.course_id = c.id) AS control_names,
+                    c.length_meters
                 FROM courses c;
             """);
         schema.Transaction = transaction;
@@ -41,12 +42,12 @@ public sealed partial class EventStore
 
         var courses = new List<(long EventId, Course Course)>();
         var names = columns.Contains("control_names") ? "control_names" : "NULL";
-        using (var oldCourses = Command(connection, $"SELECT id, name, controls, {names}, competition_id FROM courses"))
+        using (var oldCourses = Command(connection, $"SELECT id, name, controls, {names}, length_meters, competition_id FROM courses"))
         {
             oldCourses.Transaction = transaction;
             using var rows = oldCourses.ExecuteReader();
             while (rows.Read())
-                courses.Add((rows.GetInt64(4), ReadCourse(rows, 0)));
+                courses.Add((rows.GetInt64(5), ReadCourse(rows, 0)));
         }
         foreach (var (eventId, course) in courses)
             WriteCoursePoints(connection, transaction, eventId, course.Id, course.GetControls());

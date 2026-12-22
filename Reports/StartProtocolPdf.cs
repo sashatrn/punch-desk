@@ -52,7 +52,8 @@ internal static class StartProtocolPdf
                 {
                     var ordered = Sort(group);
                     var scheduled = ordered.Where(entry => entry.Time.HasValue).ToArray();
-                    var details = $"{ordered[0].CourseName} · Учасників: {ordered.Length}";
+                    var course = Course.FormatDisplayName(ordered[0].CourseName, ordered[0].CourseLengthMeters);
+                    var details = $"{course} · Учасників: {ordered.Length}";
                     details += scheduled.Length > 0
                         ? $" · Перший старт: {scheduled[0].TimeLabel} · Останній старт: {scheduled[^1].TimeLabel}"
                         : " · Перший старт: - · Останній старт: -";

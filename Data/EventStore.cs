@@ -26,6 +26,7 @@ public sealed partial class EventStore
             CREATE TABLE IF NOT EXISTS courses (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
                 name TEXT NOT NULL COLLATE UNICODE_NOCASE,
+                length_meters REAL CHECK(length_meters >= 0),
                 UNIQUE(competition_id, name), UNIQUE(competition_id, id)
             );
             CREATE TABLE IF NOT EXISTS race_classes (
@@ -101,6 +102,7 @@ public sealed partial class EventStore
         }
 
         InitializeChipRental(connection, transaction);
+        InitializeCourseLength(connection, transaction);
         InitializeControlPoints(connection, transaction);
         transaction.Commit();
     }
@@ -185,7 +187,7 @@ public sealed partial class EventStore
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
-        "SELECT id, name, controls, control_names FROM course_sequences WHERE competition_id = $event ORDER BY name",
+        "SELECT id, name, controls, control_names, length_meters FROM course_sequences WHERE competition_id = $event ORDER BY name",
         row => ReadCourse(row, 0), ("$event", eventId));
 
     private static Course ReadCourse(SqliteDataReader row, int start)
@@ -194,7 +196,11 @@ public sealed partial class EventStore
         var names = row.IsDBNull(start + 3) ? null : row.GetString(start + 3);
         if (names is not null && JsonSerializer.Deserialize<string[]>(names)!.SequenceEqual(codes.Split(' ')))
             names = null;
-        return new Course(row.GetInt64(start), row.GetString(start + 1), codes) { ControlNames = names };
+        return new Course(row.GetInt64(start), row.GetString(start + 1), codes)
+        {
+            ControlNames = names,
+            LengthMeters = row.IsDBNull(start + 4) ? null : row.GetDouble(start + 4)
+        };
     }
 
     public IReadOnlyList<RaceClass> GetClasses(long eventId) => Read("""
@@ -265,14 +271,16 @@ public sealed partial class EventStore
     }
 
     private static long InsertCourse(SqliteConnection connection, long eventId, string name, IReadOnlyList<CourseControl> controls,
-        SqliteTransaction transaction, bool codesOnly = false, long? sourceId = null)
+        SqliteTransaction transaction, bool codesOnly = false, long? sourceId = null, double? lengthMeters = null)
     {
         name = Required(name, "Введіть назву дистанції.");
+        if (sourceId is { } source)
+            lengthMeters ??= GetMatchingCourseLength(connection, transaction, eventId, source, controls);
         using var command = Command(connection, """
-            INSERT INTO courses(competition_id, name) VALUES ($event, $name)
+            INSERT INTO courses(competition_id, name, length_meters) VALUES ($event, $name, $length)
             ON CONFLICT(competition_id, name) DO NOTHING
             RETURNING id
-            """, ("$event", eventId), ("$name", name));
+            """, ("$event", eventId), ("$name", name), ("$length", lengthMeters));
         command.Transaction = transaction;
         var id = (long?)command.ExecuteScalar() ?? throw new RegistrationException("Дистанція з такою назвою вже є.");
         WriteCoursePoints(connection, transaction, eventId, id, controls, sourceId, codesOnly);
@@ -297,13 +305,14 @@ public sealed partial class EventStore
     }
 
     private static void UpdateCourse(SqliteConnection connection, long eventId, long courseId, string name, IReadOnlyList<CourseControl> controls,
-        SqliteTransaction transaction, bool codesOnly = false)
+        SqliteTransaction transaction, bool codesOnly = false, double? lengthMeters = null)
     {
         name = Required(name, "Введіть назву дистанції.");
+        lengthMeters ??= GetMatchingCourseLength(connection, transaction, eventId, courseId, controls);
         using var command = Command(connection, """
-            UPDATE courses SET name = $name
+            UPDATE courses SET name = $name, length_meters = $length
             WHERE competition_id = $event AND id = $course
-            """, ("$event", eventId), ("$course", courseId), ("$name", name));
+            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$length", lengthMeters));
         command.Transaction = transaction;
         try
         {

@@ -26,12 +26,14 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
         Course = course;
         _target = target;
         NewName = suggestedName;
+        var sameControls = target is not null && MatchesCourse(target.Course, course);
+        var updatesLength = course.LengthMeters is { } length && length != target?.Course.LengthMeters;
         if (course.Issue is not null)
         {
             Detail = course.Issue;
             Options = [];
         }
-        else if (target is not null && MatchesCourse(target.Course, course) &&
+        else if (target is not null && sameControls && !updatesLength &&
             !course.Points.Concat(course.OtherPoints).Any(point => point.Position is not null || point.MapPosition is not null))
         {
             Detail = "Така дистанція з цими КП уже є у змаганні.";
@@ -41,7 +43,9 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
         }
         else if (target is not null)
         {
-            Detail = MatchesCourse(target.Course, course) ? "Дистанція вже є. Для імпорту координат виберіть заміну."
+            Detail = sameControls ? (updatesLength
+                ? "Дистанція вже є. Щоб оновити довжину, виберіть заміну."
+                : "Дистанція вже є. Для імпорту координат виберіть заміну.")
                 : $"Коди КП наявної дистанції: {target.Course.Controls}";
             Options = [Rename, Replace];
         }
@@ -58,7 +62,14 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
     }
 
     public IofCourse Course { get; }
-    public string DisplayName => Course.Race is { } race ? $"{Course.Name} · етап {race}" : Course.Name;
+    public string DisplayName
+    {
+        get
+        {
+            var name = Data.Course.FormatDisplayName(Course.Name, Course.LengthMeters);
+            return Course.Race is { } race ? $"{name} · етап {race}" : name;
+        }
+    }
     public string ImportedControls => _importedControls;
     public bool HasControls => Course.Points.Count > 0;
     public IReadOnlyList<CourseImportOption> Options { get; }
@@ -134,9 +145,9 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
         var otherPoints = Course.OtherPoints.Select(point => point.ToPoint(CourseControl.ParseCode(point.Name))).ToArray();
         return Choice.Action switch
         {
-            CourseImportAction.Add => new(Course.Name, controls, OtherPoints: otherPoints),
-            CourseImportAction.Rename => new(NewName, controls, OtherPoints: otherPoints),
-            CourseImportAction.Replace when _target is { } target => new(target.Course.Name, controls, target, otherPoints),
+            CourseImportAction.Add => new(Course.Name, controls, OtherPoints: otherPoints, LengthMeters: Course.LengthMeters),
+            CourseImportAction.Rename => new(NewName, controls, OtherPoints: otherPoints, LengthMeters: Course.LengthMeters),
+            CourseImportAction.Replace when _target is { } target => new(target.Course.Name, controls, target, otherPoints, Course.LengthMeters),
             _ => null
         };
     }
