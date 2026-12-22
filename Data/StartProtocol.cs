@@ -5,7 +5,8 @@ namespace PunchDesk.Data;
 internal sealed record StartProtocolEntry(long ParticipantId, long GroupId, string Group, long CourseId,
     long? FirstControlId, int? FirstControlCode, string Participant, string Club, TimeOnly? Time)
 {
-    public string TimeLabel => Time.HasValue ? StartDraw.FormatTime(Time.Value) : "—";
+    public string TimeLabel => EditableTimeLabel ?? "—";
+    public string? EditableTimeLabel => Time.HasValue ? StartDraw.FormatTime(Time.Value) : null;
 }
 
 internal sealed record StartProtocol(long EventId, int ParallelLimit, bool SeparateSharedFirstControl,

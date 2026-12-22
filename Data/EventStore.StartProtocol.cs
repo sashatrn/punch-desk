@@ -27,6 +27,26 @@ public sealed partial class EventStore
         return ReadStartProtocol(connection, transaction, eventId);
     }
 
+    internal void SetParticipantStart(long eventId, StartProtocolEntry expected, TimeOnly time)
+    {
+        if (time.Ticks % TimeSpan.TicksPerSecond != 0)
+            throw new RegistrationException("Вкажіть стартовий час із точністю до секунди.");
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var current = ReadStartProtocol(connection, transaction, eventId);
+        if (current.Entries.FirstOrDefault(entry => entry.ParticipantId == expected.ParticipantId) != expected)
+            throw new RegistrationException("Дані учасника змінилися. Відкрийте стартовий протокол знову.");
+
+        StartAssignment[] assignments = [new(expected.ParticipantId, time)];
+        var conflicts = StartDraw.FindConflicts(current, assignments, current.ParallelLimit, current.SeparateSharedFirstControl);
+        if (conflicts.Count > 0)
+            throw new RegistrationException(conflicts[0]);
+
+        WriteParticipantStarts(connection, transaction, assignments);
+        transaction.Commit();
+    }
+
     internal void SaveStartProtocol(StartProtocol expected, HashSet<long> groupIds, IReadOnlyList<StartAssignment> assignments,
         int parallelLimit, bool separateSharedFirstControl = true, int? minimumGroupIntervalSeconds = null,
         IReadOnlyList<long>? groupPriority = null)
@@ -52,20 +72,7 @@ public sealed partial class EventStore
         if (conflicts.Count > 0)
             throw new RegistrationException(conflicts[0]);
 
-        using var save = Command(connection, """
-            INSERT INTO participant_starts(participant_id, start_second) VALUES ($participant, $second)
-            ON CONFLICT(participant_id) DO UPDATE SET start_second = excluded.start_second
-            """);
-        save.Transaction = transaction;
-        var id = save.Parameters.Add("$participant", SqliteType.Integer);
-        var second = save.Parameters.Add("$second", SqliteType.Integer);
-        foreach (var assignment in assignments)
-        {
-            id.Value = assignment.ParticipantId;
-            second.Value = StartDraw.Seconds(assignment.Time);
-            save.ExecuteNonQuery();
-        }
-
+        WriteParticipantStarts(connection, transaction, assignments);
         using var preferences = Command(connection, """
             INSERT INTO start_protocol_preferences(competition_id, parallel_limit, separate_shared_first_control)
             VALUES ($event, $limit, $separate)
@@ -80,6 +87,24 @@ public sealed partial class EventStore
 
         StartProtocolEntry[] Selected(StartProtocol protocol) => protocol.Entries
             .Where(entry => groupIds.Contains(entry.GroupId)).OrderBy(entry => entry.ParticipantId).ToArray();
+    }
+
+    private static void WriteParticipantStarts(SqliteConnection connection, SqliteTransaction transaction,
+        IReadOnlyList<StartAssignment> assignments)
+    {
+        using var save = Command(connection, """
+            INSERT INTO participant_starts(participant_id, start_second) VALUES ($participant, $second)
+            ON CONFLICT(participant_id) DO UPDATE SET start_second = excluded.start_second
+            """);
+        save.Transaction = transaction;
+        var id = save.Parameters.Add("$participant", SqliteType.Integer);
+        var second = save.Parameters.Add("$second", SqliteType.Integer);
+        foreach (var assignment in assignments)
+        {
+            id.Value = assignment.ParticipantId;
+            second.Value = StartDraw.Seconds(assignment.Time);
+            save.ExecuteNonQuery();
+        }
     }
 
     private static void SaveStartGroupPriority(SqliteConnection connection, SqliteTransaction transaction, long eventId,

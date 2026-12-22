@@ -404,7 +404,7 @@
               </ItemsControl>
             </ScrollViewer>
           </Grid>
-          <Grid x:Name="StartProtocolPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="12">
+          <Grid x:Name="StartProtocolPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="12">
             <TextBlock Classes="heading" Text="Стартовий протокол" />
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <TextBlock x:Name="StartProtocolSummary" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -413,14 +413,35 @@
                 <Button x:Name="AutomaticStartDrawButton" Content="Автоматичне жеребкування…" Classes="primary" Click="DrawStartsAutomatically" />
               </StackPanel>
             </Grid>
-            <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="StartProtocolGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="False"
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox x:Name="StartProtocolSearch" Classes="form-control" PlaceholderText="Ім’я або прізвище"
+                       AutomationProperties.Name="Пошук учасника в стартовому протоколі" />
+              <CheckBox x:Name="WithoutStartTime" Grid.Column="1" Content="Без стартового часу" />
+            </Grid>
+            <TextBlock x:Name="StartTimeError" Grid.Row="3" Classes="error" IsVisible="False"
+                       AutomationProperties.LiveSetting="Polite" />
+            <Border Grid.Row="4" Classes="panel" Padding="0" ClipToBounds="True">
+              <DataGrid x:Name="StartProtocolGrid" AutoGenerateColumns="False" CanUserSortColumns="False"
+                        PreparingCellForEdit="PrepareStartTimeEdit" CellEditEnding="SaveStartTimeEdit"
                         SelectionMode="Single" HeadersVisibility="Column" AutomationProperties.Name="Стартовий протокол">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="Час старту" Width="112" Binding="{Binding TimeLabel, DataType=data:StartProtocolEntry}" />
-                  <DataGridTextColumn Header="Група" Width="120" Binding="{Binding Group, DataType=data:StartProtocolEntry}" />
-                  <DataGridTextColumn Header="Учасник" Width="1.5*" Binding="{Binding Participant, DataType=data:StartProtocolEntry}" />
-                  <DataGridTextColumn Header="Клуб" Width="*" Binding="{Binding Club, DataType=data:StartProtocolEntry}" />
+                  <DataGridTemplateColumn Header="Час старту" Width="112">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate x:DataType="data:StartProtocolEntry">
+                        <TextBlock Text="{Binding TimeLabel}" Margin="12,0" VerticalAlignment="Center"
+                                   ToolTip.Tip="Двічі клацніть, щоб змінити час старту" />
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                    <DataGridTemplateColumn.CellEditingTemplate>
+                      <DataTemplate x:DataType="data:StartProtocolEntry">
+                        <TextBox Text="{Binding EditableTimeLabel, Mode=OneWay}" PlaceholderText="ГГ:ХХ"
+                                 AutomationProperties.Name="Час старту" />
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellEditingTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="Група" Width="120" IsReadOnly="True" Binding="{Binding Group, DataType=data:StartProtocolEntry}" />
+                  <DataGridTextColumn Header="Учасник" Width="1.5*" IsReadOnly="True" Binding="{Binding Participant, DataType=data:StartProtocolEntry}" />
+                  <DataGridTextColumn Header="Клуб" Width="*" IsReadOnly="True" Binding="{Binding Club, DataType=data:StartProtocolEntry}" />
                 </DataGrid.Columns>
               </DataGrid>
             </Border>

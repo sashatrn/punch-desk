@@ -1,24 +1,108 @@
+using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 
 namespace PunchDesk.Views;
 
 public partial class MainWindow
 {
+    private IReadOnlyList<StartProtocolEntry> _startProtocolEntries = [];
+
     private void ShowStartProtocol(object? sender, RoutedEventArgs args)
     {
         if (_event is { } competition && Run(() => RefreshStartProtocol(competition.Id)))
             ShowSection(Section.StartProtocol);
     }
 
-    private void RefreshStartProtocol(long eventId)
+    private void RefreshStartProtocol(long eventId, long? select = null)
     {
-        var protocol = _store.GetStartProtocol(eventId);
-        var assigned = protocol.Entries.Where(entry => entry.Time.HasValue).OrderBy(entry => entry.Time).ToArray();
-        StartProtocolGrid.ItemsSource = assigned;
-        StartProtocolSummary.Text = assigned.Length == 0 ? "Стартові часи ще не збережено."
-            : $"Старт призначено: {assigned.Length} з {protocol.Entries.Count}";
-        AutomaticStartDrawButton.IsEnabled = ManualStartDrawButton.IsEnabled = protocol.Entries.Count > 0;
+        _startProtocolEntries = _store.GetStartProtocol(eventId).Entries;
+        AutomaticStartDrawButton.IsEnabled = ManualStartDrawButton.IsEnabled = _startProtocolEntries.Count > 0;
+        ApplyStartProtocolFilters(select);
+    }
+
+    private void ResetStartProtocol()
+    {
+        _startProtocolEntries = [];
+        StartProtocolSearch.Clear();
+        WithoutStartTime.IsChecked = false;
+        ApplyStartProtocolFilters();
+    }
+
+    private void ApplyStartProtocolFilters(long? select = null)
+    {
+        var selectedId = select ?? (StartProtocolGrid.SelectedItem as StartProtocolEntry)?.ParticipantId;
+        StartProtocolGrid.CancelEdit(DataGridEditingUnit.Row);
+        ShowStartTimeError(null);
+
+        var terms = StartProtocolSearch.Text?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var withoutTime = WithoutStartTime.IsChecked == true;
+        var visible = _startProtocolEntries
+            .Where(entry => (!withoutTime || !entry.Time.HasValue) &&
+                terms.All(term => entry.Participant.Contains(term, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(entry => !entry.Time.HasValue).ThenBy(entry => entry.Time)
+            .ThenBy(entry => entry.Participant, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        StartProtocolGrid.ItemsSource = visible;
+        if (visible.FirstOrDefault(entry => entry.ParticipantId == selectedId) is { } selected)
+            StartProtocolGrid.SelectedItem = selected;
+
+        var assigned = _startProtocolEntries.Count(entry => entry.Time.HasValue);
+        StartProtocolSummary.Text = $"Старт призначено: {assigned} з {_startProtocolEntries.Count}" +
+            (terms.Length > 0 || withoutTime ? $" · Показано: {visible.Length}" : "");
+    }
+
+    private void PrepareStartTimeEdit(object? sender, DataGridPreparingCellForEditEventArgs e)
+    {
+        ShowStartTimeError(null);
+        if (e.EditingElement is TextBox editor)
+            editor.SelectAll();
+    }
+
+    private void SaveStartTimeEdit(object? sender, DataGridCellEditEndingEventArgs e)
+    {
+        ShowStartTimeError(null);
+        if (e.EditAction != DataGridEditAction.Commit || _event is not { } competition ||
+            e.Row.DataContext is not StartProtocolEntry entry || e.EditingElement is not TextBox editor)
+            return;
+
+        if (!StartDraw.TryParseTime(editor.Text, out var time))
+        {
+            if (entry.Time.HasValue || !string.IsNullOrWhiteSpace(editor.Text))
+                Reject("Вкажіть час старту у форматі ГГ:ХХ або ГГ:ХХ:СС.");
+            return;
+        }
+        if (entry.Time == time)
+            return;
+
+        try
+        {
+            _store.SetParticipantStart(competition.Id, entry, time);
+        }
+        catch (Exception error) when (error is RegistrationException or SqliteException)
+        {
+            Reject(error.Message);
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_event?.Id == competition.Id && StartProtocolPage.IsVisible)
+                Run(() => RefreshStartProtocol(competition.Id, entry.ParticipantId));
+        });
+
+        void Reject(string message)
+        {
+            e.Cancel = true;
+            ShowStartTimeError($"{entry.Participant} — {message}");
+        }
+    }
+
+    private void ShowStartTimeError(string? message)
+    {
+        StartTimeError.Text = message;
+        StartTimeError.IsVisible = message is not null;
     }
 
     private async void DrawStartsAutomatically(object? sender, RoutedEventArgs args) => await OpenStartDraw(automatic: true);

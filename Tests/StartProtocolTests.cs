@@ -172,6 +172,121 @@ public sealed class StartProtocolTests : IDisposable
     }
 
     [Fact]
+    public void EditingOneStartChecksTheCurrentScheduleAndRejectsStaleEdits()
+    {
+        var (store, race) = CreateCompetition();
+        var entries = store.GetStartProtocol(race).Entries;
+        var groupA = entries.Where(entry => entry.Group == "А").ToArray();
+        var groupB = Assert.Single(entries, entry => entry.Group == "Б");
+        var groupV = entries.First(entry => entry.Group == "В");
+        var first = new TimeOnly(10, 0);
+        var next = new TimeOnly(10, 1);
+
+        Assert.Contains("спільний перший КП 31", Assert.Throws<RegistrationException>(
+            () => store.SetParticipantStart(race, groupA[0], first)).Message);
+        store.SetParticipantStart(race, groupV, first);
+        Assert.Contains("ліміт 2", Assert.Throws<RegistrationException>(() => store.SetParticipantStart(race, groupB, first)).Message);
+        store.SetParticipantStart(race, groupA[0], next);
+        Assert.Contains("одночасний старт у групі", Assert.Throws<RegistrationException>(
+            () => store.SetParticipantStart(race, groupA[1], next)).Message);
+        Assert.Contains("Дані учасника змінилися", Assert.Throws<RegistrationException>(
+            () => store.SetParticipantStart(race, groupA[0], new TimeOnly(10, 3))).Message);
+
+        var saved = new EventStore(DatabasePath).GetStartProtocol(race).Entries;
+        Assert.Equal(next, Assert.Single(saved, entry => entry.ParticipantId == groupA[0].ParticipantId).Time);
+        Assert.Null(Assert.Single(saved, entry => entry.ParticipantId == groupA[1].ParticipantId).Time);
+        Assert.Null(Assert.Single(saved, entry => entry.ParticipantId == groupB.ParticipantId).Time);
+        Assert.Equal(2, saved.Count(entry => entry.Time == first));
+    }
+
+    [AvaloniaFact]
+    public async Task StartProtocolFiltersAndEditsAStartTimeInTheGrid()
+    {
+        var (store, race) = CreateCompetition();
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            store.AddParticipants(race, [new ParticipantRow { FamilyName = "Свіжий", GivenName = "Іван", ClassName = "А" }]);
+            Click(window, "StartProtocolNav");
+            var grid = window.FindControl<DataGrid>("StartProtocolGrid")!;
+            var search = window.FindControl<TextBox>("StartProtocolSearch")!;
+            var withoutStart = window.FindControl<CheckBox>("WithoutStartTime")!;
+            var error = window.FindControl<TextBlock>("StartTimeError")!;
+            Assert.Equal(7, Visible().Length);
+            Assert.Equal(new TimeOnly(10, 0), Visible()[0].Time);
+
+            withoutStart.IsChecked = true;
+            Assert.Equal(6, Visible().Length);
+            Assert.All(Visible(), entry => Assert.Null(entry.Time));
+            search.Text = "іван СВІЖ";
+            await FlushUi();
+            var added = Assert.Single(Visible());
+            Assert.Equal("Свіжий Іван", added.Participant);
+            Assert.Null(added.Time);
+
+            var editor = await Edit("—", doubleClick: true);
+            editor.Text = "25:00";
+            window.KeyPress(Key.Enter, default, PhysicalKey.Enter, "");
+            await FlushUi();
+            Assert.Contains("форматі", error.Text);
+            editor.Text = "10:00";
+            window.KeyPress(Key.Enter, default, PhysicalKey.Enter, "");
+            await FlushUi();
+            Assert.Contains("спільний перший КП 31", error.Text);
+            Assert.Null(SavedTime());
+
+            editor.Text = "10:01:30";
+            window.KeyPress(Key.Enter, default, PhysicalKey.Enter, "");
+            await FlushUi();
+            Assert.False(error.IsVisible);
+            Assert.Empty(Visible());
+            Assert.Equal(new TimeOnly(10, 1, 30), SavedTime());
+
+            withoutStart.IsChecked = false;
+            Assert.Equal("10:01:30", Assert.Single(Visible()).TimeLabel);
+            editor = await Edit("10:01:30");
+            editor.Text = "10:03";
+            window.KeyPress(Key.Escape, default, PhysicalKey.Escape, "");
+            await FlushUi();
+            Assert.Equal(new TimeOnly(10, 1, 30), SavedTime());
+            Assert.Equal("10:01:30", Assert.Single(Visible()).TimeLabel);
+
+            editor = await Edit("10:01:30");
+            editor.Text = "10:02";
+            window.KeyPress(Key.Enter, default, PhysicalKey.Enter, "");
+            await FlushUi();
+            Assert.Equal(new TimeOnly(10, 2), SavedTime());
+            Assert.Equal("10:02", Assert.Single(Visible()).TimeLabel);
+
+            StartProtocolEntry[] Visible() => grid.ItemsSource!.Cast<StartProtocolEntry>().ToArray();
+            TimeOnly? SavedTime() => Assert.Single(store.GetStartProtocol(race).Entries, entry => entry.ParticipantId == added.ParticipantId).Time;
+
+            async Task<TextBox> Edit(string displayedTime, bool doubleClick = false)
+            {
+                await FlushUi();
+                var label = Assert.Single(grid.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == displayedTime);
+                var point = label.TranslatePoint(new Rect(label.Bounds.Size).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                if (doubleClick)
+                {
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+                }
+                else
+                    Assert.True(grid.BeginEdit());
+                await FlushUi();
+                return Assert.Single(grid.GetVisualDescendants().OfType<TextBox>());
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
     public void ApplyRejectsStaleSelectionsAndNewConflictsWithoutSavingAnyDraftTimes()
     {
         var (store, race) = CreateCompetition();
@@ -279,7 +394,7 @@ public sealed class StartProtocolTests : IDisposable
             Click(window, "StartProtocolNav");
             Assert.True(window.FindControl<Grid>("StartProtocolPage")!.IsVisible);
             var saved = window.FindControl<DataGrid>("StartProtocolGrid")!;
-            Assert.Single(saved.ItemsSource!.Cast<StartProtocolEntry>());
+            Assert.Single(saved.ItemsSource!.Cast<StartProtocolEntry>(), entry => entry.Time.HasValue);
 
             Click(window, "AutomaticStartDrawButton");
             var automatic = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
@@ -355,7 +470,7 @@ public sealed class StartProtocolTests : IDisposable
             Click(manual, "ApplyButton");
             await FlushUi();
             Assert.False(manual.IsVisible);
-            Assert.Equal(3, saved.ItemsSource!.Cast<StartProtocolEntry>().Count());
+            Assert.Equal(3, saved.ItemsSource!.Cast<StartProtocolEntry>().Count(entry => entry.Time.HasValue));
             Assert.Equal(new TimeOnly(10, 2), Assert.Single(new EventStore(DatabasePath).GetStartProtocol(race).Entries,
                 entry => entry.ParticipantId == earlier.ParticipantId).Time);
         }

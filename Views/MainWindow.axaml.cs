@@ -55,6 +55,8 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnPasteShortcut, RoutingStrategies.Tunnel);
         ParticipantSearch.TextChanged += (_, _) => ApplyParticipantFilters();
         WithoutChip.IsCheckedChanged += (_, _) => ApplyParticipantFilters();
+        StartProtocolSearch.TextChanged += (_, _) => ApplyStartProtocolFilters();
+        WithoutStartTime.IsCheckedChanged += (_, _) => ApplyStartProtocolFilters();
         ParticipantReadoutToggle.IsCheckedChanged += (_, _) => RefreshParticipantReadouts();
         ReadoutSearch.TextChanged += (_, _) => ApplyReadoutFilters();
         UnlinkedReadoutsOnly.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
@@ -176,6 +178,7 @@ public partial class MainWindow : Window
             ClassName.Clear();
             ParticipantSearch.Clear();
             WithoutChip.IsChecked = false;
+            ResetStartProtocol();
             Title = $"{competition.DisplayName} — Відмітка";
             UpdateSetup(courses, classes);
             ApplyParticipantFilters();
@@ -191,6 +194,7 @@ public partial class MainWindow : Window
         _event = null;
         ResetSiTarget();
         ResetReadouts();
+        ResetStartProtocol();
         Title = "Відмітка";
         ShowSection(SettingsPage.IsVisible ? Section.Settings : Section.EmptyCompetition);
         Run(RefreshCompetitionMenu);
