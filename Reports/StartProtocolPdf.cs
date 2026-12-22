@@ -4,6 +4,7 @@ using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
 using PdfSharp.Drawing;
 using PunchDesk.Data;
+using SkiaSharp;
 using static PunchDesk.Reports.ReportPdf;
 
 namespace PunchDesk.Reports;
@@ -16,6 +17,7 @@ internal static class StartProtocolPdf
     private const int MaxRowsPerMinuteBlock = 25;
     private static readonly CultureInfo Ukrainian = CultureInfo.GetCultureInfo("uk-UA");
     private static readonly StringComparer Names = StringComparer.Create(Ukrainian, ignoreCase: true);
+    private static readonly Lazy<string> StartMarkImage = new(CreateStartMarkImage);
 
     internal static string Label(StartProtocolFormat format) => format switch
     {
@@ -107,6 +109,26 @@ internal static class StartProtocolPdf
         .ThenBy(entry => entry.Participant, Names).ThenBy(entry => entry.Group, Names)
         .ThenBy(entry => entry.ParticipantId).ToArray();
 
+    private static string CreateStartMarkImage()
+    {
+        // The bundled report font has no checkmark glyph.
+        using var surface = SKSurface.Create(new SKImageInfo(64, 64));
+        surface.Canvas.Clear(SKColors.Transparent);
+        using var path = new SKPath();
+        path.MoveTo(9, 34);
+        path.LineTo(25, 50);
+        path.LineTo(56, 13);
+        using var ink = new SKPaint
+        {
+            Color = SKColors.Black, IsAntialias = true, Style = SKPaintStyle.Stroke,
+            StrokeWidth = 7, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round
+        };
+        surface.Canvas.DrawPath(path, ink);
+        using var image = surface.Snapshot();
+        using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+        return "base64:" + Convert.ToBase64String(png.ToArray());
+    }
+
     private sealed class Layout
     {
         private readonly Section _section;
@@ -168,7 +190,17 @@ internal static class StartProtocolPdf
             labels.Shading.Color = new Color(224, 236, 230);
             labels.TopPadding = labels.BottomPadding = Unit.FromMillimeter(1);
             for (var index = 0; index < columns.Length; index++)
-                labels.Cells[index].AddParagraph(columns[index].Label);
+            {
+                var cell = labels.Cells[index];
+                var label = cell.AddParagraph(columns[index].Label);
+                if (columns[index].Label.Length == 0)
+                {
+                    cell.VerticalAlignment = VerticalAlignment.Center;
+                    label.Format.Alignment = ParagraphAlignment.Center;
+                    var mark = label.AddImage(StartMarkImage.Value);
+                    mark.Width = Unit.FromMillimeter(2.7);
+                }
+            }
 
             var scheduled = entries.Where(entry => entry.Time.HasValue);
             if (_format == StartProtocolFormat.Minute)

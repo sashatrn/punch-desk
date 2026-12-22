@@ -89,6 +89,8 @@ public sealed class StartProtocolPdfTests
         var chipColumn = Array.IndexOf(expectedHeader, "Чип");
         var markColumn = chipColumn - 1;
         Assert.Equal(8, table.Columns[markColumn].Width.Millimeter, precision: 2);
+        var markLabel = Assert.Single(table.Rows[0].Cells[markColumn].Elements.OfType<Paragraph>());
+        Assert.Single(markLabel.Elements.OfType<MigraDoc.DocumentObjectModel.Shapes.Image>());
         Assert.All(table.Rows.OfType<Row>().Where(row => row.Cells[0].MergeRight == 0),
             row => Assert.Equal("", CellText(row.Cells[markColumn])));
         Assert.Equal(["8022221", "8022222", "8022223", "8022224", "8022225", "-", "8002886"],
