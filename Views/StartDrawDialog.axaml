@@ -6,6 +6,10 @@
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="8">
         <TextBlock x:Name="GroupLabel" Classes="section" />
+        <StackPanel x:Name="GroupSelectionActions" Orientation="Horizontal" Spacing="8">
+          <Button x:Name="SelectAllGroupsButton" Content="Вибрати всі" Click="SelectAllGroups" />
+          <Button x:Name="ClearGroupSelectionButton" Content="Зняти вибір" Click="ClearGroupSelection" />
+        </StackPanel>
         <ListBox x:Name="Groups" MinHeight="80" MaxHeight="170" AutomationProperties.Name="Групи для жеребкування">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="views:StartDrawGroup">
@@ -17,16 +21,19 @@
         <TextBox x:Name="FirstStart" Classes="form-control" Text="10:00" PlaceholderText="ГГ:ХХ"
                  AutomationProperties.Name="Перший старт" />
         <StackPanel x:Name="SlotSettings" Spacing="4">
-          <TextBlock Text="Крок сітки, с" />
-          <NumericUpDown x:Name="SlotSeconds" Value="60" Minimum="1" Maximum="86399" FormatString="0"
-                         ClipValueToMinMax="False" AutomationProperties.Name="Крок сітки, с" />
+          <TextBlock Text="Крок сітки, хв" />
+          <NumericUpDown x:Name="SlotMinutes" Value="1" Minimum="0.01" Maximum="1439.98" FormatString="0.##"
+                         ParsingNumberStyle="AllowDecimalPoint" ClipValueToMinMax="False" AutomationProperties.Name="Крок сітки, хв" />
         </StackPanel>
-        <TextBlock Text="Інтервал у групі, с" />
-        <NumericUpDown x:Name="IntervalSeconds" Value="120" Minimum="1" Maximum="86399" FormatString="0"
-                       ClipValueToMinMax="False" AutomationProperties.Name="Інтервал у групі, с" />
+        <TextBlock Text="Інтервал у групі, хв" />
+        <NumericUpDown x:Name="IntervalMinutes" Value="2" Minimum="0.01" Maximum="1439.98" FormatString="0.##"
+                       ParsingNumberStyle="AllowDecimalPoint" ClipValueToMinMax="False" AutomationProperties.Name="Інтервал у групі, хв" />
         <TextBlock Text="Ліміт одночасних стартів" />
         <NumericUpDown x:Name="ParallelLimit" Minimum="1" Maximum="2147483647" FormatString="0"
                        ClipValueToMinMax="False" AutomationProperties.Name="Ліміт одночасних стартів" />
+        <CheckBox x:Name="SeparateSharedFirstControl" AutomationProperties.Name="Розводити групи зі спільним першим КП">
+          <TextBlock Text="Розводити групи зі спільним першим КП" TextWrapping="Wrap" />
+        </CheckBox>
         <Button x:Name="GenerateButton" Content="Розрахувати" Click="Generate" />
       </StackPanel>
     </ScrollViewer>

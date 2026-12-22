@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 using PunchDesk.Views;
 using Xunit;
@@ -39,6 +40,90 @@ public sealed class StartProtocolTests : IDisposable
 
         TimeOnly[] Times(string group) => saved.Entries.Where(entry => entry.Group == group)
             .Select(entry => entry.Time!.Value).Order().ToArray();
+    }
+
+    [Fact]
+    public void ExistingStartProtocolEnablesSeparationWhenUpgraded()
+    {
+        var (_, race) = CreateCompetition();
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE start_protocol_preferences SET parallel_limit = 3;
+                ALTER TABLE start_protocol_preferences DROP COLUMN separate_shared_first_control;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var upgraded = new EventStore(DatabasePath).GetStartProtocol(race);
+        Assert.True(upgraded.SeparateSharedFirstControl);
+        Assert.Equal(3, upgraded.ParallelLimit);
+        Assert.Equal(new TimeOnly(10, 0), Assert.Single(upgraded.Entries, entry => entry.Group == "Раніше").Time);
+    }
+
+    [AvaloniaFact]
+    public async Task AutomaticDrawCanAllowSharedFirstControlAndRetainsStartLimit()
+    {
+        var (store, race) = CreateCompetition();
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "StartProtocolNav");
+            Click(window, "AutomaticStartDrawButton");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
+            var separate = dialog.FindControl<CheckBox>("SeparateSharedFirstControl")!;
+            var groups = dialog.FindControl<ListBox>("Groups")!;
+            foreach (var group in groups.ItemsSource!.Cast<StartDrawGroup>().Where(group => group.Name is "А" or "Б"))
+                groups.SelectedItems!.Add(group);
+
+            var preview = dialog.FindControl<DataGrid>("Preview")!;
+            var apply = dialog.FindControl<Button>("ApplyButton")!;
+            var slotMinutes = dialog.FindControl<NumericUpDown>("SlotMinutes")!;
+            var intervalMinutes = dialog.FindControl<NumericUpDown>("IntervalMinutes")!;
+            Assert.Equal(1, slotMinutes.Value);
+            Assert.Equal(2, intervalMinutes.Value);
+            Assert.True(separate.IsChecked);
+            Click(dialog, "GenerateButton");
+            Assert.DoesNotContain(preview.ItemsSource!.Cast<StartPreviewRow>(), row => row.TimeText == "10:00");
+
+            separate.IsChecked = false;
+            Assert.Empty(preview.ItemsSource!.Cast<StartPreviewRow>());
+            Assert.False(apply.IsEnabled);
+            slotMinutes.Text = 0.5m.ToString(slotMinutes.NumberFormat);
+            intervalMinutes.Text = 1.5m.ToString(intervalMinutes.NumberFormat);
+            Click(dialog, "GenerateButton");
+            Assert.Equal("А", Assert.Single(preview.ItemsSource!.Cast<StartPreviewRow>(), row => row.TimeText == "10:00").Group);
+            Assert.Equal("А", Assert.Single(preview.ItemsSource!.Cast<StartPreviewRow>(), row => row.TimeText == "10:01:30").Group);
+            var other = Assert.Single(preview.ItemsSource!.Cast<StartPreviewRow>(), row => row.Group == "Б");
+            Assert.Equal("10:00:30", other.TimeText);
+            other.TimeText = "10:00";
+            Assert.False(apply.IsEnabled);
+            Assert.Equal(["10:00 — стартують 3, ліміт 2."], dialog.FindControl<ItemsControl>("Problems")!.ItemsSource!.Cast<string>());
+            other.TimeText = "10:00:30";
+            Assert.True(apply.IsEnabled);
+            Click(dialog, "ApplyButton");
+            await FlushUi();
+
+            var saved = new EventStore(DatabasePath).GetStartProtocol(race);
+            Assert.False(saved.SeparateSharedFirstControl);
+            Assert.Equal(2, saved.Entries.Count(entry => entry.Time == new TimeOnly(10, 0) && entry.FirstControlCode == 31));
+
+            Click(window, "ManualStartDrawButton");
+            var manual = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
+            var manualGroups = manual.FindControl<ListBox>("Groups")!;
+            manualGroups.SelectedItem = Assert.Single(manualGroups.ItemsSource!.Cast<StartDrawGroup>(), group => group.Name == "А");
+            Click(manual, "GenerateButton");
+            Assert.True(manual.FindControl<Button>("ApplyButton")!.IsEnabled);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray())
+                dialog.Close();
+            window.Close();
+        }
     }
 
     [Fact]
@@ -91,11 +176,23 @@ public sealed class StartProtocolTests : IDisposable
             Click(window, "AutomaticStartDrawButton");
             var automatic = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
             var autoGroups = automatic.FindControl<ListBox>("Groups")!;
-            foreach (var group in autoGroups.ItemsSource!.Cast<StartDrawGroup>().Where(group => group.Name is "А" or "Б"))
-                autoGroups.SelectedItems!.Add(group);
+            var autoPreview = automatic.FindControl<DataGrid>("Preview")!;
+            var autoApply = automatic.FindControl<Button>("ApplyButton")!;
+            Click(automatic, "SelectAllGroupsButton");
+            Assert.Equal(autoGroups.ItemCount, autoGroups.SelectedItems!.Count);
             Click(automatic, "GenerateButton");
-            Assert.Equal(3, automatic.FindControl<DataGrid>("Preview")!.ItemsSource!.Cast<StartPreviewRow>().Count());
-            Assert.True(automatic.FindControl<Button>("ApplyButton")!.IsEnabled);
+            Assert.Equal(6, autoPreview.ItemsSource!.Cast<StartPreviewRow>().Count());
+            Assert.True(autoApply.IsEnabled);
+            Click(automatic, "ClearGroupSelectionButton");
+            Assert.Empty(autoGroups.SelectedItems);
+            Assert.Empty(autoPreview.ItemsSource!.Cast<StartPreviewRow>());
+            Assert.False(autoApply.IsEnabled);
+
+            foreach (var group in autoGroups.ItemsSource!.Cast<StartDrawGroup>().Where(group => group.Name is "А" or "Б"))
+                autoGroups.SelectedItems.Add(group);
+            Click(automatic, "GenerateButton");
+            Assert.Equal(3, autoPreview.ItemsSource!.Cast<StartPreviewRow>().Count());
+            Assert.True(autoApply.IsEnabled);
             Click(automatic, "CancelButton");
             await FlushUi();
             Assert.Single(store.GetStartProtocol(race).Entries, entry => entry.Time.HasValue);
@@ -103,6 +200,7 @@ public sealed class StartProtocolTests : IDisposable
             Click(window, "ManualStartDrawButton");
             var manual = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
             await FlushUi();
+            Assert.False(manual.FindControl<StackPanel>("GroupSelectionActions")!.IsVisible);
             var manualGroups = manual.FindControl<ListBox>("Groups")!;
             manualGroups.SelectedItem = Assert.Single(manualGroups.ItemsSource!.Cast<StartDrawGroup>(), group => group.Name == "А");
             Click(manual, "GenerateButton");

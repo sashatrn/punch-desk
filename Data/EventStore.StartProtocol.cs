@@ -4,6 +4,22 @@ namespace PunchDesk.Data;
 
 public sealed partial class EventStore
 {
+    private static void InitializeStartProtocolPreferences(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var column = Command(connection,
+            "SELECT COUNT(*) FROM pragma_table_info('start_protocol_preferences') WHERE name = 'separate_shared_first_control'");
+        column.Transaction = transaction;
+        if (column.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, """
+                ALTER TABLE start_protocol_preferences ADD COLUMN separate_shared_first_control
+                INTEGER NOT NULL DEFAULT 1 CHECK(separate_shared_first_control IN (0, 1))
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
+    }
+
     internal StartProtocol GetStartProtocol(long eventId)
     {
         using var connection = Open();
@@ -12,7 +28,7 @@ public sealed partial class EventStore
     }
 
     internal void SaveStartProtocol(StartProtocol expected, HashSet<long> groupIds, IReadOnlyList<StartAssignment> assignments,
-        int parallelLimit)
+        int parallelLimit, bool separateSharedFirstControl = true)
     {
         if (assignments.Count == 0 || parallelLimit <= 0 || assignments.Any(assignment => assignment.Time.Ticks % TimeSpan.TicksPerSecond != 0))
             throw new RegistrationException("Перевірте стартові часи й ліміт одночасних стартів.");
@@ -21,13 +37,15 @@ public sealed partial class EventStore
         using var transaction = connection.BeginTransaction();
         var current = ReadStartProtocol(connection, transaction, expected.EventId);
         var selected = Selected(current);
-        if (current.ParallelLimit != expected.ParallelLimit || !selected.SequenceEqual(Selected(expected)))
-            throw new RegistrationException("Дані вибраних груп або ліміт старту змінилися. Відкрийте жеребкування знову.");
+        if (current.ParallelLimit != expected.ParallelLimit ||
+            current.SeparateSharedFirstControl != expected.SeparateSharedFirstControl ||
+            !selected.SequenceEqual(Selected(expected)))
+            throw new RegistrationException("Дані вибраних груп або налаштування старту змінилися. Відкрийте жеребкування знову.");
         var participantIds = assignments.Select(assignment => assignment.ParticipantId).ToHashSet();
         if (participantIds.Count != assignments.Count || !participantIds.SetEquals(selected.Select(entry => entry.ParticipantId)))
             throw new RegistrationException("Стартовий протокол має містити по одному часу для кожного учасника вибраних груп.");
 
-        var conflicts = StartDraw.FindConflicts(current, assignments, parallelLimit);
+        var conflicts = StartDraw.FindConflicts(current, assignments, parallelLimit, separateSharedFirstControl);
         if (conflicts.Count > 0)
             throw new RegistrationException(conflicts[0]);
 
@@ -46,9 +64,11 @@ public sealed partial class EventStore
         }
 
         using var preferences = Command(connection, """
-            INSERT INTO start_protocol_preferences(competition_id, parallel_limit) VALUES ($event, $limit)
-            ON CONFLICT(competition_id) DO UPDATE SET parallel_limit = excluded.parallel_limit
-            """, ("$event", current.EventId), ("$limit", parallelLimit));
+            INSERT INTO start_protocol_preferences(competition_id, parallel_limit, separate_shared_first_control)
+            VALUES ($event, $limit, $separate)
+            ON CONFLICT(competition_id) DO UPDATE SET parallel_limit = excluded.parallel_limit,
+                separate_shared_first_control = excluded.separate_shared_first_control
+            """, ("$event", current.EventId), ("$limit", parallelLimit), ("$separate", separateSharedFirstControl ? 1 : 0));
         preferences.Transaction = transaction;
         preferences.ExecuteNonQuery();
         transaction.Commit();
@@ -59,10 +79,20 @@ public sealed partial class EventStore
 
     private static StartProtocol ReadStartProtocol(SqliteConnection connection, SqliteTransaction transaction, long eventId)
     {
-        using var preferences = Command(connection,
-            "SELECT parallel_limit FROM start_protocol_preferences WHERE competition_id = $event", ("$event", eventId));
-        preferences.Transaction = transaction;
-        var parallelLimit = preferences.ExecuteScalar() is long value ? (int)value : 2;
+        var parallelLimit = 2;
+        var separateSharedFirstControl = true;
+        using (var preferences = Command(connection, """
+            SELECT parallel_limit, separate_shared_first_control FROM start_protocol_preferences WHERE competition_id = $event
+            """, ("$event", eventId)))
+        {
+            preferences.Transaction = transaction;
+            using var settings = preferences.ExecuteReader();
+            if (settings.Read())
+            {
+                parallelLimit = settings.GetInt32(0);
+                separateSharedFirstControl = settings.GetBoolean(1);
+            }
+        }
 
         using var command = Command(connection, """
             SELECT p.id, g.id, g.name, g.course_id, first.point_id, kp.station_code,
@@ -82,6 +112,6 @@ public sealed partial class EventStore
             entries.Add(new StartProtocolEntry(rows.GetInt64(0), rows.GetInt64(1), rows.GetString(2), rows.GetInt64(3),
                 rows.IsDBNull(4) ? null : rows.GetInt64(4), rows.IsDBNull(5) ? null : rows.GetInt32(5), rows.GetString(6), rows.GetString(7),
                 rows.IsDBNull(8) ? null : StartDraw.Time(rows.GetInt32(8))));
-        return new StartProtocol(eventId, parallelLimit, entries);
+        return new StartProtocol(eventId, parallelLimit, separateSharedFirstControl, entries);
     }
 }

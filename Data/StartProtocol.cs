@@ -8,7 +8,8 @@ internal sealed record StartProtocolEntry(long ParticipantId, long GroupId, stri
     public string TimeLabel => Time.HasValue ? StartDraw.FormatTime(Time.Value) : "—";
 }
 
-internal sealed record StartProtocol(long EventId, int ParallelLimit, IReadOnlyList<StartProtocolEntry> Entries);
+internal sealed record StartProtocol(long EventId, int ParallelLimit, bool SeparateSharedFirstControl,
+    IReadOnlyList<StartProtocolEntry> Entries);
 
 internal sealed record StartAssignment(long ParticipantId, TimeOnly Time);
 
@@ -29,7 +30,7 @@ internal static class StartDraw
     internal static TimeOnly Time(int seconds) => new(seconds * TimeSpan.TicksPerSecond);
 
     internal static StartAssignment[] Generate(StartProtocol protocol, HashSet<long> groups, TimeOnly firstStart,
-        int intervalSeconds, int? slotSeconds, int parallelLimit, Random random)
+        int intervalSeconds, int? slotSeconds, int parallelLimit, Random random, bool separateSharedFirstControl = true)
     {
         if (intervalSeconds is <= 0 or >= SecondsPerDay || parallelLimit <= 0)
             throw new RegistrationException("Вкажіть додатний інтервал і ліміт одночасних стартів.");
@@ -76,7 +77,7 @@ internal static class StartDraw
             for (var i = 0; i < count; i++)
             {
                 if (occupied.TryGetValue(start + i * intervalSeconds, out var starters) &&
-                    (starters.Count >= parallelLimit || starters.Any(other => SameOpening(entry, other))))
+                    (starters.Count >= parallelLimit || (separateSharedFirstControl && starters.Any(other => SameOpening(entry, other)))))
                     return false;
             }
             return true;
@@ -84,7 +85,7 @@ internal static class StartDraw
     }
 
     internal static IReadOnlyList<string> FindConflicts(StartProtocol protocol, IReadOnlyList<StartAssignment> assignments,
-        int parallelLimit)
+        int parallelLimit, bool separateSharedFirstControl = true)
     {
         var proposed = assignments.ToDictionary(assignment => assignment.ParticipantId, assignment => assignment.Time);
         var byTime = protocol.Entries.Select(entry => (Entry: entry, Time: proposed.TryGetValue(entry.ParticipantId, out var time) ? time : entry.Time))
@@ -104,6 +105,9 @@ internal static class StartDraw
                 if (group.Any(row => proposed.ContainsKey(row.Entry.ParticipantId)))
                     conflicts.Add($"{time} — одночасний старт у групі «{group.First().Entry.Group}».");
             }
+
+            if (!separateSharedFirstControl)
+                continue;
 
             foreach (var first in slot.Where(row => row.Entry.FirstControlId.HasValue).GroupBy(row => row.Entry.FirstControlId))
             {

@@ -53,7 +53,10 @@ public partial class StartDrawDialog : Window
         InitializeComponent();
         Title = Heading.Text = automatic ? "Автоматичне жеребкування" : "Ручне жеребкування групи";
         GroupLabel.Text = automatic ? "Групи" : "Група";
+        GroupSelectionActions.IsVisible = automatic;
         SlotSettings.IsVisible = automatic;
+        SeparateSharedFirstControl.IsVisible = automatic;
+        SeparateSharedFirstControl.IsChecked = _protocol.SeparateSharedFirstControl;
         SwapActions.IsVisible = !automatic;
         Groups.SelectionMode = automatic ? SelectionMode.Multiple | SelectionMode.Toggle : SelectionMode.Single;
         Groups.ItemsSource = _protocol.Entries.GroupBy(entry => entry.GroupId)
@@ -64,12 +67,17 @@ public partial class StartDrawDialog : Window
 
         Groups.SelectionChanged += (_, _) => ResetPreview();
         FirstStart.TextChanged += (_, _) => ResetPreview();
-        SlotSeconds.ValueChanged += (_, _) => ResetPreview();
-        IntervalSeconds.ValueChanged += (_, _) => ResetPreview();
+        SlotMinutes.ValueChanged += (_, _) => ResetPreview();
+        IntervalMinutes.ValueChanged += (_, _) => ResetPreview();
         ParallelLimit.ValueChanged += (_, _) => ResetPreview();
+        SeparateSharedFirstControl.IsCheckedChanged += (_, _) => ResetPreview();
         Preview.SelectionChanged += (_, _) => UpdateSwapButtons();
         ResetPreview();
     }
+
+    private void SelectAllGroups(object? sender, RoutedEventArgs args) => Groups.SelectAll();
+
+    private void ClearGroupSelection(object? sender, RoutedEventArgs args) => Groups.UnselectAll();
 
     private void ResetPreview()
     {
@@ -90,11 +98,12 @@ public partial class StartDrawDialog : Window
         {
             if (!StartDraw.TryParseTime(FirstStart.Text, out var first))
                 throw new RegistrationException("Вкажіть перший старт у форматі ГГ:ХХ або ГГ:ХХ:СС.");
-            var interval = ReadInteger(IntervalSeconds, "Вкажіть цілий додатний інтервал у секундах.");
-            int? slot = _automatic ? ReadInteger(SlotSeconds, "Вкажіть цілий додатний крок сітки в секундах.") : null;
+            var interval = ReadDurationSeconds(IntervalMinutes, "Вкажіть додатний інтервал у хвилинах.");
+            int? slot = _automatic ? ReadDurationSeconds(SlotMinutes, "Вкажіть додатний крок сітки у хвилинах.") : null;
             _parallelLimit = ReadInteger(ParallelLimit, "Вкажіть цілий додатний ліміт одночасних стартів.");
             _groups = Groups.SelectedItems!.OfType<StartDrawGroup>().Select(group => group.Id).ToHashSet();
-            var assignments = StartDraw.Generate(_protocol, _groups, first, interval, slot, _parallelLimit, Random.Shared);
+            var assignments = StartDraw.Generate(_protocol, _groups, first, interval, slot, _parallelLimit, Random.Shared,
+                SeparateSharedFirstControl.IsChecked == true);
             var entries = _protocol.Entries.ToDictionary(entry => entry.ParticipantId);
             _rows = assignments.Select(assignment => new StartPreviewRow(entries[assignment.ParticipantId], assignment.Time)).ToArray();
             foreach (var row in _rows)
@@ -111,6 +120,10 @@ public partial class StartDrawDialog : Window
     private static int ReadInteger(NumericUpDown input, string error) =>
         input.Value is { } number && number >= input.Minimum && number <= input.Maximum && number == decimal.Truncate(number)
             ? (int)number : throw new RegistrationException(error);
+
+    private static int ReadDurationSeconds(NumericUpDown input, string error) =>
+        input.Value is { } minutes && minutes >= input.Minimum && minutes <= input.Maximum
+            ? (int)decimal.Round(minutes * 60, MidpointRounding.AwayFromZero) : throw new RegistrationException(error);
 
     private void TimeEdited(object? sender, PropertyChangedEventArgs args) => ValidatePreview();
 
@@ -138,7 +151,8 @@ public partial class StartDrawDialog : Window
                                   (replaced > 0 ? $" · Буде замінено часів: {replaced}" : "");
         }
 
-        var problems = invalid.Count > 0 ? invalid : StartDraw.FindConflicts(_protocol, assignments, _parallelLimit);
+        var problems = invalid.Count > 0 ? invalid : StartDraw.FindConflicts(_protocol, assignments, _parallelLimit,
+            SeparateSharedFirstControl.IsChecked == true);
         ShowProblems(problems);
         ApplyButton.IsEnabled = problems.Count == 0;
         UpdateSwapButtons();
@@ -195,7 +209,7 @@ public partial class StartDrawDialog : Window
 
         try
         {
-            _store.SaveStartProtocol(_protocol, _groups, assignments, _parallelLimit);
+            _store.SaveStartProtocol(_protocol, _groups, assignments, _parallelLimit, SeparateSharedFirstControl.IsChecked == true);
             Close(true);
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)

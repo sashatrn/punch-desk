@@ -48,7 +48,8 @@ public sealed partial class EventStore
             );
             CREATE TABLE IF NOT EXISTS start_protocol_preferences (
                 competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
-                parallel_limit INTEGER NOT NULL CHECK(parallel_limit > 0)
+                parallel_limit INTEGER NOT NULL CHECK(parallel_limit > 0),
+                separate_shared_first_control INTEGER NOT NULL DEFAULT 1 CHECK(separate_shared_first_control IN (0, 1))
             );
             CREATE TABLE IF NOT EXISTS desktop_preferences (
                 id INTEGER PRIMARY KEY CHECK(id = 1),
@@ -74,6 +75,7 @@ public sealed partial class EventStore
         InitializeReadouts(connection, transaction);
         InitializeResults(connection, transaction);
         InitializePrintPreferences(connection, transaction);
+        InitializeStartProtocolPreferences(connection, transaction);
 
         using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'is_test'");
         column.Transaction = transaction;
