@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.ServerSentEvents;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -39,7 +40,8 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
                 "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
             await next(context);
         });
-        app.MapGet("/results/{eventId:long}/", () => BrowserAsset("results.html", "text/html"));
+        app.MapGet("/results/{eventId:long}/", IResult (long eventId) =>
+            store.IsCompetitionActive(eventId) ? BrowserAsset("results.html", "text/html") : Results.NotFound());
         app.MapGet("/results/{eventId:long}/standings", IResult (long eventId) =>
             GetStandings(store, eventId) is { } standings ? Results.Json(standings) : Results.NotFound());
         app.MapGet("/results/{eventId:long}/events", (HttpContext context, long eventId) =>
@@ -92,13 +94,15 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
                 return;
             }
 
-            async IAsyncEnumerable<IndividualResultsReport> ReadStandings()
+            async IAsyncEnumerable<SseItem<object>> ReadStandings()
             {
-                yield return initial;
+                yield return new(initial);
                 await foreach (var _ in changes.Reader.ReadAllAsync())
                 {
                     if (GetStandings(store, eventId) is { } standings)
-                        yield return standings;
+                        yield return new(standings);
+                    else
+                        yield return new(false, "competition-unavailable");
                 }
             }
 

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 using PunchDesk.Reports;
 using PunchDesk.Views;
@@ -164,6 +165,95 @@ public sealed class DeletionTests : IDisposable
         Assert.DoesNotContain(store.GetCourses(race), item => item.Id == medium.Id);
     }
 
+    [Fact]
+    public void CompetitionTrashRestoresTheWholeEventAndPermanentDeletionLeavesOtherEventsIntact()
+    {
+        var (store, race) = CreateRace();
+        var otherRace = store.AddTestCompetition("Інший старт", DateOnly.FromDateTime(Start.DateTime));
+        var participant = AddParticipant(store, race, "Коваль", "8000001");
+        var entry = Assert.Single(store.GetStartProtocol(race).Entries);
+        store.SaveStartProtocol(store.GetStartProtocol(race), [entry.GroupId], [new(entry.ParticipantId, new TimeOnly(10, 1))], 2,
+            minimumGroupIntervalSeconds: 60, groupPriority: [entry.GroupId]);
+        store.RememberCompetition(race);
+        var simulated = store.StartReadoutSimulation(race, Readout(8000001));
+        var real = store.AddReadout(race, Readout(8000001));
+        store.RemoveParticipant(race, store.GetParticipantRemoval(race, participant.Id));
+        Assert.Throws<RegistrationException>(() => store.PermanentlyDeleteCompetition(race));
+        store.SetCompetitionTrashed(race, trashed: true);
+
+        var reopened = new EventStore(DatabasePath);
+        Assert.Equal(otherRace, Assert.Single(reopened.GetCompetitions()).Id);
+        Assert.Equal(race, Assert.Single(reopened.GetTrashedCompetitions()).Id);
+        Assert.Empty(reopened.GetRecentCompetitions());
+        Assert.Throws<RegistrationException>(() => reopened.RememberCompetition(race));
+        Assert.Throws<RegistrationException>(() => reopened.AddSimulatedReadout(race, simulated.RunId, Readout(8000001)));
+        Assert.Throws<RegistrationException>(() => reopened.AddReadout(race, Readout(8000001)));
+        Assert.Equal(0, reopened.RollbackSimulatedReadouts(race));
+        reopened.SetCompetitionTrashed(race, trashed: false);
+        Assert.Equal(race, Assert.Single(reopened.GetRecentCompetitions()).Id);
+        Assert.Equal(participant.Id, Assert.Single(reopened.GetArchivedParticipants(race)).Id);
+        Assert.Equal(2, reopened.GetReadouts(race).Count);
+        Assert.Single(reopened.GetReadoutPunches(race, real));
+        reopened.RestoreParticipant(race, participant.Id, "8000001");
+        Assert.Equal(new TimeOnly(10, 1), Assert.Single(reopened.GetStartProtocol(race).Entries).Time);
+
+        reopened.SetCompetitionTrashed(race, trashed: true);
+        reopened.PermanentlyDeleteCompetition(race);
+        Assert.Equal(otherRace, Assert.Single(reopened.GetCompetitions()).Id);
+        Assert.Equal(100, reopened.GetParticipants(otherRace).Count);
+        reopened.SetCompetitionTrashed(otherRace, trashed: true);
+        reopened.PermanentlyDeleteCompetition(otherRace);
+        reopened = new EventStore(DatabasePath);
+        Assert.Empty(reopened.GetCompetitions());
+        Assert.Empty(reopened.GetTrashedCompetitions());
+        Assert.Empty(reopened.GetParticipants(race));
+        Assert.Empty(reopened.GetCourses(race));
+        Assert.Empty(reopened.GetClasses(race));
+        Assert.Empty(reopened.GetControlPoints(race));
+        Assert.Empty(reopened.GetReadouts(race));
+        Assert.True(reopened.AddCompetition("Новий старт", DateOnly.FromDateTime(Start.DateTime)) > otherRace);
+        using var connection = new SqliteConnection($"Data Source={DatabasePath}");
+        connection.Open();
+        using var foreignKeys = connection.CreateCommand();
+        foreignKeys.CommandText = "PRAGMA foreign_key_check";
+        using var violations = foreignKeys.ExecuteReader();
+        Assert.False(violations.Read());
+    }
+
+    [AvaloniaFact]
+    public async Task CompetitionMenuTrashesTheCurrentEventAndRestoresItFromTheTrash()
+    {
+        var (store, race) = CreateRace();
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            ClickCompetitionMenu(window, "TrashCompetitionMenu", "Видалити поточне змагання…");
+            var confirmation = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            Click(confirmation, "ConfirmButton");
+            await FlushUi();
+            Assert.Equal("Відмітка", window.Title);
+            Assert.Empty(store.GetCompetitions());
+
+            ClickCompetitionMenu(window, "CompetitionTrashMenu", "Кошик змагань…");
+            var trash = Assert.Single(window.OwnedWindows.OfType<CompetitionTrashDialog>());
+            Click(trash, "DeleteButton");
+            var permanent = Assert.Single(trash.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            Click(permanent, "CancelButton");
+            await FlushUi();
+            Assert.Equal(race, Assert.Single(store.GetTrashedCompetitions()).Id);
+            Click(trash, "RestoreButton");
+            Assert.Equal(race, Assert.Single(store.GetCompetitions()).Id);
+            Assert.Empty(store.GetTrashedCompetitions());
+            trash.Close();
+            await FlushUi();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private (EventStore Store, long Race) CreateRace()
     {
         var store = new EventStore(DatabasePath);
@@ -182,6 +272,20 @@ public sealed class DeletionTests : IDisposable
     private static CardReadoutInput Readout(int chip) => new(chip, Start.AddMinutes(25), Start, Start.AddMinutes(24), [new(31, Start.AddMinutes(6))]);
 
     private static void Click(Window window, string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void ClickCompetitionMenu(MainWindow window, string control, string header)
+    {
+        if (NativeMenu.GetMenu(window) is not { } menu)
+        {
+            window.FindControl<MenuItem>(control)!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            return;
+        }
+
+        var competition = Assert.Single(menu.Items.OfType<NativeMenuItem>(), item => item.Header == "Змагання");
+        var command = Assert.Single(competition.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == header);
+        Assert.True(command.IsEnabled);
+        ((INativeMenuItemExporterEventsImplBridge)command).RaiseClicked();
+    }
 
     private static async Task FlushUi() => await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
 

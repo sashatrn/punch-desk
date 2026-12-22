@@ -109,6 +109,7 @@ public sealed partial class EventStore
         using var command = Command(connection, """
             DELETE FROM card_readouts
             WHERE competition_id = $event AND EXISTS (SELECT 1 FROM simulated_readouts WHERE readout_id = card_readouts.id)
+                AND EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
             """, ("$event", eventId));
         var deleted = command.ExecuteNonQuery();
         if (deleted > 0)
@@ -169,6 +170,7 @@ public sealed partial class EventStore
             INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at, chip_rented)
             SELECT $event, p.id, $chip, $received, $start, $finish, COALESCE(p.chip_rented, 0)
             FROM (SELECT 1) LEFT JOIN participants p ON p.competition_id = $event AND p.chip = $chip
+            WHERE EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
             RETURNING id, chip_rented, participant_id
             """, ("$event", eventId), ("$chip", input.Chip), ("$received", WriteTimestamp(input.ReceivedAt.ToUniversalTime())),
             ("$start", WriteTimestamp(input.Start)), ("$finish", WriteTimestamp(input.Finish)));
@@ -178,7 +180,8 @@ public sealed partial class EventStore
         long? participantId;
         using (var row = readout.ExecuteReader())
         {
-            row.Read();
+            if (!row.Read())
+                throw new RegistrationException("Змагання вже немає серед доступних для зчитування.");
             readoutId = row.GetInt64(0);
             rented = row.GetBoolean(1);
             participantId = row.IsDBNull(2) ? null : row.GetInt64(2);

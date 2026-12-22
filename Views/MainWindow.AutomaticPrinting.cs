@@ -41,7 +41,8 @@ public partial class MainWindow
                     continue;
 
                 var receipt = RenderReadoutReceipt(job.Competition, readout, _store.GetCourses(job.Competition.Id), job.IncludeStandings);
-                await _receiptPrinter.PrintAsync(job.Printer, receipt).ConfigureAwait(false);
+                if (_store.IsCompetitionActive(job.Competition.Id))
+                    await _receiptPrinter.PrintAsync(job.Printer, receipt).ConfigureAwait(false);
             }
             catch (Exception error)
             {

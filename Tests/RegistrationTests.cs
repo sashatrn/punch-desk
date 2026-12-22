@@ -65,7 +65,7 @@ public sealed class RegistrationTests : IDisposable
             ClickField(window, "CoursesNav");
             await FlushUi();
             var rowButtons = Field<ItemsControl>(window, "CourseList").GetVisualDescendants().OfType<Button>().ToArray();
-            Assert.Equal(2, rowButtons.Length);
+            Assert.Equal(["Редагувати", "Створити копію", "Видалити…"], rowButtons.Select(button => button.Content as string));
             Assert.All(rowButtons, button => Assert.True(double.IsNaN(button.Height)));
         }
         finally

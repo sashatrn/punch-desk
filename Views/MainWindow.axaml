@@ -49,6 +49,9 @@
           <MenuItem x:Name="OpenCompetitionMenu" Header="Відкрити інше…" Click="ChooseCompetition" />
           <MenuItem x:Name="CloseCompetitionMenu" Header="Закрити змагання" Click="CloseCompetition" />
           <Separator />
+          <MenuItem x:Name="TrashCompetitionMenu" Header="Видалити поточне змагання…" Click="TrashCompetition" />
+          <MenuItem x:Name="CompetitionTrashMenu" Header="Кошик змагань…" Click="OpenCompetitionTrash" />
+          <Separator />
           <MenuItem x:Name="RecentCompetitionsMenu" Header="Недавні" />
         </MenuItem>
         <MenuItem Header="Результати">

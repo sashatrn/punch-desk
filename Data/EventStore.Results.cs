@@ -32,7 +32,7 @@ public sealed partial class EventStore
         };
         using var connection = Open();
         using var command = Command(connection,
-            "UPDATE competitions SET result_scoring = $scoring WHERE id = $event",
+            "UPDATE competitions SET result_scoring = $scoring WHERE id = $event AND is_trashed = 0",
             ("$scoring", code), ("$event", eventId));
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Змагання вже немає в базі.");
@@ -59,7 +59,7 @@ public sealed partial class EventStore
         using (var transaction = connection.BeginTransaction(deferred: true))
         {
             using (var query = Command(connection,
-                       "SELECT id, name, race_date, is_test, result_scoring FROM competitions WHERE id = $event",
+                       "SELECT id, name, race_date, is_test, result_scoring FROM competitions WHERE id = $event AND is_trashed = 0",
                        ("$event", eventId)))
             {
                 query.Transaction = transaction;

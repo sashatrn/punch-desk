@@ -103,6 +103,7 @@ public sealed partial class EventStore
 
         InitializeChipRental(connection, transaction);
         InitializeParticipantArchive(connection, transaction);
+        InitializeCompetitionTrash(connection, transaction);
         InitializeCourseLength(connection, transaction);
         InitializeControlPoints(connection, transaction);
         transaction.Commit();
@@ -126,12 +127,13 @@ public sealed partial class EventStore
     }
 
     public IReadOnlyList<Competition> GetCompetitions() => Read(
-        "SELECT id, name, race_date, is_test, result_scoring FROM competitions ORDER BY race_date DESC, id DESC",
+        "SELECT id, name, race_date, is_test, result_scoring FROM competitions WHERE is_trashed = 0 ORDER BY race_date DESC, id DESC",
         ReadCompetition);
 
     public IReadOnlyList<Competition> GetRecentCompetitions() => Read("""
         SELECT c.id, c.name, c.race_date, c.is_test, c.result_scoring FROM recent_competitions r
         JOIN competitions c ON c.id = r.competition_id
+        WHERE c.is_trashed = 0
         ORDER BY r.opened_order DESC LIMIT 5
         """, ReadCompetition);
 
@@ -140,10 +142,12 @@ public sealed partial class EventStore
         using var connection = Open();
         using var command = Command(connection, """
             INSERT INTO recent_competitions(competition_id, opened_order)
-            VALUES ($event, (SELECT COALESCE(MAX(opened_order), 0) + 1 FROM recent_competitions))
+            SELECT $event, (SELECT COALESCE(MAX(opened_order), 0) + 1 FROM recent_competitions)
+            WHERE EXISTS(SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
             ON CONFLICT(competition_id) DO UPDATE SET opened_order = excluded.opened_order
             """, ("$event", eventId));
-        command.ExecuteNonQuery();
+        if (command.ExecuteNonQuery() != 1)
+            throw new RegistrationException("Змагання вже немає серед доступних.");
     }
 
     public bool GetNavigationCollapsed()
@@ -239,7 +243,10 @@ public sealed partial class EventStore
     public long AddCompetition(string name, DateOnly date)
     {
         using var connection = Open();
-        return InsertCompetition(connection, name, date);
+        using var transaction = connection.BeginTransaction();
+        var eventId = InsertCompetition(connection, name, date, transaction);
+        transaction.Commit();
+        return eventId;
     }
 
     public long AddTestCompetition(string name, DateOnly date)
@@ -258,14 +265,18 @@ public sealed partial class EventStore
     }
 
     private static long InsertCompetition(SqliteConnection connection, string name, DateOnly date,
-        SqliteTransaction? transaction = null, bool isTest = false)
+        SqliteTransaction transaction, bool isTest = false)
     {
         name = Required(name, "Введіть назву змагання.");
+        using var nextId = Command(connection, "UPDATE competition_id_sequence SET last_id = last_id + 1 WHERE id = 1 RETURNING last_id");
+        nextId.Transaction = transaction;
+        var eventId = (long)nextId.ExecuteScalar()!;
         using var command = Command(connection, """
-            INSERT INTO competitions(name, race_date, is_test) VALUES ($name, $date, $isTest) RETURNING id
-            """, ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$isTest", isTest));
+            INSERT INTO competitions(id, name, race_date, is_test) VALUES ($event, $name, $date, $isTest)
+            """, ("$event", eventId), ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$isTest", isTest));
         command.Transaction = transaction;
-        return (long)command.ExecuteScalar()!;
+        command.ExecuteNonQuery();
+        return eventId;
     }
 
     public void AddCourse(long eventId, string name, string controls)

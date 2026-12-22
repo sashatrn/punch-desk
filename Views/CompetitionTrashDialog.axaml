@@ -1,0 +1,24 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:data="using:PunchDesk.Data" x:Class="PunchDesk.Views.CompetitionTrashDialog"
+        Title="Кошик змагань" Width="560" Height="390" MinWidth="460" MinHeight="300"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="*,Auto,Auto" RowSpacing="10">
+    <ListBox x:Name="Competitions" SelectionChanged="SelectionChanged" AutomationProperties.Name="Змагання в кошику">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="data:Competition">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,5">
+            <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" />
+            <TextBlock Grid.Column="1" Classes="muted" Text="{Binding DisplayDate}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock x:Name="EmptyTrash" Text="Кошик порожній." VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" />
+    <TextBlock Grid.Row="1" x:Name="Feedback" Classes="error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button Content="Закрити" IsCancel="True" Click="CloseTrash" />
+      <Button x:Name="DeleteButton" Content="Видалити остаточно…" Click="DeletePermanently" IsEnabled="False" />
+      <Button x:Name="RestoreButton" Content="Відновити" Classes="primary" Click="Restore" IsEnabled="False" />
+    </StackPanel>
+  </Grid>
+</Window>

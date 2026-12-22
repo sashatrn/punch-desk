@@ -145,9 +145,24 @@ updates.onmessage = ({ data }) => {
   connection.hidden = snapshot.groups.length > 0;
   connection.textContent = "Результатів ще немає.";
 };
-updates.onerror = () => {
+function clearStandings(message) {
+  lastSnapshot = undefined;
+  groups.replaceChildren();
+  document.title = "Живі результати";
+  document.getElementById("event-name").textContent = "Живі результати";
+  document.getElementById("event-date").textContent = "";
+  document.getElementById("simulation").hidden = true;
+  updatedAt.textContent = "";
   connection.hidden = false;
-  connection.textContent = updates.readyState === EventSource.CLOSED
-    ? "Не вдалося відкрити живі результати."
-    : "З’єднання з «Відміткою» втрачено. Очікуємо відновлення…";
+  connection.textContent = message;
+}
+
+updates.addEventListener("competition-unavailable", () => clearStandings("Змагання недоступне."));
+updates.onerror = () => {
+  if (updates.readyState === EventSource.CLOSED) {
+    clearStandings("Не вдалося відкрити живі результати.");
+    return;
+  }
+  connection.hidden = false;
+  connection.textContent = "З’єднання з «Відміткою» втрачено. Очікуємо відновлення…";
 };

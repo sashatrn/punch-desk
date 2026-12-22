@@ -233,6 +233,36 @@ public sealed class LiveResultsTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenWebReportClearsAnUnavailableCompetitionAndReceivesStandingsAfterRestore()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        store.AddReadout(competition, Readout(101, minutes: 25));
+        await using var server = await LiveResultsServer.StartAsync(store);
+        using var client = new HttpClient { BaseAddress = server.GetAddress(competition) };
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        using var response = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        await using var updates = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
+        Assert.Single((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
+
+        store.SetCompetitionTrashed(competition, trashed: true);
+        Assert.True(await updates.MoveNextAsync());
+        Assert.Equal("competition-unavailable", updates.Current.EventType);
+        using var missingPage = await client.GetAsync("", token);
+        using var missingStandings = await client.GetAsync("standings", token);
+        Assert.Equal(HttpStatusCode.NotFound, missingPage.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missingStandings.StatusCode);
+
+        store.SetCompetitionTrashed(competition, trashed: false);
+        Assert.Single((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
+        response.Dispose();
+    }
+
+    [Fact]
     public async Task OpenWebReportUpdatesBothResultsAfterAChipSwap()
     {
         var store = new EventStore(DatabasePath);

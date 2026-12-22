@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     private enum Section { EmptyCompetition, Participants, Readouts, Classes, Courses, ControlPoints, StartProtocol, Settings }
 
     private readonly EventStore _store;
-    private readonly (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent)? _nativeCompetitionMenu;
+    private readonly (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Remove, NativeMenuItem Recent)? _nativeCompetitionMenu;
     private Competition? _event;
     private IReadOnlyList<Course> _courses = [];
     private IReadOnlyList<RaceClass> _classes = [];
@@ -74,28 +74,35 @@ public partial class MainWindow : Window
             OpenCompetition(competition);
     }
 
-    private (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Recent) InstallNativeMenus()
+    private (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Remove, NativeMenuItem Recent) InstallNativeMenus()
     {
         var create = new NativeMenuItem("Нове змагання…");
         var createTest = new NativeMenuItem("Створити тестове змагання…");
         var open = new NativeMenuItem();
         var close = new NativeMenuItem("Закрити змагання");
+        var remove = new NativeMenuItem("Видалити поточне змагання…");
+        var trash = new NativeMenuItem("Кошик змагань…");
         var recent = new NativeMenuItem("Недавні");
         create.Click += async (_, _) => await CreateCompetitionAsync();
         createTest.Click += async (_, _) => await CreateCompetitionAsync(isTest: true);
         open.Click += async (_, _) => await ChooseCompetitionAsync();
         close.Click += (_, _) => CloseCurrentCompetition();
+        remove.Click += async (_, _) => await TrashCurrentCompetition();
+        trash.Click += async (_, _) => await ShowCompetitionTrash();
 
         NativeMenu.SetMenu(this, new NativeMenu
         {
             new NativeMenuItem("Змагання")
             {
-                Menu = new NativeMenu { create, createTest, open, close, new NativeMenuItemSeparator(), recent }
+                Menu = new NativeMenu
+                {
+                    create, createTest, open, close, new NativeMenuItemSeparator(), remove, trash, new NativeMenuItemSeparator(), recent
+                }
             },
             CreateNativeResultsMenu(),
             CreateNativeTestingMenu()
         });
-        return (open, close, recent);
+        return (open, close, remove, recent);
     }
 
     private void RefreshCompetitionMenu()
@@ -112,6 +119,7 @@ public partial class MainWindow : Window
             native.Open.IsEnabled = hasCompetitions;
             native.Open.Header = openHeader;
             native.Close.IsEnabled = hasOpenCompetition;
+            native.Remove.IsEnabled = hasOpenCompetition;
             native.Recent.IsEnabled = recent.Count > 0;
             if (recent.Count == 0)
             {
@@ -133,6 +141,7 @@ public partial class MainWindow : Window
         OpenCompetitionMenu.IsEnabled = hasCompetitions;
         OpenCompetitionMenu.Header = openHeader;
         CloseCompetitionMenu.IsEnabled = hasOpenCompetition;
+        TrashCompetitionMenu.IsEnabled = hasOpenCompetition;
         RecentCompetitionsMenu.Items.Clear();
         foreach (var competition in recent)
         {
