@@ -12,6 +12,7 @@ internal enum StartProtocolFormat { Minute, Group, Club }
 internal static class StartProtocolPdf
 {
     private const int BodySize = 9;
+    private const int MaxRowsPerMinuteBlock = 25;
     private static readonly CultureInfo Ukrainian = CultureInfo.GetCultureInfo("uk-UA");
     private static readonly StringComparer Names = StringComparer.Create(Ukrainian, ignoreCase: true);
 
@@ -110,11 +111,14 @@ internal static class StartProtocolPdf
             table.Borders.Color = new Color(210, 217, 216);
             table.Borders.Width = Unit.FromPoint(0.4);
 
+            var showSeconds = _format == StartProtocolFormat.Minute && entries.Any(entry => entry.Time is { Second: > 0 });
             (string Label, int Width, Func<StartProtocolEntry, string> Text)[] columns = _format switch
             {
                 StartProtocolFormat.Group => [("Час старту", 26, Time), ("Учасник", 89, Name), ("Клуб", 65, Club)],
                 StartProtocolFormat.Club => [("Час старту", 26, Time), ("Учасник", 104, Name), ("Група", 50, Group)],
-                _ => [("Час старту", 26, Time), ("Учасник", 65, Name), ("Група", 39, Group), ("Клуб", 50, Club)]
+                _ when showSeconds => [("Хвилина", 21, Minute), ("с", 10, Seconds), ("Учасник", 56, Name),
+                    ("Чип", 22, Chip), ("Група", 31, Group), ("Клуб", 40, Club)],
+                _ => [("Хвилина", 21, Minute), ("Учасник", 66, Name), ("Чип", 22, Chip), ("Група", 31, Group), ("Клуб", 40, Club)]
             };
             foreach (var column in columns)
                 table.AddColumn(Unit.FromMillimeter(column.Width));
@@ -129,32 +133,54 @@ internal static class StartProtocolPdf
             for (var index = 0; index < columns.Length; index++)
                 labels.Cells[index].AddParagraph(columns[index].Label);
 
-            var withoutTime = false;
-            var shade = false;
-            TimeOnly? previousTime = null;
-            foreach (var entry in entries)
+            var scheduled = entries.Where(entry => entry.Time.HasValue);
+            if (_format == StartProtocolFormat.Minute)
             {
-                if (!entry.Time.HasValue && !withoutTime)
+                var shade = true;
+                foreach (var minute in scheduled.GroupBy(entry => entry.Time!.Value.Hour * 60 + entry.Time.Value.Minute))
                 {
-                    AddSectionRow("Без стартового часу", null, repeat: false);
-                    withoutTime = true;
-                }
-
-                if (entry.Time != previousTime)
-                {
+                    // Repeat the minute for an unusually large block so the table can still paginate.
+                    foreach (var block in minute.Chunk(MaxRowsPerMinuteBlock))
+                    {
+                        var first = AddEntry(block[0], shade);
+                        first.KeepWith = block.Length - 1;
+                        first.Borders.Top.Width = Unit.FromPoint(0.7);
+                        first.Borders.Top.Color = new Color(156, 174, 169);
+                        first.Cells[0].MergeDown = block.Length - 1;
+                        first.Cells[0].VerticalAlignment = VerticalAlignment.Center;
+                        first.Cells[0].Format.Font.Bold = true;
+                        foreach (var entry in block.Skip(1))
+                            AddEntry(entry, shade, skipMinute: true);
+                    }
                     shade = !shade;
-                    previousTime = entry.Time;
                 }
+            }
+            else
+            {
+                foreach (var entry in scheduled)
+                    AddEntry(entry);
+            }
 
+            var unassigned = entries.Where(entry => !entry.Time.HasValue).ToArray();
+            if (unassigned.Length > 0)
+            {
+                AddSectionRow("Без стартового часу", null, repeat: false);
+                foreach (var entry in unassigned)
+                    AddEntry(entry);
+            }
+
+            Row AddEntry(StartProtocolEntry entry, bool shade = false, bool skipMinute = false)
+            {
                 var row = table.AddRow();
                 row.TopPadding = row.BottomPadding = Unit.FromMillimeter(0.7);
-                if (_format == StartProtocolFormat.Minute && !withoutTime && shade)
+                if (shade)
                     row.Shading.Color = new Color(245, 249, 247);
-                for (var index = 0; index < columns.Length; index++)
+                for (var index = skipMinute ? 1 : 0; index < columns.Length; index++)
                 {
                     var width = table.Columns[index].Width.Point - table.LeftPadding.Point - table.RightPadding.Point;
                     AddWrappedText(row.Cells[index].AddParagraph(), columns[index].Text(entry), width, _measure, _body);
                 }
+                return row;
             }
 
             void AddSectionRow(string name, string? subtitle, bool repeat)
@@ -177,6 +203,9 @@ internal static class StartProtocolPdf
         }
 
         private static string Time(StartProtocolEntry entry) => entry.EditableTimeLabel ?? "-";
+        private static string Minute(StartProtocolEntry entry) => entry.Time?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? "-";
+        private static string Seconds(StartProtocolEntry entry) => entry.Time?.Second.ToString("00", CultureInfo.InvariantCulture) ?? "";
+        private static string Chip(StartProtocolEntry entry) => entry.Chip?.ToString(CultureInfo.InvariantCulture) ?? "-";
         private static string Name(StartProtocolEntry entry) => entry.Participant;
         private static string Group(StartProtocolEntry entry) => entry.Group;
         private static string Club(StartProtocolEntry entry) => string.IsNullOrWhiteSpace(entry.Club) ? "-" : entry.Club.Trim();

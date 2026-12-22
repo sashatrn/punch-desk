@@ -32,14 +32,14 @@ public sealed class StartProtocolPdfTests
         Assert.Equal(PageFormat.A4, section.PageSetup.PageFormat);
         var rows = tables.SelectMany(table => table.Rows.OfType<Row>()).ToArray();
         var cells = rows.SelectMany(row => row.Cells.OfType<Cell>()).Select(CellText).ToArray();
-        Assert.Equal(2, cells.Count(text => text == "10:02:30"));
+        Assert.Equal(2, cells.Count(text => text == (format == StartProtocolFormat.Minute ? "30" : "10:02:30")));
         Assert.Equal(unassignedBlocks, cells.Count(text => text == "Без стартового часу"));
         foreach (var entry in protocol.Entries)
             Assert.Single(cells, text => text == entry.Participant);
 
         if (format == StartProtocolFormat.Minute)
         {
-            Assert.Equal(["10:00", "10:02:30", "10:02:30", "Без стартового часу", "-", "-"],
+            Assert.Equal(["10:00", "10:02", "", "Без стартового часу", "-", "-"],
                 rows.Skip(1).Select(row => CellText(row.Cells[0])));
         }
         else if (format == StartProtocolFormat.Group)
@@ -51,6 +51,54 @@ public sealed class StartProtocolPdfTests
         {
             Assert.Equal("Без клубу", CellText(tables[^1].Rows[0].Cells[0]));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MinutePdfMergesFiveStartsAndOnlyShowsSecondsWhenNeeded(bool showSeconds)
+    {
+        var entries = Enumerable.Range(1, 5)
+            .Select(index => Entry(index, 1, "Еліта", "Довга", $"Учасник {index}", "Компас",
+                new TimeOnly(10, 2, showSeconds ? index * 10 : 0)) with { Chip = 8022220 + index })
+            .Append(Entry(6, 2, "Юніори", "Коротка", "Коваль Ірина", "Січ", new TimeOnly(10, 4)))
+            .Append(Entry(7, 2, "Юніори", "Коротка", "Дорош Андрій", "Січ", null) with { Chip = 8002886 })
+            .ToArray();
+        var protocol = Protocol(entries);
+        var document = StartProtocolPdf.CreateDocument(Competition, protocol, StartProtocolFormat.Minute);
+        var table = Assert.Single(document.Sections[0].Elements.OfType<Table>());
+        var expectedHeader = showSeconds
+            ? new[] { "Хвилина", "с", "Учасник", "Чип", "Група", "Клуб" }
+            : ["Хвилина", "Учасник", "Чип", "Група", "Клуб"];
+        Assert.Equal(expectedHeader, table.Rows[0].Cells.OfType<Cell>().Select(CellText));
+        Assert.Equal(4, table.Rows[1].Cells[0].MergeDown);
+        Assert.Equal(4, table.Rows[1].KeepWith);
+        Assert.Equal(["10:02", "", "", "", "", "10:04", "Без стартового часу", "-"],
+            table.Rows.OfType<Row>().Skip(1).Select(row => CellText(row.Cells[0])));
+        var chipColumn = Array.IndexOf(expectedHeader, "Чип");
+        Assert.Equal(["8022221", "8022222", "8022223", "8022224", "8022225", "-", "8002886"],
+            table.Rows.OfType<Row>().Skip(1).Where(row => row.Cells[0].MergeRight == 0).Select(row => CellText(row.Cells[chipColumn])));
+        if (showSeconds)
+            Assert.Equal(["10", "20", "30", "40", "50", "00"], table.Rows.OfType<Row>().Skip(1).Take(6).Select(row => CellText(row.Cells[1])));
+    }
+
+    [Fact]
+    public void MinutePdfCanPaginateAnOversizedMinute()
+    {
+        var entries = Enumerable.Range(1, 60)
+            .Select(index => Entry(index, 1, "Еліта", "Довга", $"Учасник {index:D2}", "Компас", new TimeOnly(10, 0)))
+            .ToArray();
+        var protocol = Protocol(entries);
+        var document = StartProtocolPdf.CreateDocument(Competition, protocol, StartProtocolFormat.Minute);
+        var table = Assert.Single(document.Sections[0].Elements.OfType<Table>());
+        var rows = table.Rows.OfType<Row>().Skip(1).ToArray();
+        Assert.Equal(60, rows.Length);
+        var blockStarts = rows.Where(row => CellText(row.Cells[0]) == "10:00").ToArray();
+        Assert.True(blockStarts.Length > 1);
+        Assert.Equal(rows.Length, blockStarts.Sum(row => row.Cells[0].MergeDown + 1));
+        using var rendered = PdfReader.Open(new MemoryStream(StartProtocolPdf.Create(Competition, protocol, StartProtocolFormat.Minute)),
+            PdfDocumentOpenMode.Import);
+        Assert.True(rendered.PageCount > 1);
     }
 
     [Fact]
