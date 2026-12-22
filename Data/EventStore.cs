@@ -102,6 +102,7 @@ public sealed partial class EventStore
         }
 
         InitializeChipRental(connection, transaction);
+        InitializeParticipantArchive(connection, transaction);
         InitializeCourseLength(connection, transaction);
         InitializeControlPoints(connection, transaction);
         transaction.Commit();
@@ -218,17 +219,22 @@ public sealed partial class EventStore
         return (long)command.ExecuteScalar()!;
     }
 
-    public IReadOnlyList<ParticipantRow> GetParticipants(long eventId) => Read("""
-        SELECT p.id, p.family_name, p.given_name, c.name, p.club, p.chip, p.chip_rented FROM participants p
+    public IReadOnlyList<ParticipantRow> GetParticipants(long eventId) => ReadParticipants(eventId, archived: false);
+
+    internal IReadOnlyList<ParticipantRow> GetArchivedParticipants(long eventId) => ReadParticipants(eventId, archived: true);
+
+    private IReadOnlyList<ParticipantRow> ReadParticipants(long eventId, bool archived) => Read("""
+        SELECT p.id, p.family_name, p.given_name, c.name, p.club, COALESCE(p.chip, p.archived_chip), p.chip_rented
+        FROM participants p
         JOIN race_classes c ON c.id = p.class_id
-        WHERE p.competition_id = $event ORDER BY p.id
+        WHERE p.competition_id = $event AND p.is_archived = $archived ORDER BY p.id
         """, row => new ParticipantRow
         {
             Id = row.GetInt64(0), FamilyName = row.GetString(1), GivenName = row.GetString(2),
             ClassName = row.GetString(3), Club = row.GetString(4),
             Chip = row.IsDBNull(5) ? "" : row.GetInt32(5).ToString(CultureInfo.InvariantCulture),
             IsChipRented = row.GetBoolean(6),
-        }, ("$event", eventId));
+        }, ("$event", eventId), ("$archived", archived));
 
     public long AddCompetition(string name, DateOnly date)
     {
@@ -377,7 +383,7 @@ public sealed partial class EventStore
     {
         using var connection = Open();
         using var command = Command(connection, """
-            UPDATE participants SET chip_rented = $rented WHERE competition_id = $event AND id = $participant
+            UPDATE participants SET chip_rented = $rented WHERE competition_id = $event AND id = $participant AND is_archived = 0
             """, ("$rented", isChipRented), ("$event", eventId), ("$participant", participantId));
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Учасника вже немає в цьому змаганні.");
@@ -417,7 +423,7 @@ public sealed partial class EventStore
                 ? """
                   UPDATE participants SET class_id = $class, family_name = $family,
                       given_name = $given, club = $club, chip = $chip, chip_rented = $rented
-                  WHERE competition_id = $event AND id = $id
+                  WHERE competition_id = $event AND id = $id AND is_archived = 0
                   """
                 : """
                   INSERT INTO participants(competition_id, class_id, family_name, given_name, club, chip, chip_rented)

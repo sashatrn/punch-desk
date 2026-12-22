@@ -55,7 +55,7 @@ public sealed partial class EventStore
         PrepareChipAssignment(connection, transaction, eventId, participantId, chip, confirmedOwnerId);
         using var update = Command(connection, """
             UPDATE participants SET chip = $chip
-            WHERE competition_id = $event AND id = $participant AND chip IS $previous
+            WHERE competition_id = $event AND id = $participant AND chip IS $previous AND is_archived = 0
             """, ("$event", eventId), ("$participant", participantId), ("$chip", chip), ("$previous", previousChip));
         update.Transaction = transaction;
         if (update.ExecuteNonQuery() != 1)

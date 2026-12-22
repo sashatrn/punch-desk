@@ -80,9 +80,9 @@ public sealed partial class EventStore
                 JOIN event_courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
                 LEFT JOIN simulated_readouts s ON s.readout_id = r.id
                 LEFT JOIN card_punches punch ON punch.readout_id = r.id
-                WHERE r.competition_id = $event AND r.is_deleted = 0
+                WHERE r.competition_id = $event AND r.is_deleted = 0 AND p.is_archived = 0
                     AND ($participant IS NULL OR g.id = (
-                        SELECT class_id FROM participants WHERE competition_id = $event AND id = $participant
+                        SELECT class_id FROM participants WHERE competition_id = $event AND id = $participant AND is_archived = 0
                     ))
                 ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
                 """, ("$event", eventId), ("$participant", participantId));

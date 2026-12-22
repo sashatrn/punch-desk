@@ -1,0 +1,26 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:data="using:PunchDesk.Data" x:Class="PunchDesk.Views.ParticipantArchiveDialog"
+        Title="Архів учасників" Width="520" Height="430" MinWidth="420" MinHeight="320"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="*,Auto,Auto,Auto" RowSpacing="10">
+    <ListBox x:Name="Participants" SelectionChanged="SelectParticipant" AutomationProperties.Name="Архівні учасники">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="data:ParticipantRow">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{Binding FamilyName}" />
+            <TextBlock Text="{Binding GivenName}" />
+            <TextBlock Classes="muted" Text="{Binding ClassName, StringFormat='· {0}'}" />
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock x:Name="EmptyArchive" Text="В архіві немає учасників." VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" />
+    <TextBox Grid.Row="1" x:Name="Chip" Classes="form-control" PlaceholderText="Номер чипа (необов’язково)"
+             AutomationProperties.Name="Номер чипа після відновлення" />
+    <TextBlock Grid.Row="2" x:Name="Feedback" Classes="error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button Content="Закрити" IsCancel="True" Click="CloseArchive" />
+      <Button x:Name="RestoreButton" Content="Відновити" Classes="primary" Click="Restore" IsEnabled="False" />
+    </StackPanel>
+  </Grid>
+</Window>

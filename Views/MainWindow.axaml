@@ -189,8 +189,12 @@
           <Grid x:Name="ParticipantsPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Classes="heading" Text="Учасники" />
-              <ToggleButton x:Name="ParticipantReadoutToggle" Grid.Column="1" Content="Зчитування" IsChecked="True"
-                            AutomationProperties.Name="Показувати зчитування вибраного учасника" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="DeleteParticipantButton" Content="Видалити…" Click="DeleteParticipant" IsEnabled="False" />
+                <Button x:Name="ParticipantArchiveButton" Content="Архів учасників…" Click="OpenParticipantArchive" />
+                <ToggleButton x:Name="ParticipantReadoutToggle" Content="Зчитування" IsChecked="True"
+                              AutomationProperties.Name="Показувати зчитування вибраного учасника" />
+              </StackPanel>
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
               <Button x:Name="AddParticipantButton" Classes="primary" Content="Додати учасника" Click="CreateParticipant" />

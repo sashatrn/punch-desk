@@ -185,7 +185,7 @@ public sealed partial class EventStore
             LEFT JOIN course_points first ON first.course_id = g.course_id AND first.position = 0
             LEFT JOIN control_points kp ON kp.id = first.point_id
             LEFT JOIN participant_starts draw ON draw.participant_id = p.id
-            WHERE p.competition_id = $event
+            WHERE p.competition_id = $event AND p.is_archived = 0
             ORDER BY g.name, p.family_name, p.given_name, p.id
             """, ("$event", eventId));
         command.Transaction = transaction;

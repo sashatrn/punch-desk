@@ -306,7 +306,7 @@ public partial class MainWindow
             ? $"Збережений порт {_readerPreferences.PortName} зараз недоступний." : null;
         ConfirmChipReplacement.IsVisible = CancelChipReplacement.IsVisible = _pendingChip is not null;
         ConfirmChipReplacement.Content = _pendingChip?.ConfirmedOwnerId is not null ? "Передати чип" : "Замінити чип";
-        EditParticipantButton.IsEnabled = ParticipantsGrid.SelectedItem is ParticipantRow;
+        EditParticipantButton.IsEnabled = DeleteParticipantButton.IsEnabled = ParticipantsGrid.SelectedItem is ParticipantRow;
     }
 
     private void ShowSiFeedback(string? message, bool error = false)
