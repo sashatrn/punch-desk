@@ -15,7 +15,7 @@ public partial class MainWindow
     private void RefreshControlPoints(long eventId) => ControlPointsGrid.ItemsSource = _store.GetControlPoints(eventId);
 
     private void ControlPointSelectionChanged(object? sender, SelectionChangedEventArgs args) =>
-        EditControlPointButton.IsEnabled = ControlPointsGrid.SelectedItem is ControlPoint;
+        EditControlPointButton.IsEnabled = DeleteControlPointButton.IsEnabled = ControlPointsGrid.SelectedItem is ControlPoint;
 
     private async void AddControlPoint(object? sender, RoutedEventArgs args) => await ShowControlPointDialog(null);
 

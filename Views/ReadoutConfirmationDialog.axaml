@@ -3,6 +3,7 @@
         SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
   <StackPanel Spacing="14" Margin="22">
     <TextBlock x:Name="Prompt" TextWrapping="Wrap" />
+    <ComboBox x:Name="Destination" IsVisible="False" HorizontalAlignment="Stretch" SelectionChanged="DestinationChanged" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button x:Name="CancelButton" Content="Скасувати" IsCancel="True" IsDefault="True" Click="Cancel" />
       <Button x:Name="ConfirmButton" Click="Confirm" />

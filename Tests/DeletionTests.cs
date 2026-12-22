@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using PunchDesk.Data;
 using PunchDesk.Reports;
 using PunchDesk.Views;
@@ -89,6 +90,78 @@ public sealed class DeletionTests : IDisposable
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task GroupDeletionMovesActiveAndArchivedParticipantsToTheSelectedGroup()
+    {
+        var (store, race) = CreateRace();
+        var source = Assert.Single(store.GetClasses(race));
+        store.AddClass(race, "Юніори", source.CourseId);
+        var active = AddParticipant(store, race, "Бондар", "");
+        var archived = AddParticipant(store, race, "Коваль", "8000001");
+        var readout = store.AddReadout(race, Readout(8000001));
+        store.RemoveParticipant(race, store.GetParticipantRemoval(race, archived.Id));
+
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ClassesNav");
+            await FlushUi();
+            var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                item => Equals(item.Tag, source) && Equals(item.Content, "Видалити…"));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            Assert.False(dialog.FindControl<Button>("ConfirmButton")!.IsEnabled);
+            dialog.FindControl<ComboBox>("Destination")!.SelectedIndex = 0;
+            Click(dialog, "ConfirmButton");
+            await FlushUi();
+
+            Assert.Equal("Юніори", Assert.Single(store.GetClasses(race)).Name);
+            Assert.Equal("Юніори", Assert.Single(store.GetParticipants(race), row => row.Id == active.Id).ClassName);
+            Assert.Equal("Юніори", Assert.Single(store.GetArchivedParticipants(race)).ClassName);
+            Assert.Equal(archived.Id, store.GetReadout(race, readout)!.ParticipantId);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void CourseDeletionRechecksReadoutsAndControlsRemainProtectedBySavedPunches()
+    {
+        var (store, race) = CreateRace();
+        var source = Assert.Single(store.GetCourses(race));
+        var point = Assert.Single(store.GetControlPoints(race));
+        Assert.Equal([source.Name], store.GetControlPointRemoval(race, point.Id).Courses);
+        Assert.Throws<RegistrationException>(() => store.DeleteControlPoint(race, point));
+        store.AddCourse(race, "Коротка", "32");
+        var destination = Assert.Single(store.GetCourses(race), item => item.Id != source.Id);
+        var preview = store.GetCourseRemoval(race, source.Id);
+        Assert.Single(preview.Groups);
+        AddParticipant(store, race, "Коваль", "8000001");
+        var readout = store.AddReadout(race, Readout(8000001));
+        store.SetReadoutDeleted(race, readout, true);
+        Assert.Throws<RegistrationException>(() => store.DeleteCourse(race, preview, destination));
+        Assert.Equal(source.Id, Assert.Single(store.GetClasses(race)).CourseId);
+
+        store.UpdateControlPoint(race, new ControlPoint("Окремий КП", 42));
+        var unused = Assert.Single(store.GetControlPoints(race), item => item.Code == 42);
+        store.DeleteControlPoint(race, unused);
+        store.AddReadout(race, Readout(8999999) with { Punches = [new(42, Start)] });
+        store.UpdateControlPoint(race, new ControlPoint("Окремий КП", 42));
+        var used = Assert.Single(store.GetControlPoints(race), item => item.Code == 42);
+        Assert.Equal(1, store.GetControlPointRemoval(race, used.Id).ReadoutCount);
+        Assert.Throws<RegistrationException>(() => store.DeleteControlPoint(race, used));
+
+        store.AddCourse(race, "Середня", "33");
+        var medium = Assert.Single(store.GetCourses(race), item => item.Name == "Середня");
+        store.AddClass(race, "Аматори", medium.Id);
+        store.DeleteCourse(race, store.GetCourseRemoval(race, medium.Id), destination);
+        Assert.Equal(destination.Id, Assert.Single(store.GetClasses(race), item => item.Name == "Аматори").CourseId);
+        Assert.DoesNotContain(store.GetCourses(race), item => item.Id == medium.Id);
     }
 
     private (EventStore Store, long Race) CreateRace()

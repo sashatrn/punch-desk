@@ -359,8 +359,10 @@
                           <TextBlock Classes="muted" Text="{Binding Group.CourseName, StringFormat='Дистанція: {0}'}" TextWrapping="Wrap" />
                           <TextBlock Classes="muted" Text="{Binding ParticipantCount, StringFormat='Учасників: {0}'}" />
                         </StackPanel>
-                        <Button Grid.Column="1" VerticalAlignment="Center" Content="Редагувати"
-                                Tag="{Binding Group}" Click="EditRaceClass" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                          <Button Content="Редагувати" Tag="{Binding Group}" Click="EditRaceClass" />
+                          <Button Content="Видалити…" Tag="{Binding Group}" Click="DeleteRaceClass" />
+                        </StackPanel>
                       </Grid>
                     </Border>
                   </DataTemplate>
@@ -400,6 +402,7 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
                           <Button Content="Редагувати" Tag="{Binding Course}" Click="EditCourse" />
                           <Button Content="Створити копію" Tag="{Binding Course}" Click="CopyCourse" />
+                          <Button Content="Видалити…" Tag="{Binding Course}" Click="DeleteCourse" />
                         </StackPanel>
                       </Grid>
                     </Border>
@@ -470,6 +473,7 @@
               <TextBlock Classes="heading" Text="КП" VerticalAlignment="Center" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="EditControlPointButton" Content="Редагувати…" Click="EditControlPoint" IsEnabled="False" />
+                <Button x:Name="DeleteControlPointButton" Content="Видалити…" Click="DeleteControlPoint" IsEnabled="False" />
                 <Button Content="Додати КП…" Classes="primary" Click="AddControlPoint" />
               </StackPanel>
             </Grid>
