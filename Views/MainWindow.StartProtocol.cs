@@ -18,9 +18,11 @@ public partial class MainWindow
 
     private void RefreshStartProtocol(long eventId, long? select = null)
     {
-        _startProtocolEntries = _store.GetStartProtocol(eventId).Entries;
+        var protocol = _store.GetStartProtocol(eventId);
+        _startProtocolEntries = protocol.Entries;
         AutomaticStartDrawButton.IsEnabled = ManualStartDrawButton.IsEnabled = _startProtocolEntries.Count > 0;
         ApplyStartProtocolFilters(select);
+        ShowStartConflicts(StartDraw.FindConflicts(protocol, [], protocol.ParallelLimit, protocol.SeparateSharedFirstControl));
     }
 
     private void ResetStartProtocol()
@@ -29,6 +31,7 @@ public partial class MainWindow
         StartProtocolSearch.Clear();
         WithoutStartTime.IsChecked = false;
         ApplyStartProtocolFilters();
+        ShowStartConflicts([]);
     }
 
     private void ApplyStartProtocolFilters(long? select = null)
@@ -103,6 +106,12 @@ public partial class MainWindow
     {
         StartTimeError.Text = message;
         StartTimeError.IsVisible = message is not null;
+    }
+
+    private void ShowStartConflicts(IReadOnlyList<string> conflicts)
+    {
+        StartConflicts.ItemsSource = conflicts;
+        StartConflictsPanel.IsVisible = conflicts.Count > 0;
     }
 
     private async void DrawStartsAutomatically(object? sender, RoutedEventArgs args) => await OpenStartDraw(automatic: true);

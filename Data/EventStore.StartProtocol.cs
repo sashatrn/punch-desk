@@ -38,12 +38,7 @@ public sealed partial class EventStore
         if (current.Entries.FirstOrDefault(entry => entry.ParticipantId == expected.ParticipantId) != expected)
             throw new RegistrationException("Дані учасника змінилися. Відкрийте стартовий протокол знову.");
 
-        StartAssignment[] assignments = [new(expected.ParticipantId, time)];
-        var conflicts = StartDraw.FindConflicts(current, assignments, current.ParallelLimit, current.SeparateSharedFirstControl);
-        if (conflicts.Count > 0)
-            throw new RegistrationException(conflicts[0]);
-
-        WriteParticipantStarts(connection, transaction, assignments);
+        WriteParticipantStarts(connection, transaction, [new(expected.ParticipantId, time)]);
         transaction.Commit();
     }
 
@@ -62,17 +57,15 @@ public sealed partial class EventStore
         if (current.ParallelLimit != expected.ParallelLimit ||
             current.SeparateSharedFirstControl != expected.SeparateSharedFirstControl ||
             (groupPriority is not null && !current.GroupPriority.SequenceEqual(expected.GroupPriority)) ||
+            groupIds.Any(id => current.GroupMinimumIntervals.GetValueOrDefault(id) != expected.GroupMinimumIntervals.GetValueOrDefault(id)) ||
             !selected.SequenceEqual(Selected(expected)))
             throw new RegistrationException("Дані вибраних груп або налаштування старту змінилися. Відкрийте жеребкування знову.");
         var participantIds = assignments.Select(assignment => assignment.ParticipantId).ToHashSet();
         if (participantIds.Count != assignments.Count || !participantIds.SetEquals(selected.Select(entry => entry.ParticipantId)))
             throw new RegistrationException("Стартовий протокол має містити по одному часу для кожного учасника вибраних груп.");
 
-        var conflicts = StartDraw.FindConflicts(current, assignments, parallelLimit, separateSharedFirstControl, minimumGroupIntervalSeconds);
-        if (conflicts.Count > 0)
-            throw new RegistrationException(conflicts[0]);
-
         WriteParticipantStarts(connection, transaction, assignments);
+        SaveStartGroupMinimumIntervals(connection, transaction, current.EventId, groupIds, minimumGroupIntervalSeconds);
         using var preferences = Command(connection, """
             INSERT INTO start_protocol_preferences(competition_id, parallel_limit, separate_shared_first_control)
             VALUES ($event, $limit, $separate)
@@ -87,6 +80,24 @@ public sealed partial class EventStore
 
         StartProtocolEntry[] Selected(StartProtocol protocol) => protocol.Entries
             .Where(entry => groupIds.Contains(entry.GroupId)).OrderBy(entry => entry.ParticipantId).ToArray();
+    }
+
+    private static void SaveStartGroupMinimumIntervals(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        HashSet<long> groupIds, int? minimumSeconds)
+    {
+        using var save = Command(connection, minimumSeconds.HasValue ? """
+            INSERT INTO start_group_minimum_intervals(competition_id, class_id, minimum_seconds) VALUES ($event, $class, $minimum)
+            ON CONFLICT(competition_id, class_id) DO UPDATE SET minimum_seconds = excluded.minimum_seconds
+            """ : "DELETE FROM start_group_minimum_intervals WHERE competition_id = $event AND class_id = $class", ("$event", eventId));
+        save.Transaction = transaction;
+        if (minimumSeconds is { } minimum)
+            save.Parameters.AddWithValue("$minimum", minimum);
+        var classId = save.Parameters.Add("$class", SqliteType.Integer);
+        foreach (var groupId in groupIds)
+        {
+            classId.Value = groupId;
+            save.ExecuteNonQuery();
+        }
     }
 
     private static void WriteParticipantStarts(SqliteConnection connection, SqliteTransaction transaction,
@@ -155,6 +166,16 @@ public sealed partial class EventStore
                 groupPriority.Add(ranks.GetInt64(0));
         }
 
+        var groupMinimumIntervals = new Dictionary<long, int>();
+        using (var intervals = Command(connection,
+            "SELECT class_id, minimum_seconds FROM start_group_minimum_intervals WHERE competition_id = $event", ("$event", eventId)))
+        {
+            intervals.Transaction = transaction;
+            using var rules = intervals.ExecuteReader();
+            while (rules.Read())
+                groupMinimumIntervals.Add(rules.GetInt64(0), rules.GetInt32(1));
+        }
+
         using var command = Command(connection, """
             SELECT p.id, g.id, g.name, g.course_id, first.point_id, kp.station_code,
                    p.family_name || ' ' || p.given_name, p.club, draw.start_second
@@ -173,6 +194,6 @@ public sealed partial class EventStore
             entries.Add(new StartProtocolEntry(rows.GetInt64(0), rows.GetInt64(1), rows.GetString(2), rows.GetInt64(3),
                 rows.IsDBNull(4) ? null : rows.GetInt64(4), rows.IsDBNull(5) ? null : rows.GetInt32(5), rows.GetString(6), rows.GetString(7),
                 rows.IsDBNull(8) ? null : StartDraw.Time(rows.GetInt32(8))));
-        return new StartProtocol(eventId, parallelLimit, separateSharedFirstControl, groupPriority, entries);
+        return new StartProtocol(eventId, parallelLimit, separateSharedFirstControl, groupPriority, groupMinimumIntervals, entries);
     }
 }

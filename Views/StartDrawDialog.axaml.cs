@@ -48,6 +48,7 @@ public partial class StartDrawDialog : Window
 {
     private readonly EventStore _store;
     private readonly StartProtocol _protocol;
+    private readonly IReadOnlyList<string> _savedConflicts;
     private readonly bool _automatic;
     private StartPreviewRow[] _rows = [];
     private HashSet<long> _groups = [];
@@ -58,6 +59,7 @@ public partial class StartDrawDialog : Window
     {
         _store = store;
         _protocol = store.GetStartProtocol(competition.Id);
+        _savedConflicts = StartDraw.FindConflicts(_protocol, [], _protocol.ParallelLimit, _protocol.SeparateSharedFirstControl);
         _automatic = automatic;
         InitializeComponent();
         Title = Heading.Text = automatic ? "Автоматичне жеребкування" : "Ручне жеребкування групи";
@@ -131,7 +133,7 @@ public partial class StartDrawDialog : Window
         GroupWindows.ItemsSource = Array.Empty<StartGroupWindow>();
         GroupWindowsPanel.IsVisible = false;
         PreviewSummary.Text = _automatic ? "Виберіть групи й розрахуйте стартові часи." : "Задайте параметри старту групи.";
-        ShowProblems([]);
+        ShowProblems(_savedConflicts);
         ApplyButton.IsEnabled = false;
         UpdateSwapButtons();
     }
@@ -160,7 +162,7 @@ public partial class StartDrawDialog : Window
         }
         catch (RegistrationException error)
         {
-            ShowProblems([error.Message]);
+            ShowProblems([error.Message, .. _savedConflicts]);
         }
     }
 
@@ -203,12 +205,12 @@ public partial class StartDrawDialog : Window
         }
 
         GroupWindowsPanel.IsVisible = invalid.Count == 0;
-        var problems = invalid.Count > 0 ? invalid : StartDraw.FindConflicts(_protocol, assignments, _parallelLimit,
-            SeparateSharedFirstControl.IsChecked == true, _minimumGroupIntervalSeconds);
-        ShowProblems(problems);
-        ApplyButton.IsEnabled = problems.Count == 0;
+        var conflicts = StartDraw.FindConflicts(_protocol, assignments, _parallelLimit,
+            SeparateSharedFirstControl.IsChecked == true, _minimumGroupIntervalSeconds, _groups);
+        ShowProblems([.. invalid, .. conflicts]);
+        ApplyButton.IsEnabled = invalid.Count == 0;
         UpdateSwapButtons();
-        return problems.Count == 0 ? assignments.ToArray() : null;
+        return invalid.Count == 0 ? assignments.ToArray() : null;
     }
 
     private void ShowProblems(IReadOnlyList<string> problems)
@@ -267,7 +269,7 @@ public partial class StartDrawDialog : Window
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {
-            ShowProblems([error.Message]);
+            ShowProblems([error.Message, .. Problems.ItemsSource!.Cast<string>()]);
         }
     }
 

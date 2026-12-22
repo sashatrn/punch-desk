@@ -418,8 +418,17 @@
                        AutomationProperties.Name="Пошук учасника в стартовому протоколі" />
               <CheckBox x:Name="WithoutStartTime" Grid.Column="1" Content="Без стартового часу" />
             </Grid>
-            <TextBlock x:Name="StartTimeError" Grid.Row="3" Classes="error" IsVisible="False"
-                       AutomationProperties.LiveSetting="Polite" />
+            <StackPanel Grid.Row="3" Spacing="4">
+              <TextBlock x:Name="StartTimeError" Classes="error" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+              <ScrollViewer x:Name="StartConflictsPanel" MaxHeight="94" HorizontalScrollBarVisibility="Disabled" IsVisible="False"
+                            AutomationProperties.Name="Конфлікти стартового часу" AutomationProperties.LiveSetting="Polite">
+                <ItemsControl x:Name="StartConflicts">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String"><TextBlock Classes="error" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
             <Border Grid.Row="4" Classes="panel" Padding="0" ClipToBounds="True">
               <DataGrid x:Name="StartProtocolGrid" AutoGenerateColumns="False" CanUserSortColumns="False"
                         PreparingCellForEdit="PrepareStartTimeEdit" CellEditEnding="SaveStartTimeEdit"

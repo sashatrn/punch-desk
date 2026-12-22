@@ -10,7 +10,8 @@ internal sealed record StartProtocolEntry(long ParticipantId, long GroupId, stri
 }
 
 internal sealed record StartProtocol(long EventId, int ParallelLimit, bool SeparateSharedFirstControl,
-    IReadOnlyList<long> GroupPriority, IReadOnlyList<StartProtocolEntry> Entries);
+    IReadOnlyList<long> GroupPriority, IReadOnlyDictionary<long, int> GroupMinimumIntervals,
+    IReadOnlyList<StartProtocolEntry> Entries);
 
 internal sealed record StartAssignment(long ParticipantId, TimeOnly Time);
 
@@ -134,54 +135,54 @@ internal static class StartDraw
     }
 
     internal static IReadOnlyList<string> FindConflicts(StartProtocol protocol, IReadOnlyList<StartAssignment> assignments,
-        int parallelLimit, bool separateSharedFirstControl = true, int? minimumGroupIntervalSeconds = null)
+        int parallelLimit, bool separateSharedFirstControl = true, int? minimumGroupIntervalSeconds = null,
+        IReadOnlySet<long>? redrawnGroups = null)
     {
         var proposed = assignments.ToDictionary(assignment => assignment.ParticipantId, assignment => assignment.Time);
-        var byTime = protocol.Entries.Select(entry => (Entry: entry, Time: proposed.TryGetValue(entry.ParticipantId, out var time) ? time : entry.Time))
-            .Where(row => row.Time.HasValue).GroupBy(row => row.Time!.Value).OrderBy(group => group.Key);
+        var schedule = protocol.Entries
+            .Where(entry => redrawnGroups?.Contains(entry.GroupId) != true || proposed.ContainsKey(entry.ParticipantId))
+            .Select(entry => proposed.TryGetValue(entry.ParticipantId, out var time) ? entry with { Time = time } : entry)
+            .Where(entry => entry.Time.HasValue).ToArray();
+        var byTime = schedule.GroupBy(entry => entry.Time!.Value).OrderBy(group => group.Key);
         var conflicts = new List<string>();
         foreach (var slot in byTime)
         {
-            if (!slot.Any(row => proposed.ContainsKey(row.Entry.ParticipantId)))
-                continue;
-
             var time = FormatTime(slot.Key);
             if (slot.Count() > parallelLimit)
                 conflicts.Add($"{time} — стартують {slot.Count()}, ліміт {parallelLimit}.");
 
-            foreach (var group in slot.GroupBy(row => row.Entry.GroupId).Where(group => group.Count() > 1))
-            {
-                if (group.Any(row => proposed.ContainsKey(row.Entry.ParticipantId)))
-                    conflicts.Add($"{time} — одночасний старт у групі «{group.First().Entry.Group}».");
-            }
+            foreach (var group in slot.GroupBy(entry => entry.GroupId).Where(group => group.Count() > 1))
+                conflicts.Add($"{time} — одночасний старт у групі «{group.First().Group}».");
 
             if (!separateSharedFirstControl)
                 continue;
 
-            foreach (var first in slot.Where(row => row.Entry.FirstControlId.HasValue).GroupBy(row => row.Entry.FirstControlId))
+            foreach (var first in slot.Where(entry => entry.FirstControlId.HasValue).GroupBy(entry => entry.FirstControlId))
             {
-                var groups = first.Select(row => row.Entry).DistinctBy(entry => entry.GroupId).ToArray();
-                if (groups.Length > 1 && first.Any(row => proposed.ContainsKey(row.Entry.ParticipantId)))
+                var groups = first.DistinctBy(entry => entry.GroupId).ToArray();
+                if (groups.Length > 1)
                     conflicts.Add($"{time} — спільний перший КП {groups[0].FirstControlCode} у груп «{string.Join("», «", groups.Select(entry => entry.Group))}».");
             }
 
-            foreach (var course in slot.Where(row => !row.Entry.FirstControlId.HasValue).GroupBy(row => row.Entry.CourseId))
+            foreach (var course in slot.Where(entry => !entry.FirstControlId.HasValue).GroupBy(entry => entry.CourseId))
             {
-                var groups = course.Select(row => row.Entry).DistinctBy(entry => entry.GroupId).ToArray();
-                if (groups.Length > 1 && course.Any(row => proposed.ContainsKey(row.Entry.ParticipantId)))
+                var groups = course.DistinctBy(entry => entry.GroupId).ToArray();
+                if (groups.Length > 1)
                     conflicts.Add($"{time} — спільна дистанція у груп «{string.Join("», «", groups.Select(entry => entry.Group))}».");
             }
         }
 
-        if (minimumGroupIntervalSeconds is { } minimum)
+        foreach (var group in schedule.GroupBy(entry => entry.GroupId))
         {
-            var groups = protocol.Entries.Where(entry => proposed.ContainsKey(entry.ParticipantId)).GroupBy(entry => entry.GroupId);
-            foreach (var group in groups)
-            {
-                var times = group.Select(entry => proposed[entry.ParticipantId]).Order().ToArray();
-                if (times.Zip(times.Skip(1)).Any(pair => (pair.Second - pair.First).TotalSeconds < minimum))
-                    conflicts.Add($"«{group.First().Group}» — між стартами має бути щонайменше {Time(minimum):HH:mm:ss}.");
-            }
+            var minimum = group.Any(entry => proposed.ContainsKey(entry.ParticipantId))
+                ? minimumGroupIntervalSeconds.GetValueOrDefault()
+                : protocol.GroupMinimumIntervals.GetValueOrDefault(group.Key);
+            if (minimum == 0)
+                continue;
+
+            var times = group.Select(entry => entry.Time!.Value).Order().ToArray();
+            if (times.Zip(times.Skip(1)).Any(pair => (pair.Second - pair.First).TotalSeconds < minimum))
+                conflicts.Add($"«{group.First().Group}» — між стартами має бути щонайменше {Time(minimum):HH:mm:ss}.");
         }
 
         return conflicts;
