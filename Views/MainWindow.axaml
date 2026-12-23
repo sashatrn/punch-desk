@@ -38,6 +38,27 @@
     <Style Selector="Window.compact-nav Path#NavigationToggleArrow">
       <Setter Property="RenderTransform" Value="rotate(180deg)" />
     </Style>
+    <Style Selector="GridSplitter.readout-splitter">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Focusable" Value="True" />
+      <Setter Property="Cursor" Value="SizeWestEast" />
+      <Setter Property="ToolTip.Tip" Value="Перетягніть, щоб змінити ширину деталей" />
+      <Setter Property="ResizeDirection" Value="Columns" />
+      <Setter Property="ResizeBehavior" Value="PreviousAndNext" />
+      <Setter Property="KeyboardIncrement" Value="16" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="{TemplateBinding Background}">
+            <Border Width="2" Height="32" CornerRadius="1" Background="#799688"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="GridSplitter.readout-splitter:pointerover, GridSplitter.readout-splitter:focus">
+      <Setter Property="Background" Value="#D8E2DA" />
+    </Style>
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,Auto,*">
@@ -228,7 +249,12 @@
               <CheckBox Grid.Column="1" x:Name="StageParticipation" IsVisible="False" IsEnabled="False"
                         Content="Участь в етапі" Click="ChangeStageParticipation" />
             </Grid>
-            <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+            <Grid Grid.Row="3" x:Name="ParticipantReadoutLayout">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="7*" MinWidth="300" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="0" />
+              </Grid.ColumnDefinitions>
               <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                 <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="True"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" IsMultiSortEnabled="False"
@@ -260,8 +286,10 @@
                   </DataGrid.Columns>
                 </DataGrid>
               </Border>
-              <Border Grid.Column="1" x:Name="ParticipantReadoutPanel" Classes="panel" IsVisible="False"
-                      Width="346" Padding="12" Margin="12,0,0,0">
+              <GridSplitter Grid.Column="1" x:Name="ParticipantReadoutSplitter" Classes="readout-splitter"
+                            IsVisible="{Binding #ParticipantReadoutPanel.IsVisible}"
+                            AutomationProperties.Name="Змінити ширину деталей учасника" />
+              <Border Grid.Column="2" x:Name="ParticipantReadoutPanel" Classes="panel" IsVisible="False" Padding="12">
                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
                   <ComboBox x:Name="ParticipantReadoutHistory" Classes="form-control" HorizontalAlignment="Stretch" IsVisible="False"
                             SelectionChanged="ParticipantReadoutSelected" AutomationProperties.Name="Історія зчитувань чипа">
@@ -283,15 +311,24 @@
           <Grid x:Name="ReadoutsPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="12">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <TextBlock Classes="heading" Text="Зчитування" />
-              <TextBlock Grid.Column="1" x:Name="SimulationStatus" Classes="muted" VerticalAlignment="Center"
-                         IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <TextBlock x:Name="SimulationStatus" Classes="muted" VerticalAlignment="Center"
+                           IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                <ToggleButton x:Name="JournalReadoutToggle" Content="Деталі зчитки" IsChecked="True"
+                              AutomationProperties.Name="Показувати деталі вибраної зчитки" />
+              </StackPanel>
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
               <TextBox x:Name="ReadoutSearch" Classes="form-control" PlaceholderText="Прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
               <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Content="Без учасника" />
               <CheckBox x:Name="ShowDeletedReadouts" Grid.Column="2" Content="Показувати видалені" />
             </Grid>
-            <Grid Grid.Row="2" ColumnDefinitions="*,346" ColumnSpacing="12">
+            <Grid Grid.Row="2" x:Name="JournalReadoutLayout">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="7*" MinWidth="300" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="3*" MinWidth="280" />
+              </Grid.ColumnDefinitions>
               <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                 <Grid>
                   <DataGrid x:Name="ReadoutsGrid" AutoGenerateColumns="False" IsReadOnly="True"
@@ -335,7 +372,10 @@
                              HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10" TextWrapping="Wrap" />
                 </Grid>
               </Border>
-              <Border Grid.Column="1" Classes="panel" Padding="12">
+              <GridSplitter Grid.Column="1" x:Name="JournalReadoutSplitter" Classes="readout-splitter"
+                            IsVisible="{Binding #JournalReadoutPanel.IsVisible}"
+                            AutomationProperties.Name="Змінити ширину деталей журналу" />
+              <Border Grid.Column="2" x:Name="JournalReadoutPanel" Classes="panel" Padding="12">
                 <Grid RowDefinitions="*,Auto,Auto" RowSpacing="10">
                   <views:ReadoutDetails x:Name="JournalReadoutDetails" />
                   <StackPanel Grid.Row="1" x:Name="LinkReadoutPanel" IsVisible="False" Spacing="6">

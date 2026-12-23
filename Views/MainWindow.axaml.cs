@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         StartProtocolSearch.TextChanged += (_, _) => ApplyStartProtocolFilters();
         WithoutStartTime.IsCheckedChanged += (_, _) => ApplyStartProtocolFilters();
         ParticipantReadoutToggle.IsCheckedChanged += (_, _) => RefreshParticipantReadouts();
+        JournalReadoutToggle.IsCheckedChanged += (_, _) => UpdateJournalReadoutPanel();
         ReadoutSearch.TextChanged += (_, _) => ApplyReadoutFilters();
         UnlinkedReadoutsOnly.IsCheckedChanged += (_, _) => ApplyReadoutFilters();
         ShowDeletedReadouts.IsCheckedChanged += (_, _) => ApplyReadoutFilters();

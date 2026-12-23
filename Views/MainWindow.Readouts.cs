@@ -8,7 +8,31 @@ namespace PunchDesk.Views;
 
 public partial class MainWindow
 {
+    private const double ReadoutPanelMinWidth = 280;
+    private GridLength _participantReadoutWidth = new(3, GridUnitType.Star);
+    private GridLength _journalReadoutWidth = new(3, GridUnitType.Star);
     private IReadOnlyList<CardReadout> _readouts = [];
+
+    private void SetParticipantReadoutPanelVisible(bool visible) =>
+        SetReadoutPanelVisible(ParticipantReadoutLayout, ParticipantReadoutPanel, visible, ref _participantReadoutWidth);
+
+    private void UpdateJournalReadoutPanel() =>
+        SetReadoutPanelVisible(JournalReadoutLayout, JournalReadoutPanel, JournalReadoutToggle.IsChecked == true,
+            ref _journalReadoutWidth);
+
+    private static void SetReadoutPanelVisible(Grid layout, Control panel, bool visible, ref GridLength expandedWidth)
+    {
+        if (panel.IsVisible == visible)
+            return;
+
+        var column = layout.ColumnDefinitions[Grid.GetColumn(panel)];
+        if (!visible)
+            expandedWidth = column.Width;
+
+        column.MinWidth = visible ? ReadoutPanelMinWidth : 0;
+        column.Width = visible ? expandedWidth : new GridLength(0);
+        panel.IsVisible = visible;
+    }
 
     private void ResetReadouts(bool hasReadouts = false, bool hasSimulatedReadouts = false)
     {
@@ -19,7 +43,7 @@ public partial class MainWindow
         UnlinkedReadoutsOnly.IsChecked = false;
         ShowDeletedReadouts.IsChecked = false;
         ApplyReadoutFilters();
-        ParticipantReadoutPanel.IsVisible = false;
+        SetParticipantReadoutPanelVisible(false);
         ParticipantReadoutHistory.ItemsSource = null;
     }
 
@@ -241,11 +265,11 @@ public partial class MainWindow
         if (_event is not { } competition || ParticipantReadoutToggle.IsChecked != true
             || ParticipantsGrid.SelectedItem is not ParticipantRow participant)
         {
-            ParticipantReadoutPanel.IsVisible = false;
+            SetParticipantReadoutPanelVisible(false);
             return;
         }
 
-        ParticipantReadoutPanel.IsVisible = true;
+        SetParticipantReadoutPanelVisible(true);
         var history = ParticipantReadoutHistory;
         var selectedId = (history.SelectedItem as ReadoutListRow)?.Readout.Id;
         try

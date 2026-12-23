@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -162,6 +165,91 @@ public sealed class ReadoutTests : IDisposable
             var journal = Field<ReadoutDetails>(window, "JournalReadoutDetails");
             Assert.Equal("Дистанцію пройдено", Field<TextBlock>(journal, "OverallStatus").Text);
             Assert.Equal("00:23:00", Field<TextBlock>(journal, "ElapsedTime").Text);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadoutDetailsCanBeResizedAndCollapsedWithoutLosingSelection(bool journal)
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateCompetition(store);
+        AddParticipant(store, competition, "Коваль", "8000001");
+        store.AddReadout(competition,
+            new CardReadoutInput(8000001, Start, Start, Start.AddMinutes(20), [new(31, Start.AddMinutes(4)), new(42, Start.AddMinutes(9))]));
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, journal ? "ReadoutsNav" : "ParticipantsNav");
+            await FlushUi();
+            var prefix = journal ? "Journal" : "Participant";
+            var table = Field<DataGrid>(window, journal ? "ReadoutsGrid" : "ParticipantsGrid");
+            table.SelectedIndex = 0;
+            var panel = Field<Border>(window, $"{prefix}ReadoutPanel");
+            var splitter = Field<GridSplitter>(window, $"{prefix}ReadoutSplitter");
+            var toggle = Field<ToggleButton>(window, $"{prefix}ReadoutToggle");
+            await FlushUi();
+
+            Assert.True(panel.IsVisible);
+            Assert.True(splitter.IsVisible);
+            var initialPanelWidth = panel.Bounds.Width;
+            var initialTableWidth = table.Bounds.Width;
+            var selected = table.SelectedItem;
+            var handle = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), window)!.Value;
+            var end = handle - new Vector(48, 0);
+            window.MouseMove(handle);
+            window.MouseDown(handle, MouseButton.Left);
+            window.MouseMove(handle - new Vector(24, 0), RawInputModifiers.LeftMouseButton);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            await FlushUi();
+            Assert.InRange(panel.Bounds.Width - initialPanelWidth, 40, 56);
+            Assert.InRange(initialTableWidth - table.Bounds.Width, 40, 56);
+
+            var draggedWidth = panel.Bounds.Width;
+            Assert.True(splitter.Focus());
+            window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            await FlushUi();
+            Assert.InRange(draggedWidth - panel.Bounds.Width, 14, 18);
+
+            var adjustedWidth = panel.Bounds.Width;
+            var adjustedTableWidth = table.Bounds.Width;
+            var togglePoint = toggle.TranslatePoint(new Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(togglePoint, MouseButton.Left);
+            window.MouseUp(togglePoint, MouseButton.Left);
+            await FlushUi();
+            Assert.False(panel.IsVisible);
+            Assert.False(splitter.IsVisible);
+            Assert.True(table.Bounds.Width >= adjustedTableWidth + adjustedWidth);
+            Assert.Same(selected, table.SelectedItem);
+
+            if (journal)
+            {
+                Click(window, "ParticipantsNav");
+                Click(window, "ReadoutsNav");
+                await FlushUi();
+                Assert.False(panel.IsVisible);
+            }
+
+            window.MouseDown(togglePoint, MouseButton.Left);
+            window.MouseUp(togglePoint, MouseButton.Left);
+            await FlushUi();
+            Assert.True(panel.IsVisible);
+            Assert.True(splitter.IsVisible);
+            Assert.InRange(panel.Bounds.Width, adjustedWidth - 2, adjustedWidth + 2);
+            Assert.Equal(0, table.SelectedIndex);
+
+            window.Width = window.MinWidth;
+            await FlushUi();
+            Assert.True(panel.Bounds.Width >= 279);
+            Assert.True(table.Bounds.Width >= 298);
+            Assert.InRange(panel.TranslatePoint(new Point(panel.Bounds.Width, 0), window)!.Value.X, 0, window.Bounds.Width);
         }
         finally
         {
