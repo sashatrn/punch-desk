@@ -181,8 +181,9 @@ public sealed partial class EventStore
 
         using var command = Command(connection, """
             SELECT p.id, g.id, g.name, c.id, first.point_id, kp.station_code,
-                   p.family_name, p.given_name, p.club, draw.start_second, c.name, p.chip, c.length_meters
+                   p.family_name, p.given_name, COALESCE(club.name, ''), draw.start_second, c.name, p.chip, c.length_meters
             FROM participants p
+            LEFT JOIN clubs club ON club.id = p.club_id
             JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
             JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage
             JOIN courses c ON c.id = sc.course_id AND c.competition_id = g.competition_id

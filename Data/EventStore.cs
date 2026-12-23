@@ -40,7 +40,7 @@ public sealed partial class EventStore
             CREATE TABLE IF NOT EXISTS participants (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
                 class_id INTEGER NOT NULL, family_name TEXT NOT NULL,
-                given_name TEXT NOT NULL, club TEXT NOT NULL, chip INTEGER CHECK(chip > 0),
+                given_name TEXT NOT NULL, club_id INTEGER REFERENCES clubs(id), chip INTEGER CHECK(chip > 0),
                 chip_rented INTEGER NOT NULL DEFAULT 0 CHECK(chip_rented IN (0, 1)),
                 FOREIGN KEY(competition_id, class_id) REFERENCES race_classes(competition_id, id),
                 UNIQUE(competition_id, chip)
@@ -105,6 +105,7 @@ public sealed partial class EventStore
 
         InitializeChipRental(connection, transaction);
         InitializeParticipantArchive(connection, transaction);
+        InitializeClubs(connection, transaction);
         InitializeCompetitionTrash(connection, transaction);
         InitializeCourseLength(connection, transaction);
         InitializeStages(connection, transaction);
@@ -243,16 +244,17 @@ public sealed partial class EventStore
     internal IReadOnlyList<ParticipantRow> GetArchivedParticipants(long eventId) => ReadParticipants(eventId, archived: true);
 
     private IReadOnlyList<ParticipantRow> ReadParticipants(long eventId, bool archived) => Read("""
-        SELECT p.id, p.family_name, p.given_name, c.name, p.club, COALESCE(p.chip, p.archived_chip), p.chip_rented
+        SELECT p.id, p.family_name, p.given_name, c.name, COALESCE(club.name, ''), COALESCE(p.chip, p.archived_chip), p.chip_rented, p.club_id
         FROM participants p
         JOIN race_classes c ON c.id = p.class_id
+        LEFT JOIN clubs club ON club.id = p.club_id
         WHERE p.competition_id = $event AND p.is_archived = $archived ORDER BY p.id
         """, row => new ParticipantRow
         {
             Id = row.GetInt64(0), FamilyName = row.GetString(1), GivenName = row.GetString(2),
             ClassName = row.GetString(3), Club = row.GetString(4),
             Chip = row.IsDBNull(5) ? "" : row.GetInt32(5).ToString(CultureInfo.InvariantCulture),
-            IsChipRented = row.GetBoolean(6),
+            IsChipRented = row.GetBoolean(6), ClubId = row.IsDBNull(7) ? null : row.GetInt64(7),
         }, ("$event", eventId), ("$archived", archived));
 
     public long AddCompetition(string name, DateOnly date)
@@ -471,17 +473,17 @@ public sealed partial class EventStore
             var sql = update
                 ? """
                   UPDATE participants SET class_id = $class, family_name = $family,
-                      given_name = $given, club = $club, chip = $chip, chip_rented = $rented
+                      given_name = $given, club_id = $club, chip = $chip, chip_rented = $rented
                   WHERE competition_id = $event AND id = $id AND is_archived = 0
                   """
                 : """
-                  INSERT INTO participants(competition_id, class_id, family_name, given_name, club, chip, chip_rented)
+                  INSERT INTO participants(competition_id, class_id, family_name, given_name, club_id, chip, chip_rented)
                   VALUES ($event, $class, $family, $given, $club, $chip, $rented)
                   """;
             using var command = Command(connection, sql,
                 ("$event", eventId), ("$class", classes[Clean(row.ClassName)]),
                 ("$family", Clean(row.FamilyName)), ("$given", Clean(row.GivenName)),
-                ("$club", Clean(row.Club)), ("$chip", ParseChip(row.Chip)), ("$rented", row.IsChipRented));
+                ("$club", ResolveParticipantClub(connection, transaction, eventId, row)), ("$chip", ParseChip(row.Chip)), ("$rented", row.IsChipRented));
             command.Transaction = transaction;
             if (update)
                 command.Parameters.AddWithValue("$id", row.Id);

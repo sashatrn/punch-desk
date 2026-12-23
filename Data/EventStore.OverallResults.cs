@@ -116,8 +116,9 @@ public sealed partial class EventStore
     private static List<OverallParticipant> ReadOverallParticipants(SqliteConnection connection, SqliteTransaction transaction, long eventId)
     {
         using var command = Command(connection, """
-            SELECT p.id, p.family_name || ' ' || p.given_name, p.club, g.id, g.name
+            SELECT p.id, p.family_name || ' ' || p.given_name, COALESCE(club.name, ''), g.id, g.name
             FROM participants p
+            LEFT JOIN clubs club ON club.id = p.club_id
             JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
             WHERE p.competition_id = $event AND p.is_archived = 0
             """, ("$event", eventId));

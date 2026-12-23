@@ -1,0 +1,13 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.ClubDialog" Width="390" SizeToContent="Height"
+        CanResize="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="22" Spacing="10">
+    <TextBlock Text="Назва клубу" />
+    <TextBox x:Name="NameInput" Classes="form-control" AutomationProperties.Name="Назва клубу" />
+    <TextBlock x:Name="Error" Classes="error" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button x:Name="SaveClubButton" Content="Зберегти" Classes="primary" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </StackPanel>
+</Window>

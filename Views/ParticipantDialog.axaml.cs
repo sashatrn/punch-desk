@@ -12,6 +12,7 @@ public partial class ParticipantDialog : Window
     private readonly long _eventId;
     private readonly long? _participantId;
     private readonly long? _readoutId;
+    private readonly IReadOnlyList<Club> _clubs;
     private PendingChipTransfer? _chipTransfer;
 
     public ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, ParticipantRow? participant = null)
@@ -20,6 +21,13 @@ public partial class ParticipantDialog : Window
         _eventId = eventId;
         InitializeComponent();
         ClassInput.ItemsSource = classes;
+        _clubs = store.GetClubs(eventId);
+        ClubInput.ItemsSource = _clubs;
+        ClubInput.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == ComboBox.TextProperty)
+                UpdateClubHint();
+        };
         if (classes.Count == 1)
             ClassInput.SelectedIndex = 0;
         if (participant is not null)
@@ -29,7 +37,7 @@ public partial class ParticipantDialog : Window
             SaveParticipantButton.Content = "Зберегти";
             FamilyInput.Text = participant.FamilyName;
             GivenInput.Text = participant.GivenName;
-            ClubInput.Text = participant.Club;
+            ClubInput.SelectedItem = _clubs.FirstOrDefault(club => club.Id == participant.ClubId);
             ChipInput.Text = participant.Chip;
             RentedChipInput.IsChecked = participant.IsChipRented;
             ClassInput.SelectedItem = classes.FirstOrDefault(item => item.Name == participant.ClassName);
@@ -122,16 +130,28 @@ public partial class ParticipantDialog : Window
             : (_chipTransfer is null ? "Додати" : "Передати чип і додати");
     }
 
+    private Club? FindClub(string name) =>
+        _clubs.FirstOrDefault(club => string.Equals(club.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    private void UpdateClubHint()
+    {
+        var name = ClubInput.Text?.Trim() ?? "";
+        NewClubHint.IsVisible = name.Length > 0 && FindClub(name) is null;
+        if (NewClubHint.IsVisible)
+            NewClubHint.Text = $"Клуб «{name}» буде створено після збереження учасника.";
+    }
+
     private void Save(object? sender, RoutedEventArgs e)
     {
         try
         {
+            var clubName = ClubInput.Text?.Trim() ?? "";
             var row = new ParticipantRow
             {
                 Id = _participantId ?? 0,
                 FamilyName = FamilyInput.Text ?? "", GivenName = GivenInput.Text ?? "",
                 ClassName = (ClassInput.SelectedItem as RaceClass)?.Name ?? "",
-                Club = ClubInput.Text ?? "", Chip = ChipInput.Text ?? "",
+                Club = clubName, ClubId = FindClub(clubName)?.Id, Chip = ChipInput.Text ?? "",
                 IsChipRented = RentedChipInput.IsChecked == true,
             };
             if (_readoutId is { } readoutId)

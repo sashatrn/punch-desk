@@ -17,7 +17,7 @@ namespace PunchDesk.Views;
 
 public partial class MainWindow : Window
 {
-    private enum Section { EmptyCompetition, Participants, Readouts, Classes, Courses, ControlPoints, StartProtocol, Settings }
+    private enum Section { EmptyCompetition, Participants, Readouts, Classes, Clubs, Courses, ControlPoints, StartProtocol, Settings }
 
     private readonly EventStore _rootStore;
     private EventStore _store;
@@ -251,12 +251,14 @@ public partial class MainWindow : Window
         ParticipantsPage.IsVisible = section == Section.Participants;
         ReadoutsPage.IsVisible = section == Section.Readouts;
         ClassesPage.IsVisible = section == Section.Classes;
+        ClubsPage.IsVisible = section == Section.Clubs;
         CoursesPage.IsVisible = section == Section.Courses;
         ControlPointsPage.IsVisible = section == Section.ControlPoints;
         StartProtocolPage.IsVisible = section == Section.StartProtocol;
         ParticipantsNav.Classes.Set("active", ParticipantsPage.IsVisible);
         ReadoutsNav.Classes.Set("active", ReadoutsPage.IsVisible);
         ClassesNav.Classes.Set("active", ClassesPage.IsVisible);
+        ClubsNav.Classes.Set("active", ClubsPage.IsVisible);
         CoursesNav.Classes.Set("active", CoursesPage.IsVisible);
         ControlPointsNav.Classes.Set("active", ControlPointsPage.IsVisible);
         StartProtocolNav.Classes.Set("active", StartProtocolPage.IsVisible);

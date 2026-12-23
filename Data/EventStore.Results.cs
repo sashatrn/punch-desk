@@ -129,11 +129,12 @@ public sealed partial class EventStore
         var readouts = new List<ResultReadout>();
         using var command = Command(connection, """
             WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
-            SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
+            SELECT r.id, p.id, p.family_name || ' ' || p.given_name, COALESCE(club.name, ''),
                    g.id, g.name, c.id, c.name, c.controls, c.control_names, c.length_meters, r.start_at, r.finish_at,
                    s.readout_id IS NOT NULL, punch.code, punch.punched_at, g.team_category
             FROM card_readouts r
             JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
+            LEFT JOIN clubs club ON club.id = p.club_id
             JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
             JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
             JOIN event_courses c ON c.id = sc.course_id AND c.competition_id = g.competition_id
