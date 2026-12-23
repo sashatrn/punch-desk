@@ -90,8 +90,25 @@ function renderNavigation(tabs) {
   stageTabs.hidden = tabs.length === 0;
 }
 
+function tableScrollPositions(container) {
+  const positions = new Map();
+  for (const wrap of container.querySelectorAll(".table-wrap")) {
+    if (wrap.scrollLeft !== 0) positions.set(wrap.firstElementChild.getAttribute("aria-label"), wrap.scrollLeft);
+  }
+  return positions;
+}
+
+function restoreTableScroll(container, positions) {
+  for (const wrap of container.querySelectorAll(".table-wrap")) {
+    const offset = positions.get(wrap.firstElementChild.getAttribute("aria-label"));
+    if (offset !== undefined) wrap.scrollLeft = offset;
+  }
+}
+
 function render(snapshot) {
   const scrollTop = window.scrollY;
+  const individualScroll = tableScrollPositions(groups);
+  const teamScroll = tableScrollPositions(teamGroups);
   document.title = `${snapshot.title} · Живі результати`;
   document.getElementById("event-name").textContent = snapshot.title;
   document.getElementById("event-date").textContent = snapshot.date ?? "";
@@ -105,6 +122,8 @@ function render(snapshot) {
   }
   groups.replaceChildren(...snapshot.groups.map(group => buildTable(group, snapshot)));
   renderTeams(snapshot);
+  restoreTableScroll(groups, individualScroll);
+  restoreTableScroll(teamGroups, teamScroll);
   window.scrollTo(0, scrollTop);
 }
 
