@@ -122,6 +122,8 @@ public sealed class RegistrationTests : IDisposable
             Click(competitionDialog, "Створити");
             await FlushUi();
             var competition = Assert.Single(store.GetCompetitions());
+            Assert.Equal(competition.Date, Assert.Single(store.GetStages(competition.Id)).Date);
+            Assert.Empty(window.OwnedWindows);
             Assert.Equal("Тестовий старт — Відмітка", window.Title);
             Assert.True(Field<Grid>(window, "CoursesPage").IsVisible);
 

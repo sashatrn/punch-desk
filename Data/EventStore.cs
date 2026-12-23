@@ -108,6 +108,7 @@ public sealed partial class EventStore
         InitializeCompetitionTrash(connection, transaction);
         InitializeCourseLength(connection, transaction);
         InitializeControlPoints(connection, transaction);
+        InitializeStages(connection, transaction);
         transaction.Commit();
     }
 
@@ -280,7 +281,8 @@ public sealed partial class EventStore
         nextId.Transaction = transaction;
         var eventId = (long)nextId.ExecuteScalar()!;
         using var command = Command(connection, """
-            INSERT INTO competitions(id, name, race_date, is_test) VALUES ($event, $name, $date, $isTest)
+            INSERT INTO competitions(id, name, race_date, is_test) VALUES ($event, $name, $date, $isTest);
+            INSERT INTO competition_stages(competition_id, stage_number, name, race_date) VALUES ($event, 1, 'Етап 1', $date);
             """, ("$event", eventId), ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$isTest", isTest));
         command.Transaction = transaction;
         command.ExecuteNonQuery();
@@ -299,13 +301,14 @@ public sealed partial class EventStore
         SqliteTransaction transaction, bool codesOnly = false, long? sourceId = null, double? lengthMeters = null)
     {
         name = Required(name, "Введіть назву дистанції.");
+        var stageId = GetFirstStageId(connection, transaction, eventId);
         if (sourceId is { } source)
             lengthMeters ??= GetMatchingCourseLength(connection, transaction, eventId, source, controls);
         using var command = Command(connection, """
-            INSERT INTO courses(competition_id, name, length_meters) VALUES ($event, $name, $length)
+            INSERT INTO courses(competition_id, name, length_meters, stage_id) VALUES ($event, $name, $length, $stage)
             ON CONFLICT(competition_id, name) DO NOTHING
             RETURNING id
-            """, ("$event", eventId), ("$name", name), ("$length", lengthMeters));
+            """, ("$event", eventId), ("$name", name), ("$length", lengthMeters), ("$stage", stageId));
         command.Transaction = transaction;
         var id = (long?)command.ExecuteScalar() ?? throw new RegistrationException("Дистанція з такою назвою вже є.");
         WriteCoursePoints(connection, transaction, eventId, id, controls, sourceId, codesOnly);

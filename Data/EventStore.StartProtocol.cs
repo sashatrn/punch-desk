@@ -38,7 +38,8 @@ public sealed partial class EventStore
         if (current.Entries.FirstOrDefault(entry => entry.ParticipantId == expected.ParticipantId) != expected)
             throw new RegistrationException("Дані учасника змінилися. Відкрийте стартовий протокол знову.");
 
-        WriteParticipantStarts(connection, transaction, [new(expected.ParticipantId, time)]);
+        var stageId = GetFirstStageId(connection, transaction, eventId);
+        WriteParticipantStarts(connection, transaction, stageId, [new(expected.ParticipantId, time)]);
         transaction.Commit();
     }
 
@@ -64,18 +65,19 @@ public sealed partial class EventStore
         if (participantIds.Count != assignments.Count || !participantIds.SetEquals(selected.Select(entry => entry.ParticipantId)))
             throw new RegistrationException("Стартовий протокол має містити по одному часу для кожного учасника вибраних груп.");
 
-        WriteParticipantStarts(connection, transaction, assignments);
-        SaveStartGroupMinimumIntervals(connection, transaction, current.EventId, groupIds, minimumGroupIntervalSeconds);
+        var stageId = GetFirstStageId(connection, transaction, current.EventId);
+        WriteParticipantStarts(connection, transaction, stageId, assignments);
+        SaveStartGroupMinimumIntervals(connection, transaction, current.EventId, stageId, groupIds, minimumGroupIntervalSeconds);
         using var preferences = Command(connection, """
-            INSERT INTO start_protocol_preferences(competition_id, parallel_limit, separate_shared_first_control)
-            VALUES ($event, $limit, $separate)
+            INSERT INTO start_protocol_preferences(competition_id, parallel_limit, separate_shared_first_control, stage_id)
+            VALUES ($event, $limit, $separate, $stage)
             ON CONFLICT(competition_id) DO UPDATE SET parallel_limit = excluded.parallel_limit,
                 separate_shared_first_control = excluded.separate_shared_first_control
-            """, ("$event", current.EventId), ("$limit", parallelLimit), ("$separate", separateSharedFirstControl ? 1 : 0));
+            """, ("$event", current.EventId), ("$limit", parallelLimit), ("$separate", separateSharedFirstControl ? 1 : 0), ("$stage", stageId));
         preferences.Transaction = transaction;
         preferences.ExecuteNonQuery();
         if (groupPriority is not null && !groupPriority.SequenceEqual(current.GroupPriority))
-            SaveStartGroupPriority(connection, transaction, current.EventId, groupPriority);
+            SaveStartGroupPriority(connection, transaction, current.EventId, stageId, groupPriority);
         transaction.Commit();
 
         StartProtocolEntry[] Selected(StartProtocol protocol) => protocol.Entries
@@ -83,15 +85,18 @@ public sealed partial class EventStore
     }
 
     private static void SaveStartGroupMinimumIntervals(SqliteConnection connection, SqliteTransaction transaction, long eventId,
-        HashSet<long> groupIds, int? minimumSeconds)
+        long stageId, HashSet<long> groupIds, int? minimumSeconds)
     {
         using var save = Command(connection, minimumSeconds.HasValue ? """
-            INSERT INTO start_group_minimum_intervals(competition_id, class_id, minimum_seconds) VALUES ($event, $class, $minimum)
+            INSERT INTO start_group_minimum_intervals(competition_id, class_id, minimum_seconds, stage_id) VALUES ($event, $class, $minimum, $stage)
             ON CONFLICT(competition_id, class_id) DO UPDATE SET minimum_seconds = excluded.minimum_seconds
             """ : "DELETE FROM start_group_minimum_intervals WHERE competition_id = $event AND class_id = $class", ("$event", eventId));
         save.Transaction = transaction;
         if (minimumSeconds is { } minimum)
+        {
             save.Parameters.AddWithValue("$minimum", minimum);
+            save.Parameters.AddWithValue("$stage", stageId);
+        }
         var classId = save.Parameters.Add("$class", SqliteType.Integer);
         foreach (var groupId in groupIds)
         {
@@ -100,13 +105,13 @@ public sealed partial class EventStore
         }
     }
 
-    private static void WriteParticipantStarts(SqliteConnection connection, SqliteTransaction transaction,
+    private static void WriteParticipantStarts(SqliteConnection connection, SqliteTransaction transaction, long stageId,
         IReadOnlyList<StartAssignment> assignments)
     {
         using var save = Command(connection, """
-            INSERT INTO participant_starts(participant_id, start_second) VALUES ($participant, $second)
+            INSERT INTO participant_starts(participant_id, start_second, stage_id) VALUES ($participant, $second, $stage)
             ON CONFLICT(participant_id) DO UPDATE SET start_second = excluded.start_second
-            """);
+            """, ("$stage", stageId));
         save.Transaction = transaction;
         var id = save.Parameters.Add("$participant", SqliteType.Integer);
         var second = save.Parameters.Add("$second", SqliteType.Integer);
@@ -118,7 +123,7 @@ public sealed partial class EventStore
         }
     }
 
-    private static void SaveStartGroupPriority(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+    private static void SaveStartGroupPriority(SqliteConnection connection, SqliteTransaction transaction, long eventId, long stageId,
         IReadOnlyList<long> groupPriority)
     {
         using var clear = Command(connection, "DELETE FROM start_group_priorities WHERE competition_id = $event", ("$event", eventId));
@@ -126,8 +131,8 @@ public sealed partial class EventStore
         clear.ExecuteNonQuery();
 
         using var insert = Command(connection, """
-            INSERT INTO start_group_priorities(competition_id, class_id, position) VALUES ($event, $class, $position)
-            """, ("$event", eventId));
+            INSERT INTO start_group_priorities(competition_id, class_id, position, stage_id) VALUES ($event, $class, $position, $stage)
+            """, ("$event", eventId), ("$stage", stageId));
         insert.Transaction = transaction;
         var classId = insert.Parameters.Add("$class", SqliteType.Integer);
         var position = insert.Parameters.Add("$position", SqliteType.Integer);

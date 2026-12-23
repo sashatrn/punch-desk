@@ -166,14 +166,15 @@ public sealed partial class EventStore
         if (input.Chip <= 0 || punches.Any(punch => punch.Code <= 0))
             throw new RegistrationException("Номер чипа й коди КП мають бути додатними числами.");
 
+        var stageId = GetFirstStageId(connection, transaction, eventId);
         using var readout = Command(connection, """
-            INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at, chip_rented)
-            SELECT $event, p.id, $chip, $received, $start, $finish, COALESCE(p.chip_rented, 0)
+            INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at, chip_rented, stage_id)
+            SELECT $event, p.id, $chip, $received, $start, $finish, COALESCE(p.chip_rented, 0), $stage
             FROM (SELECT 1) LEFT JOIN participants p ON p.competition_id = $event AND p.chip = $chip
             WHERE EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
             RETURNING id, chip_rented, participant_id
             """, ("$event", eventId), ("$chip", input.Chip), ("$received", WriteTimestamp(input.ReceivedAt.ToUniversalTime())),
-            ("$start", WriteTimestamp(input.Start)), ("$finish", WriteTimestamp(input.Finish)));
+            ("$start", WriteTimestamp(input.Start)), ("$finish", WriteTimestamp(input.Finish)), ("$stage", stageId));
         readout.Transaction = transaction;
         long readoutId;
         bool rented;
