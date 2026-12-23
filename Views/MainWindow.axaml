@@ -112,6 +112,13 @@
                 <TextBlock Classes="nav-label" Text="Учасники" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="ClubsNav" Classes="nav" Click="ShowClubs"
+                    AutomationProperties.Name="Клуби" ToolTip.Tip="Клуби">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 3,16 V 3 H 15 L 12,7 L 15,11 H 3 M 6,16 H 12" />
+                <TextBlock Classes="nav-label" Text="Клуби" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="StartProtocolNav" Classes="nav" Click="ShowStartProtocol"
                     AutomationProperties.Name="Стартовий протокол" ToolTip.Tip="Стартовий протокол">
               <StackPanel Orientation="Horizontal" Spacing="10">
@@ -119,25 +126,11 @@
                 <TextBlock Classes="nav-label" Text="Старт" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="ReadoutsNav" Classes="nav" Click="ShowReadouts"
-                    AutomationProperties.Name="Зчитування" ToolTip.Tip="Зчитування">
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <Path Classes="nav-icon" Data="M 2,6 V 2 H 6 M 12,2 H 16 V 6 M 16,12 V 16 H 12 M 6,16 H 2 V 12 M 2,9 H 16 M 6,6 V 12 M 9,6 V 12 M 12,6 V 12" />
-                <TextBlock Classes="nav-label" Text="Зчитування" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
             <Button x:Name="ClassesNav" Classes="nav" Click="ShowClasses"
                     AutomationProperties.Name="Групи" ToolTip.Tip="Групи">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Path Classes="nav-icon" Data="M 6,8 A 3,3 0 1 1 6,2 A 3,3 0 1 1 6,8 M 1,16 V 14 C 1,10 11,10 11,14 V 16 Z M 12,2 A 3,3 0 0 1 12,8 M 13,11 C 16,11 17,12 17,14 V 16 H 13" />
                 <TextBlock Classes="nav-label" Text="Групи" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-            <Button x:Name="ClubsNav" Classes="nav" Click="ShowClubs"
-                    AutomationProperties.Name="Клуби" ToolTip.Tip="Клуби">
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <Path Classes="nav-icon" Data="M 3,16 V 3 H 15 L 12,7 L 15,11 H 3 M 6,16 H 12" />
-                <TextBlock Classes="nav-label" Text="Клуби" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Button x:Name="CoursesNav" Classes="nav" Click="ShowCourses"
@@ -152,6 +145,13 @@
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Path Classes="nav-icon" Data="M 9,17 C 7,14 3,10 3,7 A 6,6 0 0 1 15,7 C 15,10 11,14 9,17 Z M 11,7 A 2,2 0 1 0 7,7 A 2,2 0 1 0 11,7" />
                 <TextBlock Classes="nav-label" Text="КП" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ReadoutsNav" Classes="nav" Click="ShowReadouts"
+                    AutomationProperties.Name="Зчитування" ToolTip.Tip="Зчитування">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 2,6 V 2 H 6 M 12,2 H 16 V 6 M 16,12 V 16 H 12 M 6,16 H 2 V 12 M 2,9 H 16 M 6,6 V 12 M 9,6 V 12 M 12,6 V 12" />
+                <TextBlock Classes="nav-label" Text="Зчитування" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
           </StackPanel>
