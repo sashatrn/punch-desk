@@ -26,7 +26,7 @@ function makeCell(tag, value, className) {
 }
 
 function buildTable(group, snapshot) {
-  const { showPoints, stages, totalLabel } = snapshot;
+  const { showPoints, stages, totalLabel, rogaineRules } = snapshot;
   const overall = Boolean(stages);
   const section = document.createElement("section");
   section.className = "class-block";
@@ -40,6 +40,7 @@ function buildTable(group, snapshot) {
   const header = table.createTHead().insertRow();
   const headings = ["Місце", "Учасник", "Клуб"];
   if (overall) headings.push(...stages, totalLabel);
+  else if (rogaineRules) headings.push("Час", "Бали за КП", "Штраф", "Підсумок");
   else {
     headings.push("Час", "Відставання");
     if (showPoints) headings.push("Бали");
@@ -61,6 +62,9 @@ function buildTable(group, snapshot) {
         row.append(makeCell("td", text, stage.status ? "result-issue" : "numeric"));
       }
       row.append(makeCell("td", result.total, "numeric"));
+    } else if (rogaineRules) {
+      row.append(makeCell("td", result.time, "numeric"), makeCell("td", result.collected, "numeric"),
+        makeCell("td", result.penalty, "numeric"), makeCell("td", result.net, "numeric"));
     } else {
       row.append(makeCell("td", result.time, "numeric"), makeCell("td", result.behind, "numeric"));
       if (showPoints) row.append(makeCell("td", result.points, "numeric"));
@@ -115,7 +119,8 @@ function render(snapshot) {
   document.getElementById("simulation").hidden = !snapshot.simulated;
   updatedAt.textContent = `Оновлено о ${clock.format(new Date())}`;
   renderNavigation(snapshot.navigation ?? []);
-  overallStatus.hidden = !snapshot.stages;
+  overallStatus.hidden = !snapshot.stages && !snapshot.rogaineRules;
+  overallStatus.textContent = snapshot.rogaineRules ?? "";
   if (snapshot.stages) {
     const status = snapshot.provisional ? "Попередній підсумок" : "Підсумок";
     overallStatus.textContent = `${status} · ${snapshot.method}`;

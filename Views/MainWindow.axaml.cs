@@ -116,9 +116,10 @@ public partial class MainWindow : Window
     {
         var hasCompetitions = _store.GetCompetitions().Count > 0;
         var hasOpenCompetition = _event is not null;
-        AddStageMenu.IsEnabled = hasOpenCompetition;
+        var canAddStage = hasOpenCompetition && _event?.Rogaine is null;
+        AddStageMenu.IsEnabled = canAddStage;
         if (_nativeAddStage is { } addStage)
-            addStage.IsEnabled = hasOpenCompetition;
+            addStage.IsEnabled = canAddStage;
         UpdateResultsMenu(hasOpenCompetition);
         var openHeader = hasOpenCompetition ? "Відкрити інше…" : "Відкрити змагання…";
         var recent = _store.GetRecentCompetitions();

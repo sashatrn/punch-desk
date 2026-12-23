@@ -41,6 +41,13 @@ internal static class ResultsPdf
         date.Format.SpaceBefore = Unit.FromMillimeter(2);
         date.Format.KeepWithNext = true;
 
+        if (report.RogaineRules is { } rogaineRules)
+        {
+            var rules = section.AddParagraph(rogaineRules);
+            rules.Format.Alignment = ParagraphAlignment.Center;
+            rules.Format.KeepWithNext = true;
+        }
+
         if (report.Simulated)
         {
             var notice = section.AddParagraph("Протокол містить тестові зчитування.");
@@ -57,7 +64,7 @@ internal static class ResultsPdf
         var rowFont = new XFont(FontFamily, BodySize);
         var headingFont = new XFont(FontFamily, 11, XFontStyleEx.Bold);
         foreach (var group in report.Groups)
-            AddGroup(section, group, report.ShowPoints, measure, rowFont, headingFont);
+            AddGroup(section, group, report.ShowPoints, report.RogaineRules is not null, measure, rowFont, headingFont);
         if (report.ShowTeamResults)
             AddTeamStandings(section, report.TeamGroups, measure, rowFont);
 
@@ -112,7 +119,7 @@ internal static class ResultsPdf
         }
     }
 
-    private static void AddGroup(Section section, IndividualResultsReport.Group group, bool showPoints,
+    private static void AddGroup(Section section, IndividualResultsReport.Group group, bool showPoints, bool isRogaine,
         XGraphics measure, XFont rowFont, XFont headingFont)
     {
         var table = section.AddTable();
@@ -120,15 +127,24 @@ internal static class ResultsPdf
         table.LeftPadding = table.RightPadding = Unit.FromMillimeter(1);
         table.Borders.Width = Unit.FromMillimeter(0.3);
         table.Format.Font.Size = Unit.FromPoint(BodySize);
-        var headers = new List<string>(7);
+        var headers = new List<string>(8);
 
         AddColumn("Місце", 12, ParagraphAlignment.Center);
-        AddColumn("Учасник", showPoints ? 42 : 48);
-        AddColumn("Клуб", showPoints ? 35 : 40);
+        AddColumn("Учасник", isRogaine ? 40 : showPoints ? 42 : 48);
+        AddColumn("Клуб", isRogaine ? 24 : showPoints ? 35 : 40);
         AddColumn("Час", 21, ParagraphAlignment.Right);
-        AddColumn("Відст.", 22, ParagraphAlignment.Right);
-        if (showPoints)
-            AddColumn("Бали", 11, ParagraphAlignment.Center);
+        if (isRogaine)
+        {
+            AddColumn("Бали за КП", 16, ParagraphAlignment.Center);
+            AddColumn("Штраф", 14, ParagraphAlignment.Center);
+            AddColumn("Підсумок", 16, ParagraphAlignment.Center);
+        }
+        else
+        {
+            AddColumn("Відст.", 22, ParagraphAlignment.Right);
+            if (showPoints)
+                AddColumn("Бали", 11, ParagraphAlignment.Center);
+        }
         AddColumn("Статус", 37);
 
         var groupHeading = table.AddRow();
@@ -158,10 +174,20 @@ internal static class ResultsPdf
             row.TopPadding = row.BottomPadding = Unit.FromMillimeter(0.5);
             var values = new List<string?>
             {
-                result.Place?.ToString(CultureInfo.InvariantCulture), result.Name, result.Club, result.Time, result.Behind
+                result.Place?.ToString(CultureInfo.InvariantCulture), result.Name, result.Club, result.Time
             };
-            if (showPoints)
-                values.Add(result.Points?.ToString(CultureInfo.InvariantCulture));
+            if (isRogaine)
+            {
+                values.Add(result.Collected?.ToString(CultureInfo.InvariantCulture));
+                values.Add(result.Penalty?.ToString(CultureInfo.InvariantCulture));
+                values.Add(result.Net?.ToString(CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                values.Add(result.Behind);
+                if (showPoints)
+                    values.Add(result.Points?.ToString(CultureInfo.InvariantCulture));
+            }
             values.Add(result.Status);
 
             for (var index = 0; index < values.Count; index++)

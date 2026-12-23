@@ -336,7 +336,8 @@ public partial class MainWindow
         {
             var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
             var course = _courses.FirstOrDefault(course => course.Id == readout.CourseId);
-            details.ShowReadout(readout, punches, course);
+            var points = competition.Rogaine is null ? null : _store.GetRogainePoints(competition.Id);
+            details.ShowReadout(readout, punches, course, competition.Rogaine, points);
         }
         catch (SqliteException error)
         {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Controls;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
@@ -19,12 +20,15 @@ public partial class ReadoutDetails : UserControl
         RentedChipBadge.IsVisible = false;
         SetStatus(status, isIssue: false);
         Timing.IsVisible = Comparison.IsVisible = NoPunches.IsVisible = ReadoutIssues.IsVisible = false;
+        ScoreSummary.IsVisible = false;
         ComparisonRows.ItemsSource = null;
     }
 
-    internal void ShowReadout(CardReadout readout, IReadOnlyList<CardPunch> punches, Course? course)
+    internal void ShowReadout(CardReadout readout, IReadOnlyList<CardPunch> punches, Course? course,
+        RogaineRules? rules = null, IReadOnlyDictionary<int, int>? pointsByCode = null)
     {
-        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches);
+        var freeOrder = rules is not null;
+        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches, freeOrder);
         var rows = assessment.Comparison;
         var issues = new List<string>();
         if (readout.Start is null)
@@ -33,6 +37,7 @@ public partial class ReadoutDetails : UserControl
             issues.Add("Немає фінішу");
 
         var elapsed = assessment.Elapsed;
+        var score = assessment.Status == ReadoutStatus.Ok ? rules?.Score(elapsed!.Value, rows, pointsByCode) : null;
         if (elapsed < TimeSpan.Zero)
             issues.Add("Фініш раніше за старт");
         else if (elapsed == TimeSpan.Zero)
@@ -52,6 +57,7 @@ public partial class ReadoutDetails : UserControl
             ReadoutStatus.Incomplete => "Неповна зчитка",
             ReadoutStatus.InvalidTime => "Перевірте час старту й фінішу",
             ReadoutStatus.CourseError => "Помилки на дистанції",
+            _ when score?.Overdue > TimeSpan.Zero => "Понад ліміт",
             _ => "Дистанцію пройдено"
         };
         SetStatus(status, isIssue: issues.Count > 0 || course is null);
@@ -68,14 +74,32 @@ public partial class ReadoutDetails : UserControl
         FinishTime.Text = FormatTime(readout.Finish);
         ToolTip.SetTip(StartTime, readout.Start?.ToString("dd.MM.yyyy HH:mm:ss zzz", CultureInfo.InvariantCulture));
         ToolTip.SetTip(FinishTime, readout.Finish?.ToString("dd.MM.yyyy HH:mm:ss zzz", CultureInfo.InvariantCulture));
-        ElapsedTime.Text = elapsed is { Ticks: >= 0 } duration
+        ElapsedTime.Text = freeOrder ? IndividualResultsReport.FormatDuration(elapsed) ?? "—"
+            : elapsed is { Ticks: >= 0 } duration
             ? $"{(long)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}" : "—";
         Timing.IsVisible = true;
+        ScoreSummary.IsVisible = score is not null;
+        if (score is not null)
+        {
+            ScoreSummary.Text = $"Бали за КП: {score.Collected} · Штраф: {score.Penalty} · Підсумок: {score.Net}";
+            if (score.Overdue > TimeSpan.Zero)
+            {
+                var overdue = score.Overdue < TimeSpan.FromSeconds(1)
+                    ? "менше 1 с" : IndividualResultsReport.FormatDuration(score.Overdue);
+                ScoreSummary.Text += $"\nПонад ліміт: {overdue}";
+            }
+        }
         ReadoutIssues.Text = string.Join(" · ", issues);
         ToolTip.SetTip(ReadoutIssues, ReadoutIssues.Text);
         ReadoutIssues.IsVisible = issues.Count > 0;
-        CourseColumn.IsVisible = course is not null;
-        ComparisonRows.ItemsSource = rows.Select(row => new PunchComparisonRow(row)).ToArray();
+        CourseColumn.IsVisible = freeOrder || course is not null;
+        CourseColumn.Text = freeOrder ? "КП" : "Дистанція";
+        RecordedColumn.Text = freeOrder ? "Час" : "На чипі";
+        StatusColumn.Text = freeOrder ? "Бали" : "Звірка";
+        ComparisonRows.ItemsSource = rows.Select(row => new PunchComparisonRow(row, freeOrder,
+            freeOrder && row.ExpectedCode is int code
+                ? pointsByCode?.GetValueOrDefault(code, RogaineRules.DefaultControlPoints) ?? RogaineRules.DefaultControlPoints
+                : null)).ToArray();
         Comparison.IsVisible = rows.Count > 0;
         NoPunches.IsVisible = rows.Count == 0;
     }
@@ -89,11 +113,13 @@ public partial class ReadoutDetails : UserControl
     internal static string FormatTime(DateTimeOffset? time) => time?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "—";
 }
 
-internal sealed record PunchComparisonRow(PunchComparison Comparison)
+internal sealed record PunchComparisonRow(PunchComparison Comparison, bool FreeOrder = false, int? Points = null)
 {
-    public string Expected => Comparison.ExpectedName ?? "—";
-    public string Recorded => Comparison.Punch is { } punch ? $"{punch.Code} · {ReadoutDetails.FormatTime(punch.Time)}" : "—";
-    public string Status => Comparison.Match switch
+    public string Expected => FreeOrder ? Comparison.Punch?.Code.ToString(CultureInfo.InvariantCulture) ?? "—"
+        : Comparison.ExpectedName ?? "—";
+    public string Recorded => Comparison.Punch is not { } punch ? "—" : FreeOrder ? ReadoutDetails.FormatTime(punch.Time)
+        : $"{punch.Code} · {ReadoutDetails.FormatTime(punch.Time)}";
+    public string Status => FreeOrder ? Points?.ToString(CultureInfo.InvariantCulture) ?? "—" : Comparison.Match switch
     {
         PunchMatch.Matched => "ОК",
         PunchMatch.Missing => "Пропущено",

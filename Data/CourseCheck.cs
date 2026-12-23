@@ -9,6 +9,17 @@ public sealed record PunchComparison(int? ExpectedCode, CardPunch? Punch, PunchM
 
 public static class CourseCheck
 {
+    internal static IReadOnlyList<PunchComparison> CompareUnordered(Course? course, IReadOnlyList<CardPunch> punches)
+    {
+        if (course is null)
+            return Compare(null, punches);
+
+        var remaining = course.GetControlCodes().ToHashSet();
+        return punches.Select(punch => remaining.Remove(punch.Code)
+            ? new PunchComparison(punch.Code, punch, PunchMatch.Matched)
+            : new PunchComparison(null, punch, PunchMatch.Extra)).ToArray();
+    }
+
     public static IReadOnlyList<PunchComparison> Compare(Course? course, IReadOnlyList<CardPunch> punches)
     {
         if (course is null)

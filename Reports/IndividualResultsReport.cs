@@ -7,27 +7,41 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
 {
     internal sealed record Group(string Name, IReadOnlyList<Row> Rows);
 
-    internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status);
+    internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status)
+    {
+        public long? Collected { get; init; }
+        public long? Penalty { get; init; }
+        public long? Net { get; init; }
+    }
 
     public IReadOnlyList<ResultsTab> Navigation { get; init; } = [];
     public bool ShowTeamResults { get; init; }
     public IReadOnlyList<TeamResultGroup> TeamGroups { get; init; } = [];
+    public string? RogaineRules { get; init; }
 
     public static IndividualResultsReport From(ResultSnapshot snapshot) => new IndividualResultsReport(
         snapshot.Competition.DisplayName,
         snapshot.Competition.DisplayDate,
         snapshot.HasSimulatedResults,
-        snapshot.Competition.Scoring != ResultScoring.None,
+        snapshot.Competition.Rogaine is null && snapshot.Competition.Scoring != ResultScoring.None,
         snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())).ToArray())
     {
-        ShowTeamResults = snapshot.Competition.TeamScoring != TeamScoring.None,
-        TeamGroups = TeamResults.Build(snapshot)
+        ShowTeamResults = snapshot.Competition.Rogaine is null && snapshot.Competition.TeamScoring != TeamScoring.None,
+        TeamGroups = snapshot.Competition.Rogaine is null ? TeamResults.Build(snapshot) : [],
+        RogaineRules = snapshot.Competition.Rogaine is { } rules
+            ? $"Рогейн · Ліміт {rules.LimitMinutes} хв · Штраф {rules.PenaltyPerMinute} за кожну розпочату хвилину понад ліміт"
+            : null
     };
 
     private static Row FormatRow(IndividualResult result) => new(result.Place, result.Name, result.Club, result.Points,
         FormatDuration(result.Elapsed),
         result.Behind > TimeSpan.Zero ? $"+{FormatDuration(result.Behind)}" : null,
-        StatusLabel(result.Status));
+        result.Rogaine?.Overdue > TimeSpan.Zero ? "Понад ліміт" : StatusLabel(result.Status))
+    {
+        Collected = result.Rogaine?.Collected,
+        Penalty = result.Rogaine?.Penalty,
+        Net = result.Rogaine?.Net
+    };
 
     internal static string StatusLabel(ReadoutStatus status) => status switch
     {

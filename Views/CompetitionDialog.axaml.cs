@@ -27,6 +27,7 @@ public partial class CompetitionDialog : Window
         DateInput.SelectedDate = DateTime.Today;
         if (competitionId is long race)
         {
+            FormatPanel.IsVisible = false;
             var last = store.GetStages(race).Last();
             Heading.Text = Title = "Новий етап";
             NameInput.PlaceholderText = "Назва етапу";
@@ -62,8 +63,9 @@ public partial class CompetitionDialog : Window
         {
             var name = NameInput.Text ?? "";
             var raceDate = DateOnly.FromDateTime(date);
+            var isRogaine = CompetitionFormat.SelectedIndex == 1;
             Close(_competitionId is long race ? _store.AddStage(race, name, raceDate).Id
-                : _isTest ? _store.AddTestCompetition(name, raceDate) : _store.AddCompetition(name, raceDate));
+                : _isTest ? _store.AddTestCompetition(name, raceDate, isRogaine) : _store.AddCompetition(name, raceDate, isRogaine));
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {

@@ -12,13 +12,15 @@ public partial class CourseDialog : Window
     private readonly Course? _course;
     private readonly bool _copy;
 
-    public CourseDialog(EventStore store, long eventId, Course? course = null, bool copy = false)
+    public CourseDialog(EventStore store, long eventId, Course? course = null, bool copy = false, bool freeOrder = false)
     {
         _store = store;
         _eventId = eventId;
         _course = course;
         _copy = copy;
         InitializeComponent();
+        if (freeOrder)
+            ControlsLabel.Text = "Коди КП, за які нараховуються бали";
 
         Title = course is null ? "Нова дистанція" : copy ? "Копія дистанції" : "Редагування дистанції";
         SaveButton.Content = course is null ? "Додати" : copy ? "Створити копію" : "Зберегти";

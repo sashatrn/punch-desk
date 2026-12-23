@@ -20,6 +20,7 @@ internal sealed record IndividualResult(string Name, string Club, ReadoutStatus 
     int? Place = null, TimeSpan? Behind = null, int? Points = null)
 {
     internal long ParticipantId { get; init; }
+    internal RogaineScore? Rogaine { get; init; }
 }
 
 internal static class IndividualResults
@@ -30,18 +31,21 @@ internal static class IndividualResults
         return remainder >= TimeSpan.TicksPerSecond / 2 ? seconds + 1 : seconds;
     }
 
-    public static ResultSnapshot Build(Competition competition, IReadOnlyList<ResultReadout> newestFirst)
+    public static ResultSnapshot Build(Competition competition, IReadOnlyList<ResultReadout> newestFirst,
+        IReadOnlyDictionary<int, int>? rogainePoints = null)
     {
         var pointsForUnplaced = competition.Scoring is ResultScoring.SideBySide or ResultScoring.Military ? (int?)0 : null;
         var groups = newestFirst.GroupBy(readout => readout.ClassId).Select(group =>
         {
-            var results = group.GroupBy(readout => readout.ParticipantId).Select(history => Evaluate(history.First(), pointsForUnplaced))
+            var results = group.GroupBy(readout => readout.ParticipantId)
+                .Select(history => Evaluate(history.First(), pointsForUnplaced, competition.Rogaine, rogainePoints))
                 .OrderBy(result => result.Status != ReadoutStatus.Ok)
-                .ThenBy(result => result.Status == ReadoutStatus.Ok ? result.Elapsed : null)
+                .ThenByDescending(result => result.Rogaine?.Net)
+                .ThenBy(result => result.Status == ReadoutStatus.Ok ? (TimeSpan?)RankingTime(result, competition) : null)
                 .ThenBy(result => result.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
             var leader = results[0].Elapsed;
-            TimeSpan? previous = null;
+            (long? Score, TimeSpan Time)? previous = null;
             var place = 0;
             for (var index = 0; index < results.Length; index++)
             {
@@ -50,11 +54,12 @@ internal static class IndividualResults
                     break;
 
                 var elapsed = result.Elapsed!.Value;
-                if (elapsed != previous)
+                var key = (result.Rogaine?.Net, RankingTime(result, competition));
+                if (key != previous)
                     place = index + 1;
-                previous = elapsed;
+                previous = key;
 
-                results[index] = result with
+                results[index] = competition.Rogaine is not null ? result with { Place = place } : result with
                 {
                     Place = place, Behind = elapsed - leader!.Value,
                     Points = CalculatePoints(competition.Scoring, place, leader.Value, elapsed)
@@ -68,12 +73,19 @@ internal static class IndividualResults
         return new ResultSnapshot(competition, newestFirst.Any(readout => readout.IsSimulated), groups);
     }
 
-    private static IndividualResult Evaluate(ResultReadout readout, int? pointsForUnplaced)
+    private static TimeSpan RankingTime(IndividualResult result, Competition competition) => competition.Rogaine is not null
+        ? TimeSpan.FromSeconds(RoundSeconds(result.Elapsed!.Value)) : result.Elapsed!.Value;
+
+    private static IndividualResult Evaluate(ResultReadout readout, int? pointsForUnplaced, RogaineRules? rogaine,
+        IReadOnlyDictionary<int, int>? pointsByCode)
     {
-        var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches);
+        var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches,
+            freeOrder: rogaine is not null);
         return new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed, Points: pointsForUnplaced)
         {
-            ParticipantId = readout.ParticipantId
+            ParticipantId = readout.ParticipantId,
+            Rogaine = assessment.Status == ReadoutStatus.Ok
+                ? rogaine?.Score(assessment.Elapsed!.Value, assessment.Comparison, pointsByCode) : null
         };
     }
 

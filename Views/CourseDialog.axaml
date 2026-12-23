@@ -4,7 +4,7 @@
   <StackPanel Margin="22" Spacing="11">
     <TextBlock Text="Назва дистанції" />
     <TextBox x:Name="NameInput" Classes="form-control" AutomationProperties.Name="Назва дистанції" />
-    <TextBlock Text="Коди КП у порядку проходження" />
+    <TextBlock x:Name="ControlsLabel" Text="Коди КП у порядку проходження" />
     <TextBox x:Name="ControlsInput" Classes="form-control" AutomationProperties.Name="Коди КП" />
     <TextBlock x:Name="Groups" Classes="muted" TextWrapping="Wrap" />
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />

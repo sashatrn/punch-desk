@@ -115,8 +115,10 @@ public sealed partial class EventStore
 
     private static Competition? ReadResultsCompetition(SqliteConnection connection, SqliteTransaction transaction, long eventId)
     {
-        using var query = Command(connection,
-            "SELECT id, name, race_date, is_test, result_scoring, team_scoring FROM competitions WHERE id = $event AND is_trashed = 0",
+        using var query = Command(connection, $"""
+            SELECT {CompetitionColumns} FROM competitions c LEFT JOIN rogaine_rules rules ON rules.competition_id = c.id
+            WHERE c.id = $event AND c.is_trashed = 0
+            """,
             ("$event", eventId));
         query.Transaction = transaction;
         using var reader = query.ExecuteReader();
@@ -126,6 +128,7 @@ public sealed partial class EventStore
     private static ResultSnapshot ReadStageResults(SqliteConnection connection, SqliteTransaction transaction,
         Competition competition, long stageId, long? participantId = null)
     {
+        var rogainePoints = competition.Rogaine is null ? null : ReadRogainePoints(connection, transaction, competition.Id);
         var readouts = new List<ResultReadout>();
         using var command = Command(connection, """
             WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
@@ -166,6 +169,6 @@ public sealed partial class EventStore
                 readout.Punches.Add(new CardPunch(rows.GetInt32(14), ReadTimestamp(rows, 15)));
         }
 
-        return IndividualResults.Build(competition, readouts);
+        return IndividualResults.Build(competition, readouts, rogainePoints);
     }
 }

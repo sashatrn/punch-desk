@@ -35,8 +35,13 @@ public partial class MainWindow
     private void UpdateResultsMenu(bool enabled)
     {
         OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = ResultScoringMenu.IsEnabled = enabled;
+        var scoringHeader = _event?.Rogaine is not null ? "Правила рогейну…" : "Нарахування балів…";
+        ResultScoringMenu.Header = scoringHeader;
         if (_nativeResultsMenu is { } native)
+        {
             native.Open.IsEnabled = native.Export.IsEnabled = native.Scoring.IsEnabled = enabled;
+            native.Scoring.Header = scoringHeader;
+        }
         UpdateOverallResultsMenu(enabled);
     }
 
@@ -160,6 +165,20 @@ public partial class MainWindow
     {
         if (_event is not { } competition)
             return;
+
+        if (competition.Rogaine is { } rules)
+        {
+            var dialog = new RogaineRulesDialog(_store, competition.Id, rules);
+            if (await dialog.ShowDialog<RogaineRules?>(this) is { } updated && _event?.Id == competition.Id)
+            {
+                _event = competition with { Rogaine = updated };
+                if (ReadoutsPage.IsVisible)
+                    RefreshJournal(competition.Id);
+                if (ParticipantsPage.IsVisible)
+                    RefreshParticipantReadouts();
+            }
+            return;
+        }
 
         var choice = await new ResultScoringDialog(competition.Scoring, competition.TeamScoring).ShowDialog<ResultScoringSelection?>(this);
         if (choice is { } scoring && _event?.Id == competition.Id)

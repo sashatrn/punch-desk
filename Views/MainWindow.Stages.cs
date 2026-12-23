@@ -16,7 +16,7 @@ public partial class MainWindow
 
     private Task AddStageAsync() => ShowRegistrationDialog(async () =>
     {
-        if (_event is not { } competition || !CommitStageEdits())
+        if (_event is not { Rogaine: null } competition || !CommitStageEdits())
             return;
         var dialog = new CompetitionDialog(_rootStore, competitionId: competition.Id);
         if (await dialog.ShowDialog<long?>(this) is not long stageId || _event?.Id != competition.Id)

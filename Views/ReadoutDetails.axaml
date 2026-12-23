@@ -23,14 +23,15 @@
           <TextBlock x:Name="ElapsedTime" FontWeight="SemiBold" />
         </StackPanel>
       </Grid>
+      <TextBlock x:Name="ScoreSummary" FontWeight="SemiBold" IsVisible="False" TextWrapping="Wrap" />
       <TextBlock x:Name="ReadoutIssues" Classes="error" IsVisible="False" MaxLines="3" TextTrimming="CharacterEllipsis" />
     </StackPanel>
     <Grid x:Name="Comparison" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="4" IsVisible="False">
       <Border Background="#E9F0EA" CornerRadius="5" Padding="6,4">
         <Grid ColumnDefinitions="70,1.1*,*" ColumnSpacing="5">
           <TextBlock x:Name="CourseColumn" Text="Дистанція" FontWeight="SemiBold" />
-          <TextBlock Grid.Column="1" Text="На чипі" FontWeight="SemiBold" />
-          <TextBlock Grid.Column="2" Text="Звірка" FontWeight="SemiBold" />
+          <TextBlock x:Name="RecordedColumn" Grid.Column="1" Text="На чипі" FontWeight="SemiBold" />
+          <TextBlock x:Name="StatusColumn" Grid.Column="2" Text="Звірка" FontWeight="SemiBold" />
         </Grid>
       </Border>
       <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">

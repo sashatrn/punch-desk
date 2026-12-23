@@ -77,7 +77,7 @@ public partial class MainWindow
             var total = pending.Count;
             var first = pending.Dequeue();
             var (runId, readoutId) = _store.StartReadoutSimulation(competition.Id,
-                first.CreateReadout(DateTimeOffset.Now, sequence: 0), first.UseUnregisteredChip);
+                first.CreateReadout(DateTimeOffset.Now, sequence: 0, competition.Rogaine), first.UseUnregisteredChip);
             if (pending.Count > 0)
             {
                 _simulation = (competition.Id, runId, pending, total);
@@ -104,7 +104,7 @@ public partial class MainWindow
             var sequence = simulation.Total - simulation.Pending.Count;
             var sample = simulation.Pending.Peek();
             var readoutId = _store.AddSimulatedReadout(simulation.EventId, simulation.RunId,
-                sample.CreateReadout(DateTimeOffset.Now, sequence), sample.UseUnregisteredChip);
+                sample.CreateReadout(DateTimeOffset.Now, sequence, _event.Rogaine), sample.UseUnregisteredChip);
             simulation.Pending.Dequeue();
             if (simulation.Pending.Count == 0)
                 EndReadoutSimulation();

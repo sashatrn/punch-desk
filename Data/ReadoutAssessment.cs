@@ -5,9 +5,9 @@ internal enum ReadoutStatus { Unlinked, NoCourse, Incomplete, InvalidTime, Cours
 internal sealed record ReadoutAssessment(TimeSpan? Elapsed, ReadoutStatus Status, IReadOnlyList<PunchComparison> Comparison)
 {
     public static ReadoutAssessment Evaluate(bool linked, Course? course, DateTimeOffset? start,
-        DateTimeOffset? finish, IReadOnlyList<CardPunch> punches)
+        DateTimeOffset? finish, IReadOnlyList<CardPunch> punches, bool freeOrder = false)
     {
-        var comparison = CourseCheck.Compare(course, punches);
+        var comparison = freeOrder ? CourseCheck.CompareUnordered(course, punches) : CourseCheck.Compare(course, punches);
         var elapsed = finish - start;
         var status = (linked, course, elapsed) switch
         {

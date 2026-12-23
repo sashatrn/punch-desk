@@ -1,0 +1,30 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.RogaineRulesDialog" Title="Правила рогейну" Width="510"
+        SizeToContent="Height" WindowStartupLocation="CenterOwner" CanResize="False">
+  <StackPanel Margin="22" Spacing="10">
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+      <StackPanel Spacing="5">
+        <TextBlock Text="Ліміт часу, хв" />
+        <TextBox x:Name="Limit" Classes="form-control" AutomationProperties.Name="Ліміт часу, хв" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="5">
+        <TextBlock Text="Штраф, балів за хвилину" />
+        <TextBox x:Name="Penalty" Classes="form-control" AutomationProperties.Name="Штраф, балів за хвилину" />
+      </StackPanel>
+    </Grid>
+    <TextBlock Classes="muted" TextWrapping="Wrap"
+               Text="Штраф за кожну розпочату хвилину понад ліміт. Підсумок не нижче нуля. За рівності балів порівнюється час, округлений до секунд." />
+    <TextBlock Classes="section" Text="Бали за КП" />
+    <TextBlock Classes="muted" TextWrapping="Wrap"
+               Text="Кожен код зараховується один раз. Нові КП дають 1 бал, доки ви не зміните їхню вартість." />
+    <TextBlock x:Name="EmptyControls" Classes="muted" Text="Додайте КП в розділі «Дистанції» або імпортуйте їх з IOF XML." />
+    <ScrollViewer MaxHeight="285" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="PointInputs" Spacing="5" />
+    </ScrollViewer>
+    <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button Classes="primary" Content="Зберегти" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </StackPanel>
+</Window>

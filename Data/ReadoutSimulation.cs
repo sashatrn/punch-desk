@@ -4,8 +4,11 @@ namespace PunchDesk.Data;
 
 internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false)
 {
-    public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence)
+    public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence, RogaineRules? rogaine = null)
     {
+        if (rogaine is not null)
+            return CreateRogaineReadout(receivedAt, sequence, rogaine);
+
         var variation = sequence % 6;
         var codes = Controls.ToList();
         if (variation == 1 && codes.Count > 0)
@@ -25,6 +28,26 @@ internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregi
         var finish = receivedAt.AddSeconds(-20);
         var start = finish.AddMinutes(-(codes.Count + 1) * 3);
         var punches = codes.Select((code, index) => new CardPunch(code, start.AddMinutes((index + 1) * 3))).ToArray();
+        return new CardReadoutInput(Chip, receivedAt, variation == 4 ? null : start, variation == 5 ? null : finish, punches);
+    }
+
+    private CardReadoutInput CreateRogaineReadout(DateTimeOffset receivedAt, int sequence, RogaineRules rules)
+    {
+        var variation = sequence % 6;
+        var codes = Controls.Reverse().Distinct().ToList();
+        if (variation == 1 && codes.Count > 1)
+            codes.RemoveAt(codes.Count - 1);
+        if (variation == 2 && codes.Count > 0)
+            codes.Add(codes[0]);
+        if (variation == 3)
+            codes.Add(Enumerable.Range(31, Controls.Length + 1).First(code => !Controls.Contains(code)));
+
+        var offsetSeconds = variation switch { 2 => 1, 3 => 61, _ => -30 };
+        var duration = TimeSpan.FromSeconds(rules.LimitMinutes * 60L + offsetSeconds);
+        var finish = receivedAt.AddSeconds(-20);
+        var start = finish - duration;
+        var punches = codes.Select((code, index) => new CardPunch(code,
+            start.AddTicks(duration.Ticks / (codes.Count + 1) * (index + 1)))).ToArray();
         return new CardReadoutInput(Chip, receivedAt, variation == 4 ? null : start, variation == 5 ? null : finish, punches);
     }
 }

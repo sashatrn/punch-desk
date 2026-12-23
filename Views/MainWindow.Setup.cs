@@ -118,7 +118,7 @@ public partial class MainWindow
         if (_event is not { } competition)
             return;
 
-        var dialog = new CourseDialog(_store, competition.Id, course, copy);
+        var dialog = new CourseDialog(_store, competition.Id, course, copy, freeOrder: competition.Rogaine is not null);
         if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
             RefreshSetup(competition.Id, selectedCourse: dialog.SavedCourseId);
     });

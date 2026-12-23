@@ -40,7 +40,8 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
     internal static SplitReceipt From(Competition competition, CardReadout readout, Course? course, IReadOnlyList<CardPunch> punches,
         IReadOnlyList<ControlPoint>? controlPoints = null)
     {
-        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches);
+        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches,
+            freeOrder: competition.Rogaine is not null);
         var positions = (controlPoints ?? []).Where(point => point.Kind == "Control" && point.Code.HasValue)
             .GroupBy(point => point.Code!.Value)
             .ToDictionary(group => group.Key, group =>

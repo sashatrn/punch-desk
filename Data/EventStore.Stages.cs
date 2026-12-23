@@ -32,6 +32,10 @@ public sealed partial class EventStore
         name = Required(name, "Введіть назву етапу.");
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        using var format = Command(connection, "SELECT 1 FROM rogaine_rules WHERE competition_id = $event", ("$event", eventId));
+        format.Transaction = transaction;
+        if (format.ExecuteScalar() is 1L)
+            throw new RegistrationException("Рогейн проводиться в один етап.");
         using var insert = Command(connection, """
             INSERT INTO competition_stages(competition_id, stage_number, name, race_date)
             SELECT $event, (SELECT COALESCE(MAX(stage_number), 0) + 1 FROM competition_stages WHERE competition_id = $event), $name, $date
