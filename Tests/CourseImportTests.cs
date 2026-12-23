@@ -424,7 +424,12 @@ public sealed class CourseImportTests : IDisposable
         {
             window.FindControl<Button>("CoursesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == saved.DisplayName);
+            var grid = window.FindControl<DataGrid>("CoursesGrid")!;
+            var labels = grid.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text);
+            Assert.Contains(saved.Name, labels);
+            Assert.Contains("4,4 км", labels);
+            grid.SelectedIndex = 0;
+            Assert.Equal("31 42", window.FindControl<SelectableTextBlock>("SelectedCourseControls")!.Text);
         }
         finally
         {

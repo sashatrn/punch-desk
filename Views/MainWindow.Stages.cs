@@ -46,9 +46,7 @@ public partial class MainWindow
         var groups = store.GetClasses(competition.Id);
         var availability = store.GetSimulationAvailability(competition.Id);
         SetStageContext(stages, stage, store);
-        CourseName.Clear();
-        ControlCodes.Clear();
-        ClassName.Clear();
+        CoursesGrid.SelectedIndex = -1;
         CourseImportFeedback.IsVisible = false;
         ResetReadouts(availability.HasReadouts, availability.HasSimulatedReadouts);
         UpdateSetup(courses, groups);

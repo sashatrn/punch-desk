@@ -33,7 +33,7 @@ public partial class MainWindow
         if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
         {
             RefreshControlPoints(competition.Id);
-            RefreshSetup(competition.Id, (ClassCourse.SelectedItem as Course)?.Id);
+            RefreshSetup(competition.Id);
         }
     });
 }

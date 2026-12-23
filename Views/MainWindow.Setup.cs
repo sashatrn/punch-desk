@@ -1,0 +1,178 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using PunchDesk.Data;
+
+namespace PunchDesk.Views;
+
+public partial class MainWindow
+{
+    private Course? SelectedCourse => (CoursesGrid.SelectedItem as CourseListRow)?.Course;
+    private RaceClass? SelectedRaceClass => (ClassesGrid.SelectedItem as ClassListRow)?.Group;
+
+    private void RefreshSetup(long eventId, long? selectedCourse = null, long? selectedClass = null) =>
+        UpdateSetup(_store.GetCourses(eventId), _store.GetClasses(eventId), selectedCourse, selectedClass);
+
+    private void UpdateSetup(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> classes,
+        long? selectedCourse = null, long? selectedClass = null)
+    {
+        _courses = courses;
+        _classes = classes;
+        AddClassButton.IsEnabled = courses.Count > 0;
+        ClassCourseHint.IsVisible = courses.Count == 0;
+        AddParticipantButton.IsEnabled = PasteButton.IsEnabled = classes.Count > 0;
+        ParticipantsHint.Text = classes.Count == 0
+            ? "Спочатку додайте групу й дистанцію."
+            : "Подвійне клацання відкриває клітинку для редагування. Enter зберігає зміну.";
+
+        selectedCourse ??= SelectedCourse?.Id;
+        var groupNames = classes.ToLookup(group => group.CourseId, group => group.Name);
+        var rows = courses.Select(course => new CourseListRow(course,
+            groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—")).ToArray();
+        CoursesGrid.SelectedIndex = -1;
+        CoursesGrid.ItemsSource = rows;
+        if (rows.FirstOrDefault(row => row.Course.Id == selectedCourse) is { } selection)
+            CoursesGrid.SelectedItem = selection;
+        UpdateCourseSelection();
+        RefreshClassList(selectedClass);
+    }
+
+    private void RefreshClassList(long? selectedClass = null)
+    {
+        selectedClass ??= SelectedRaceClass?.Id;
+        var counts = _participants.ToLookup(row => row.ClassName, StringComparer.OrdinalIgnoreCase);
+        var method = _event?.TeamScoring ?? TeamScoring.None;
+        ClassTeamMethod.Text = $"Командний залік · {TeamResults.MethodLabel(method)}";
+        var rows = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method)).ToArray();
+        ClassesGrid.SelectedIndex = -1;
+        ClassesGrid.ItemsSource = rows;
+        if (rows.FirstOrDefault(row => row.Group.Id == selectedClass) is { } selection)
+            ClassesGrid.SelectedItem = selection;
+        UpdateClassActions();
+    }
+
+    private void ClassSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateClassActions();
+
+    private void UpdateClassActions() =>
+        EditClassButton.IsEnabled = CopyClassButton.IsEnabled = DeleteClassButton.IsEnabled = ClassesGrid.SelectedIndex >= 0;
+
+    private void CourseSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateCourseSelection();
+
+    private void UpdateCourseSelection()
+    {
+        var course = CoursesGrid.SelectedIndex >= 0 ? SelectedCourse : null;
+        EditCourseButton.IsEnabled = CopyCourseButton.IsEnabled = DeleteCourseButton.IsEnabled = course is not null;
+        CourseControlsPanel.IsVisible = course is not null;
+        SelectedCourseControls.Text = course?.Controls;
+    }
+
+    private async void CreateCourse(object? sender, RoutedEventArgs e) => await OpenCourseDialog(null);
+
+    private async void EditCourse(object? sender, RoutedEventArgs e)
+    {
+        if (SelectedCourse is { } course)
+            await OpenCourseDialog(course);
+    }
+
+    private async void CopyCourse(object? sender, RoutedEventArgs e)
+    {
+        if (SelectedCourse is { } course)
+            await OpenCourseDialog(course, copy: true);
+    }
+
+    private async void EditCourseFromRow(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual source && source.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is CourseListRow row)
+        {
+            e.Handled = true;
+            await OpenCourseDialog(row.Course);
+        }
+    }
+
+    private Task OpenCourseDialog(Course? course, bool copy = false) => ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition)
+            return;
+
+        var dialog = new CourseDialog(_store, competition.Id, course, copy);
+        if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
+            RefreshSetup(competition.Id, selectedCourse: dialog.SavedCourseId);
+    });
+
+    private async void CreateRaceClass(object? sender, RoutedEventArgs e)
+    {
+        if (_courses.Count > 0)
+            await OpenRaceClassDialog(null);
+    }
+
+    private async void EditRaceClass(object? sender, RoutedEventArgs e)
+    {
+        if (SelectedRaceClass is { } group)
+            await OpenRaceClassDialog(group);
+    }
+
+    private async void CopyRaceClass(object? sender, RoutedEventArgs e)
+    {
+        if (SelectedRaceClass is { } group)
+            await OpenRaceClassDialog(group, copy: true);
+    }
+
+    private async void EditClassFromRow(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual source && source.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is ClassListRow row)
+        {
+            e.Handled = true;
+            await OpenRaceClassDialog(row.Group);
+        }
+    }
+
+    private Task OpenRaceClassDialog(RaceClass? group, bool copy = false) => ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition)
+            return;
+
+        var dialog = new RaceClassDialog(_store, competition.Id, group, copy, competition.TeamScoring, SelectedCourse?.Id);
+        if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
+        {
+            RefreshSetup(competition.Id, selectedClass: dialog.SavedClassId);
+            RefreshParticipants(competition.Id);
+        }
+    });
+}
+
+internal sealed record CourseListRow(Course Course, string Groups)
+{
+    public string LengthText => Course.LengthMeters is double meters ? Course.FormatLength(meters) : "—";
+    public int ControlCount { get; } = Course.GetControlCodes().Length;
+}
+
+internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method)
+{
+    public string TeamCategoryText
+    {
+        get
+        {
+            var category = Group.TeamCategory;
+            var savedLabel = TeamResults.CategoryLabel(category);
+            if (category == TeamCategory.Excluded)
+                return $"{savedLabel} · Вручну";
+
+            var savedMethod = TeamResults.CategoryMethod(category);
+            if (Method == TeamScoring.None)
+                return category == TeamCategory.Automatic
+                    ? $"Автоматично · Пліч-о-пліч — {EffectiveLabel(TeamScoring.SideBySide)} · Військовий — {EffectiveLabel(TeamScoring.Military)}"
+                    : $"{TeamResults.MethodLabel(savedMethod)} · {savedLabel} · Вручну";
+            if (savedMethod == Method)
+                return $"{savedLabel} · Вручну";
+
+            var automatic = $"{EffectiveLabel(Method)} · Автоматично";
+            return category == TeamCategory.Automatic ? automatic
+                : $"{automatic} · Вручну для «{TeamResults.MethodLabel(savedMethod)}» — {savedLabel}";
+        }
+    }
+
+    private string EffectiveLabel(TeamScoring method) =>
+        TeamResults.CategoryLabel(TeamResults.ResolveCategory(method, Group.Name, Group.TeamCategory));
+}

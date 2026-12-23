@@ -1,5 +1,4 @@
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -65,10 +64,11 @@ public sealed class RegistrationTests : IDisposable
 
             ClickField(window, "CoursesNav");
             await FlushUi();
-            AssertRowActions(Field<ItemsControl>(window, "CourseList"));
+            AssertToolbarAboveGrid(window, "CoursesGrid", "ImportCoursesButton", "EditCourseButton", "CopyCourseButton",
+                "DeleteCourseButton", "AddCourseButton");
             ClickField(window, "ClassesNav");
             await FlushUi();
-            AssertRowActions(Field<ItemsControl>(window, "ClassList"));
+            AssertToolbarAboveGrid(window, "ClassesGrid", "EditClassButton", "CopyClassButton", "DeleteClassButton", "AddClassButton");
         }
         finally
         {
@@ -82,21 +82,18 @@ public sealed class RegistrationTests : IDisposable
             Assert.InRange(Math.Abs(input.Bounds.Center.Y - button.Bounds.Center.Y), 0, 1);
         }
 
-        static void AssertRowActions(ItemsControl list)
+        static void AssertToolbarAboveGrid(Window window, string table, params string[] actions)
         {
-            var buttons = list.GetVisualDescendants().OfType<Button>().ToArray();
-            Assert.Equal(["Редагувати", "Створити копію", "Видалити"], buttons.Select(AutomationProperties.GetName));
-            Assert.All(buttons, button =>
+            var grid = Field<DataGrid>(window, table);
+            Assert.True(grid.IsReadOnly);
+            var gridTop = grid.TranslatePoint(default, window)!.Value.Y;
+            foreach (var action in actions)
             {
-                Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button));
+                var button = Field<Button>(window, action);
+                Assert.True(button.IsVisible);
                 Assert.True(button.Focusable);
-                Assert.True(double.IsNaN(button.Height));
-                Assert.Equal(32, button.Bounds.Width, precision: 2);
-                var icon = Assert.IsType<Avalonia.Controls.Shapes.Path>(button.Content);
-                Assert.True(icon.Bounds.Width > 0);
-                Assert.NotNull(icon.Stroke);
-                Assert.NotNull(icon.Data);
-            });
+                Assert.True(button.TranslatePoint(default, window)!.Value.Y + button.Bounds.Height <= gridTop);
+            }
         }
     }
 
@@ -127,12 +124,20 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal("Тестовий старт — Відмітка", window.Title);
             Assert.True(Field<Grid>(window, "CoursesPage").IsVisible);
 
-            Field<TextBox>(window, "CourseName").Text = "Середня";
-            Field<TextBox>(window, "ControlCodes").Text = "31, 42  56";
-            Click(window, "Додати дистанцію");
+            ClickField(window, "AddCourseButton");
+            var course = Assert.Single(window.OwnedWindows.OfType<CourseDialog>());
+            Field<TextBox>(course, "NameInput").Text = "Середня";
+            Field<TextBox>(course, "ControlsInput").Text = "31, 42  56";
+            ClickField(course, "SaveButton");
+            await FlushUi();
+            Assert.Equal("31 42 56", Field<SelectableTextBlock>(window, "SelectedCourseControls").Text);
+
             ClickField(window, "ClassesNav");
-            Field<TextBox>(window, "ClassName").Text = "Ж21";
-            Click(window, "Додати групу");
+            ClickField(window, "AddClassButton");
+            var group = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
+            Field<TextBox>(group, "NameInput").Text = "Ж21";
+            ClickField(group, "SaveButton");
+            await FlushUi();
             Assert.Equal("31 42 56", Assert.Single(store.GetCourses(competition.Id)).Controls);
             Assert.Equal("Середня", Assert.Single(store.GetClasses(competition.Id)).CourseName);
 
@@ -331,7 +336,7 @@ public sealed class RegistrationTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task SwitchingCompetitionsClearsSetupInputs()
+    public async Task SwitchingCompetitionsClearsSetupTableSelections()
     {
         var store = new EventStore(DatabasePath);
         CreateRace(store, "Перший старт");
@@ -342,9 +347,13 @@ public sealed class RegistrationTests : IDisposable
         {
             Assert.Equal(!OperatingSystem.IsMacOS(), Field<Border>(window, "CompetitionMenuBar").IsVisible);
             Assert.Equal(OperatingSystem.IsMacOS(), NativeMenu.GetMenu(window) is not null);
-            Field<TextBox>(window, "CourseName").Text = "Чернетка дистанції";
-            Field<TextBox>(window, "ControlCodes").Text = "31 42";
-            Field<TextBox>(window, "ClassName").Text = "Чернетка групи";
+            ClickField(window, "ClassesNav");
+            await FlushUi();
+            Field<DataGrid>(window, "ClassesGrid").SelectedIndex = 0;
+            ClickField(window, "CoursesNav");
+            await FlushUi();
+            Field<DataGrid>(window, "CoursesGrid").SelectedIndex = 0;
+            Assert.Equal("31 42", Field<SelectableTextBlock>(window, "SelectedCourseControls").Text);
             ClickCompetitionMenuItem(window, "Відкрити інше…");
             var picker = Assert.Single(window.OwnedWindows.OfType<CompetitionPickerDialog>());
             Field<ListBox>(picker, "CompetitionPicker").SelectedItem =
@@ -354,9 +363,9 @@ public sealed class RegistrationTests : IDisposable
 
             Assert.Equal("Перший старт — Відмітка", window.Title);
             Assert.Equal(["Перший старт", "Другий старт"], store.GetRecentCompetitions().Select(race => race.Name));
-            Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "CourseName").Text));
-            Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "ControlCodes").Text));
-            Assert.True(string.IsNullOrEmpty(Field<TextBox>(window, "ClassName").Text));
+            Assert.Equal(-1, Field<DataGrid>(window, "CoursesGrid").SelectedIndex);
+            Assert.Equal(-1, Field<DataGrid>(window, "ClassesGrid").SelectedIndex);
+            Assert.Null(Field<SelectableTextBlock>(window, "SelectedCourseControls").Text);
 
             ClickCompetitionMenuItem(window, "Закрити змагання");
             Assert.Equal("Відмітка", window.Title);
@@ -637,7 +646,8 @@ public sealed class RegistrationTests : IDisposable
 
             ClickField(window, "CoursesNav");
             await FlushUi();
-            Click(window, "Редагувати", (Course course) => course.Id == original.Id);
+            var coursesGrid = Field<DataGrid>(window, "CoursesGrid");
+            await DoubleClickRow<CourseListRow>(window, coursesGrid, row => row.Course.Id == original.Id);
             var courseDialog = Assert.Single(window.OwnedWindows.OfType<CourseDialog>());
             var groups = Field<TextBlock>(courseDialog, "Groups").Text!;
             Assert.Contains("Ж21", groups);
@@ -649,7 +659,9 @@ public sealed class RegistrationTests : IDisposable
             var updated = Assert.Single(store.GetCourses(race));
             Assert.Equal(new Course(original.Id, "Оновлена", "31 42 31"), updated);
 
-            Click(window, "Створити копію", (Course course) => course.Id == original.Id);
+            Assert.Equal("31 42 31", Field<SelectableTextBlock>(window, "SelectedCourseControls").Text);
+            Assert.Equal(3, Assert.IsType<CourseListRow>(coursesGrid.SelectedItem).ControlCount);
+            ClickField(window, "CopyCourseButton");
             var copyDialog = Assert.Single(window.OwnedWindows.OfType<CourseDialog>());
             Assert.Equal("Оновлена (копія)", Field<TextBox>(copyDialog, "NameInput").Text);
             Assert.Equal(updated.Controls, Field<TextBox>(copyDialog, "ControlsInput").Text);
@@ -660,7 +672,8 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal("31 56", copy.Controls);
             Assert.All(store.GetClasses(race), group => Assert.Equal(original.Id, group.CourseId));
 
-            Click(window, "Видалити", (Course course) => course.Id == copy.Id);
+            Assert.Equal(copy.Id, Assert.IsType<CourseListRow>(coursesGrid.SelectedItem).Course.Id);
+            ClickField(window, "DeleteCourseButton");
             var delete = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
             Assert.Contains(store.GetCourses(race), course => course.Id == copy.Id);
             Click(delete, "Скасувати");
@@ -669,7 +682,8 @@ public sealed class RegistrationTests : IDisposable
 
             ClickField(window, "ClassesNav");
             await FlushUi();
-            Click(window, "Редагувати", (RaceClass group) => group.Name == "Ж21");
+            var classesGrid = Field<DataGrid>(window, "ClassesGrid");
+            await DoubleClickRow<ClassListRow>(window, classesGrid, row => row.Group.Name == "Ж21");
             var classDialog = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
             var courses = Field<ComboBox>(classDialog, "CourseInput");
             Assert.Equal(original.Id, Assert.IsType<Course>(courses.SelectedItem).Id);
@@ -682,7 +696,8 @@ public sealed class RegistrationTests : IDisposable
             Click(classDialog, "Зберегти");
             await FlushUi();
 
-            Click(window, "Створити копію", (RaceClass group) => group.Name == "Ж20");
+            Assert.Equal("Ж20", Assert.IsType<ClassListRow>(classesGrid.SelectedItem).Group.Name);
+            ClickField(window, "CopyClassButton");
             var groupCopy = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
             Assert.Equal("Ж20 (копія)", Field<TextBox>(groupCopy, "NameInput").Text);
             var copyCourse = Field<ComboBox>(groupCopy, "CourseInput");
@@ -1028,10 +1043,17 @@ public sealed class RegistrationTests : IDisposable
     private static void Click(Window window, string label) => Assert.Single(window.GetVisualDescendants().OfType<Button>(),
         button => Equals(button.Content, label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void Click<T>(Window window, string label, Func<T, bool> matches) =>
-        Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-            button => AutomationProperties.GetName(button) == label && button.Tag is T item && matches(item))
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static async Task DoubleClickRow<T>(Window window, DataGrid grid, Func<T, bool> matches)
+    {
+        var row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(), row => row.DataContext is T item && matches(item));
+        var point = row.TranslatePoint(new Point(24, row.Bounds.Height / 2), window)!.Value;
+        for (var click = 0; click < 2; click++)
+        {
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+        }
+        await FlushUi();
+    }
 
     private static async Task FlushUi() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 

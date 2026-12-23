@@ -1,4 +1,3 @@
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -133,14 +132,13 @@ public sealed class TeamResultsTests
 
         RaceClassDialog OpenEditor()
         {
-            var edit = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                button => button.Tag is RaceClass && AutomationProperties.GetName(button) == "Редагувати");
-            edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.FindControl<DataGrid>("ClassesGrid")!.SelectedIndex = 0;
+            window.FindControl<Button>("EditClassButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             return Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
         }
 
         void AssertCategoryText(string text) => Assert.Contains(
-            window.FindControl<ItemsControl>("ClassList")!.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == text);
+            window.FindControl<DataGrid>("ClassesGrid")!.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == text);
 
         static void Save(RaceClassDialog editor) => editor.FindControl<Button>("SaveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 

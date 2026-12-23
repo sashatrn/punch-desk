@@ -135,7 +135,7 @@ public sealed class LiveResultsTests : IDisposable
         }
 
         void AssertCategoryText(string text) => Assert.Contains(
-            window.FindControl<ItemsControl>("ClassList")!.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == text);
+            window.FindControl<DataGrid>("ClassesGrid")!.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == text);
     }
 
     private static void OpenScoringDialog(MainWindow window)

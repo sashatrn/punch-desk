@@ -297,12 +297,13 @@ public sealed partial class EventStore
         return eventId;
     }
 
-    public void AddCourse(long eventId, string name, string controls)
+    public long AddCourse(long eventId, string name, string controls)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        InsertCourse(connection, eventId, name, ParseControls(controls), transaction, codesOnly: true);
+        var id = InsertCourse(connection, eventId, name, ParseControls(controls), transaction, codesOnly: true);
         transaction.Commit();
+        return id;
     }
 
     private long InsertCourse(SqliteConnection connection, long eventId, string name, IReadOnlyList<CourseControl> controls,
@@ -323,12 +324,13 @@ public sealed partial class EventStore
         return id;
     }
 
-    internal void CopyCourse(long eventId, long courseId, string name, string controls)
+    internal long CopyCourse(long eventId, long courseId, string name, string controls)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        InsertCourse(connection, eventId, name, ParseControls(controls), transaction, codesOnly: true, sourceId: courseId);
+        var id = InsertCourse(connection, eventId, name, ParseControls(controls), transaction, codesOnly: true, sourceId: courseId);
         transaction.Commit();
+        return id;
     }
 
     public void UpdateCourse(long eventId, long courseId, string name, string controls)
@@ -363,15 +365,16 @@ public sealed partial class EventStore
         WriteCoursePoints(connection, transaction, eventId, courseId, controls, courseId, codesOnly, stageId);
     }
 
-    public void AddClass(long eventId, string name, long courseId)
+    public long AddClass(long eventId, string name, long courseId)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        InsertClass(connection, eventId, name, courseId, transaction);
+        var id = InsertClass(connection, eventId, name, courseId, transaction);
         transaction.Commit();
+        return id;
     }
 
-    private void InsertClass(SqliteConnection connection, long eventId, string name, long courseId,
+    private long InsertClass(SqliteConnection connection, long eventId, string name, long courseId,
         SqliteTransaction transaction)
     {
         name = Required(name, "Введіть назву групи.");
@@ -384,6 +387,7 @@ public sealed partial class EventStore
         if (command.ExecuteScalar() is not long classId)
             throw new RegistrationException("Група з такою назвою вже є.");
         AssignStageCourse(connection, transaction, eventId, GetStageId(connection, transaction, eventId), classId, courseId);
+        return classId;
     }
 
     public void UpdateClass(long eventId, long classId, string name, long courseId) =>

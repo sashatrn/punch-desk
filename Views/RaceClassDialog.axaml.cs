@@ -15,11 +15,12 @@ public partial class RaceClassDialog : Window
 
     private readonly EventStore _store;
     private readonly long _eventId;
-    private readonly RaceClass _raceClass;
+    private readonly RaceClass? _raceClass;
     private readonly bool _copy;
     private readonly TeamScoring _teamScoring;
 
-    public RaceClassDialog(EventStore store, long eventId, RaceClass raceClass, bool copy = false, TeamScoring teamScoring = TeamScoring.None)
+    public RaceClassDialog(EventStore store, long eventId, RaceClass? raceClass = null, bool copy = false,
+        TeamScoring teamScoring = TeamScoring.None, long? defaultCourseId = null)
     {
         _store = store;
         _eventId = eventId;
@@ -29,12 +30,15 @@ public partial class RaceClassDialog : Window
         InitializeComponent();
 
         var courses = store.GetCourses(eventId);
-        Title = copy ? "Копія групи" : "Редагування групи";
-        SaveButton.Content = copy ? "Створити копію" : "Зберегти";
-        NameInput.Text = copy ? SetupCopyName.Suggest(raceClass.Name, store.GetClasses(eventId).Select(group => group.Name)) : raceClass.Name;
+        Title = raceClass is null ? "Нова група" : copy ? "Копія групи" : "Редагування групи";
+        SaveButton.Content = raceClass is null ? "Додати" : copy ? "Створити копію" : "Зберегти";
+        NameInput.Text = copy && raceClass is not null
+            ? SetupCopyName.Suggest(raceClass.Name, store.GetClasses(eventId).Select(group => group.Name)) : raceClass?.Name;
         CourseInput.ItemsSource = courses;
-        CourseInput.SelectedItem = courses.FirstOrDefault(course => course.Id == raceClass.CourseId);
-        if (!copy)
+        CourseInput.SelectedItem = raceClass is null
+            ? courses.FirstOrDefault(course => course.Id == defaultCourseId) ?? courses.FirstOrDefault()
+            : courses.FirstOrDefault(course => course.Id == raceClass.CourseId);
+        if (raceClass is not null && !copy)
         {
             var count = store.GetParticipantCount(eventId, raceClass.Id);
             Impact.Text = $"Зміна дистанції застосовується до всієї групи. Учасників: {count}.";
@@ -53,8 +57,10 @@ public partial class RaceClassDialog : Window
         Opened += (_, _) => NameInput.Focus();
     }
 
+    internal long? SavedClassId { get; private set; }
+
     private void CourseChanged(object? sender, SelectionChangedEventArgs e) =>
-        Impact.IsVisible = !_copy && CourseInput.SelectedItem is Course course && course.Id != _raceClass.CourseId;
+        Impact.IsVisible = !_copy && _raceClass is not null && CourseInput.SelectedItem is Course course && course.Id != _raceClass.CourseId;
 
     private void UpdateTeamCategoryHint()
     {
@@ -90,14 +96,15 @@ public partial class RaceClassDialog : Window
             if (CourseInput.SelectedItem is not Course course)
                 throw new RegistrationException("Виберіть дистанцію для групи.");
 
-            if (_copy)
-                _store.AddClass(_eventId, NameInput.Text ?? "", course.Id);
+            if (_raceClass is null || _copy)
+                SavedClassId = _store.AddClass(_eventId, NameInput.Text ?? "", course.Id);
             else
             {
                 if (TeamCategoryInput.SelectedIndex < 0)
                     throw new RegistrationException("Виберіть категорію командного заліку.");
 
                 _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id, Categories[TeamCategoryInput.SelectedIndex]);
+                SavedClassId = _raceClass.Id;
             }
             Close(true);
         }

@@ -21,7 +21,9 @@ public sealed record Course(long Id, string Name, string Controls)
     public string DisplayName => FormatDisplayName(Name, LengthMeters);
 
     internal static string FormatDisplayName(string name, double? lengthMeters) => lengthMeters is { } length
-        ? $"{name} · {(length / 1000).ToString("0.###", CultureInfo.GetCultureInfo("uk-UA"))} км" : name;
+        ? $"{name} · {FormatLength(length)}" : name;
+
+    internal static string FormatLength(double meters) => $"{(meters / 1000).ToString("0.###", CultureInfo.GetCultureInfo("uk-UA"))} км";
 
     private string[] GetControlNames() => ControlNames is null
         ? Controls.Split(' ', StringSplitOptions.RemoveEmptyEntries)

@@ -192,10 +192,9 @@ public partial class MainWindow : Window
             _participants = participants;
             ParticipantsGrid.SelectedIndex = -1;
             ResetReadouts(availability.HasReadouts, availability.HasSimulatedReadouts);
-            CourseName.Clear();
-            ControlCodes.Clear();
+            CoursesGrid.SelectedIndex = -1;
+            ClassesGrid.SelectedIndex = -1;
             CourseImportFeedback.IsVisible = false;
-            ClassName.Clear();
             ParticipantSearch.Clear();
             WithoutChip.IsChecked = false;
             ResetStartProtocol();
@@ -286,43 +285,11 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(ToggleNavigation, label);
     }
 
-    private void RefreshSetup(long eventId, long? selectedCourse = null) =>
-        UpdateSetup(_store.GetCourses(eventId), _store.GetClasses(eventId), selectedCourse);
-
-    private void UpdateSetup(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> classes, long? selectedCourse = null)
-    {
-        _courses = courses;
-        _classes = classes;
-        ClassCourse.ItemsSource = courses;
-        ClassCourse.SelectedItem = courses.FirstOrDefault(course => course.Id == selectedCourse) ?? courses.FirstOrDefault();
-        AddParticipantButton.IsEnabled = PasteButton.IsEnabled = _classes.Count > 0;
-        ParticipantsHint.Text = _classes.Count == 0
-            ? "Спочатку додайте групу й дистанцію."
-            : "Подвійне клацання відкриває клітинку для редагування. Enter зберігає зміну.";
-        UpdateSetupLists();
-    }
-
-    private void UpdateSetupLists()
-    {
-        var groupNames = _classes.ToLookup(group => group.CourseId, group => group.Name);
-        CourseList.ItemsSource = _courses.Select(course => new CourseListRow(course,
-            groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—")).ToArray();
-        RefreshClassList();
-    }
-
-    private void RefreshClassList()
-    {
-        var counts = _participants.ToLookup(row => row.ClassName, StringComparer.OrdinalIgnoreCase);
-        var method = _event?.TeamScoring ?? TeamScoring.None;
-        ClassTeamMethod.Text = $"Командний залік · {TeamResults.MethodLabel(method)}";
-        ClassList.ItemsSource = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method)).ToArray();
-    }
-
     private void RefreshParticipants(long eventId, long? select = null)
     {
         _participants = _store.GetParticipants(eventId);
         ApplyParticipantFilters(select);
-        UpdateSetupLists();
+        RefreshClassList();
     }
 
     private void ApplyParticipantFilters(long? select = null)
@@ -378,77 +345,6 @@ public partial class MainWindow : Window
             if (id.HasValue && _store.GetCompetitions().FirstOrDefault(item => item.Id == id.Value) is { } competition)
                 OpenCompetition(competition);
         });
-
-    private void CreateCourse(object? sender, RoutedEventArgs e)
-    {
-        if (_event is not { } race)
-            return;
-
-        Run(() =>
-        {
-            _store.AddCourse(race.Id, CourseName.Text ?? "", ControlCodes.Text ?? "");
-            CourseName.Clear();
-            ControlCodes.Clear();
-            RefreshSetup(race.Id);
-            CourseName.Focus();
-        });
-    }
-
-    private void CreateRaceClass(object? sender, RoutedEventArgs e)
-    {
-        if (_event is not { } race)
-            return;
-
-        Run(() =>
-        {
-            if (ClassCourse.SelectedItem is not Course course)
-                throw new RegistrationException("Спочатку створіть і виберіть дистанцію для групи.");
-
-            _store.AddClass(race.Id, ClassName.Text ?? "", course.Id);
-            ClassName.Clear();
-            RefreshSetup(race.Id, course.Id);
-            ClassName.Focus();
-        });
-    }
-
-    private async void EditCourse(object? sender, RoutedEventArgs e) => await ShowCourseDialog(sender, copy: false);
-
-    private async void CopyCourse(object? sender, RoutedEventArgs e) => await ShowCourseDialog(sender, copy: true);
-
-    private async Task ShowCourseDialog(object? sender, bool copy)
-    {
-        if (_event is not { } race || sender is not Button { Tag: Course course })
-            return;
-
-        await ShowRegistrationDialog(async () =>
-        {
-            var selectedCourse = (ClassCourse.SelectedItem as Course)?.Id;
-            var dialog = new CourseDialog(_store, race.Id, course, copy);
-            if (await dialog.ShowDialog<bool>(this))
-                RefreshSetup(race.Id, selectedCourse);
-        });
-    }
-
-    private async void EditRaceClass(object? sender, RoutedEventArgs e) => await ShowRaceClassDialog(sender, copy: false);
-
-    private async void CopyRaceClass(object? sender, RoutedEventArgs e) => await ShowRaceClassDialog(sender, copy: true);
-
-    private async Task ShowRaceClassDialog(object? sender, bool copy)
-    {
-        if (_event is not { } race || sender is not Button { Tag: RaceClass raceClass })
-            return;
-
-        await ShowRegistrationDialog(async () =>
-        {
-            var selectedCourse = (ClassCourse.SelectedItem as Course)?.Id;
-            var dialog = new RaceClassDialog(_store, race.Id, raceClass, copy, race.TeamScoring);
-            if (await dialog.ShowDialog<bool>(this))
-            {
-                RefreshSetup(race.Id, selectedCourse);
-                RefreshParticipants(race.Id);
-            }
-        });
-    }
 
     private async void CreateParticipant(object? sender, RoutedEventArgs e) => await OpenParticipantDialog();
 
@@ -604,35 +500,4 @@ public partial class MainWindow : Window
         Status.Text = message ?? "";
         Status.IsVisible = message is not null;
     }
-}
-
-internal sealed record CourseListRow(Course Course, string Groups);
-
-internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method)
-{
-    public string TeamCategoryText
-    {
-        get
-        {
-            var category = Group.TeamCategory;
-            var savedLabel = TeamResults.CategoryLabel(category);
-            if (category == TeamCategory.Excluded)
-                return $"{savedLabel} · Вручну";
-
-            var savedMethod = TeamResults.CategoryMethod(category);
-            if (Method == TeamScoring.None)
-                return category == TeamCategory.Automatic
-                    ? $"Автоматично · Пліч-о-пліч — {EffectiveLabel(TeamScoring.SideBySide)} · Військовий — {EffectiveLabel(TeamScoring.Military)}"
-                    : $"{TeamResults.MethodLabel(savedMethod)} · {savedLabel} · Вручну";
-            if (savedMethod == Method)
-                return $"{savedLabel} · Вручну";
-
-            var automatic = $"{EffectiveLabel(Method)} · Автоматично";
-            return category == TeamCategory.Automatic ? automatic
-                : $"{automatic} · Вручну для «{TeamResults.MethodLabel(savedMethod)}» — {savedLabel}";
-        }
-    }
-
-    private string EffectiveLabel(TeamScoring method) =>
-        TeamResults.CategoryLabel(TeamResults.ResolveCategory(method, Group.Name, Group.TeamCategory));
 }

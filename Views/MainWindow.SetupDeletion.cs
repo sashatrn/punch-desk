@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     private async void DeleteRaceClass(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
     {
-        if (_event is not { } competition || sender is not Button { Tag: RaceClass group })
+        if (_event is not { } competition || SelectedRaceClass is not { } group)
             return;
 
         var preview = _store.GetClassRemoval(competition.Id, group.Id);
@@ -37,12 +37,12 @@ public partial class MainWindow
 
         _store.DeleteClass(competition.Id, preview, destination);
         RefreshParticipants(competition.Id);
-        RefreshSetup(competition.Id, (ClassCourse.SelectedItem as Course)?.Id);
+        RefreshSetup(competition.Id, selectedClass: destination?.Id);
     });
 
     private async void DeleteCourse(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
     {
-        if (_event is not { } competition || sender is not Button { Tag: Course course })
+        if (_event is not { } competition || SelectedCourse is not { } course)
             return;
 
         var preview = _store.GetCourseRemoval(competition.Id, course.Id);
@@ -71,7 +71,7 @@ public partial class MainWindow
         }
 
         _store.DeleteCourse(competition.Id, preview, destination);
-        RefreshSetup(competition.Id, destination?.Id ?? (ClassCourse.SelectedItem as Course)?.Id);
+        RefreshSetup(competition.Id, selectedCourse: destination?.Id);
     });
 
     private async void DeleteControlPoint(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>

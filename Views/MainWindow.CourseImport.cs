@@ -42,7 +42,7 @@ public partial class MainWindow
                 var dialog = new CourseImportDialog(_store, competition, file.Name, courseFile);
                 if (await dialog.ShowDialog<CourseImportResult?>(this) is { } result && _event?.Id == competition.Id)
                 {
-                    RefreshSetup(competition.Id, (ClassCourse.SelectedItem as Course)?.Id);
+                    RefreshSetup(competition.Id);
                     var feedback = $"Додано дистанцій: {result.Added} · Замінено: {result.Replaced} · Додано груп: {result.GroupsAdded}";
                     if (result.GroupConflicts > 0)
                         feedback += $" · Збережено наявних прив’язок однойменних груп: {result.GroupConflicts}";
