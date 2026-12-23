@@ -141,6 +141,8 @@ public partial class MainWindow
         }
 
         var version = _readerTargetVersion;
+        var stageStore = _store;
+        var report = StageReport(competition);
         if (_siParticipantDialog is { AwaitingChip: true } dialog)
             return Request(fullReadout: false, _ =>
             {
@@ -165,17 +167,22 @@ public partial class MainWindow
         {
             if (result is null)
                 return;
-            var (id, isChipRented, participantId) = _store.RecordReadout(competition.Id, result);
+            var (id, isChipRented, participantId) = stageStore.RecordReadout(competition.Id, result);
             if (participantId is long registered)
-                QueueAutomaticReceipt(competition, id, registered, result.Chip);
+                QueueAutomaticReceipt(stageStore, report, id, registered, result.Chip);
             if (isChipRented && _readerPreferences is { RentalPromptEnabled: true, RentalPromptVolume: > 0 } settings)
                 _ = _playRentedChipPrompt(settings.RentalPromptVolume);
             try
             {
-                RefreshJournal(competition.Id, id);
-                if (ParticipantsPage.IsVisible)
-                    RefreshParticipantReadouts();
-                ShowSiFeedback($"Зчитано чип {chip} · КП {result.Punches.Count}");
+                if (ReferenceEquals(stageStore, _store))
+                {
+                    RefreshJournal(competition.Id, id);
+                    if (ParticipantsPage.IsVisible)
+                        RefreshParticipantReadouts();
+                    ShowSiFeedback($"Зчитано чип {chip} · КП {result.Punches.Count}");
+                }
+                else
+                    ShowSiFeedback($"Зчитку чипа {chip} збережено для «{report.DisplayName}».");
             }
             catch (SqliteException error)
             {
@@ -186,7 +193,8 @@ public partial class MainWindow
         SiScanRequest Request(bool fullReadout, Action<CardReadoutInput?> apply) =>
             new(fullReadout, async result => await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (token.IsCancellationRequested || _event?.Id != competition.Id || version != _readerTargetVersion)
+                if (token.IsCancellationRequested || _event?.Id != competition.Id ||
+                    (version != _readerTargetVersion && (!fullReadout || ReferenceEquals(stageStore, _store))))
                 {
                     if (!token.IsCancellationRequested)
                         ShowSiFeedback("Призначення зчитки змінилося. Вставте чип знову.", error: true);

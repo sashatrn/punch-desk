@@ -69,8 +69,8 @@ public sealed partial class EventStore
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var existing = Command(connection, """
-            SELECT EXISTS(SELECT 1 FROM card_readouts WHERE competition_id = $event)
-            """, ("$event", eventId));
+            SELECT EXISTS(SELECT 1 FROM card_readouts WHERE competition_id = $event AND stage_id = $stage)
+            """, ("$event", eventId), ("$stage", GetStageId(connection, transaction, eventId)));
         existing.Transaction = transaction;
         if (existing.ExecuteScalar() is 1L)
             throw new RegistrationException("Симуляцію можна запустити лише з порожнім журналом.");
@@ -90,9 +90,9 @@ public sealed partial class EventStore
         using var activeRun = Command(connection, """
             SELECT EXISTS(
                 SELECT 1 FROM simulated_readouts s JOIN card_readouts r ON r.id = s.readout_id
-                WHERE r.competition_id = $event AND s.run_id = $run
+                WHERE r.competition_id = $event AND r.stage_id = $stage AND s.run_id = $run
             )
-            """, ("$event", eventId), ("$run", runId.ToString("D")));
+            """, ("$event", eventId), ("$run", runId.ToString("D")), ("$stage", GetStageId(connection, transaction, eventId)));
         activeRun.Transaction = transaction;
         if (activeRun.ExecuteScalar() is 0L)
             throw new RegistrationException("Цей запуск симуляції вже відкочено або він належить іншому змаганню.");
@@ -108,9 +108,9 @@ public sealed partial class EventStore
         using var connection = Open();
         using var command = Command(connection, """
             DELETE FROM card_readouts
-            WHERE competition_id = $event AND EXISTS (SELECT 1 FROM simulated_readouts WHERE readout_id = card_readouts.id)
+            WHERE competition_id = $event AND stage_id = $stage AND EXISTS (SELECT 1 FROM simulated_readouts WHERE readout_id = card_readouts.id)
                 AND EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
-            """, ("$event", eventId));
+            """, ("$event", eventId), ("$stage", GetStageId(connection, null, eventId)));
         var deleted = command.ExecuteNonQuery();
         if (deleted > 0)
             NotifyResultsChanged(eventId);
@@ -119,15 +119,15 @@ public sealed partial class EventStore
 
     internal (bool HasReadouts, bool HasSimulatedReadouts, bool HasCurrentRun) GetSimulationAvailability(
         long eventId, Guid? runId = null) => Read("""
-            SELECT EXISTS(SELECT 1 FROM card_readouts WHERE competition_id = $event),
+            SELECT EXISTS(SELECT 1 FROM card_readouts WHERE competition_id = $event AND stage_id = $stage),
                    EXISTS(SELECT 1 FROM card_readouts r
-                          JOIN simulated_readouts s ON s.readout_id = r.id WHERE r.competition_id = $event),
+                          JOIN simulated_readouts s ON s.readout_id = r.id WHERE r.competition_id = $event AND r.stage_id = $stage),
                    EXISTS(SELECT 1 FROM simulated_readouts s
-                          JOIN card_readouts r ON r.id = s.readout_id WHERE s.run_id = $run AND r.competition_id = $event)
+                          JOIN card_readouts r ON r.id = s.readout_id WHERE s.run_id = $run AND r.competition_id = $event AND r.stage_id = $stage)
             """, row => (row.GetBoolean(0), row.GetBoolean(1), row.GetBoolean(2)),
-            ("$event", eventId), ("$run", runId?.ToString("D")))[0];
+            ("$event", eventId), ("$run", runId?.ToString("D")), StageParameter(eventId))[0];
 
-    private static long InsertSimulatedReadout(SqliteConnection connection, SqliteTransaction transaction,
+    private long InsertSimulatedReadout(SqliteConnection connection, SqliteTransaction transaction,
         long eventId, Guid runId, CardReadoutInput input, bool useUnregisteredChip)
     {
         if (useUnregisteredChip)
@@ -159,14 +159,14 @@ public sealed partial class EventStore
             : throw new RegistrationException("Не вдалося підібрати вільний номер для тестового чипа.");
     }
 
-    private static (long Id, bool IsChipRented, long? ParticipantId) InsertReadout(SqliteConnection connection, SqliteTransaction transaction,
+    private (long Id, bool IsChipRented, long? ParticipantId) InsertReadout(SqliteConnection connection, SqliteTransaction transaction,
         long eventId, CardReadoutInput input)
     {
         var punches = input.Punches.ToArray();
         if (input.Chip <= 0 || punches.Any(punch => punch.Code <= 0))
             throw new RegistrationException("Номер чипа й коди КП мають бути додатними числами.");
 
-        var stageId = GetFirstStageId(connection, transaction, eventId);
+        var stageId = GetStageId(connection, transaction, eventId);
         using var readout = Command(connection, """
             INSERT INTO card_readouts(competition_id, participant_id, chip, received_at, start_at, finish_at, chip_rented, stage_id)
             SELECT $event, p.id, $chip, $received, $start, $finish, COALESCE(p.chip_rented, 0), $stage
@@ -218,13 +218,14 @@ public sealed partial class EventStore
             : participantId.HasValue ? " AND r.participant_id = $participant" : "";
         return Read($"""
             SELECT r.id, r.chip, r.received_at, r.start_at, r.finish_at, r.participant_id,
-                   p.family_name || ' ' || p.given_name, g.name, g.course_id,
+                   p.family_name || ' ' || p.given_name, g.name, sc.course_id,
                    (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id, r.chip_rented, r.is_deleted
             FROM card_readouts r
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
             LEFT JOIN race_classes g ON g.id = p.class_id AND g.competition_id = r.competition_id
+            LEFT JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
             LEFT JOIN simulated_readouts s ON s.readout_id = r.id
-            WHERE r.competition_id = $event{filter} AND ($includeDeleted OR r.is_deleted = 0)
+            WHERE r.competition_id = $event AND r.stage_id = $stage{filter} AND ($includeDeleted OR r.is_deleted = 0)
             ORDER BY r.received_at DESC, r.id DESC
             """, row => new CardReadout(row.GetInt64(0), row.GetInt32(1), ReadTimestamp(row, 2)!.Value,
                 ReadTimestamp(row, 3), ReadTimestamp(row, 4), row.IsDBNull(5) ? null : row.GetInt64(5),
@@ -235,7 +236,7 @@ public sealed partial class EventStore
                 IsChipRented = row.GetBoolean(11),
                 IsDeleted = row.GetBoolean(12)
             },
-            ("$event", eventId), ("$participant", participantId), ("$includeDeleted", includeDeleted), ("$readout", readoutId));
+            ("$event", eventId), ("$participant", participantId), ("$includeDeleted", includeDeleted), ("$readout", readoutId), StageParameter(eventId));
     }
 
     internal void SetReadoutDeleted(long eventId, long readoutId, bool deleted)
@@ -243,19 +244,38 @@ public sealed partial class EventStore
         using var connection = Open();
         using var command = Command(connection, """
             UPDATE card_readouts SET is_deleted = $deleted
-            WHERE competition_id = $event AND id = $readout AND is_deleted <> $deleted
-            """, ("$event", eventId), ("$readout", readoutId), ("$deleted", deleted));
+            WHERE competition_id = $event AND stage_id = $stage AND id = $readout AND is_deleted <> $deleted
+            """, ("$event", eventId), ("$readout", readoutId), ("$deleted", deleted), ("$stage", GetStageId(connection, null, eventId)));
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Стан зчитки вже змінився або запису немає в журналі.");
+        NotifyResultsChanged(eventId);
+    }
+
+    internal void MoveReadoutToStage(long eventId, long readoutId, long destinationId)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var sourceId = GetStageId(connection, transaction, eventId);
+        using var move = Command(connection, """
+            UPDATE card_readouts SET stage_id = $destination
+            WHERE id = $readout AND competition_id = $event AND stage_id = $source AND is_deleted = 0
+                AND NOT EXISTS (SELECT 1 FROM simulated_readouts WHERE readout_id = $readout)
+                AND EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
+                AND EXISTS (SELECT 1 FROM competition_stages WHERE id = $destination AND competition_id = $event AND id <> $source)
+            """, ("$event", eventId), ("$readout", readoutId), ("$source", sourceId), ("$destination", destinationId));
+        move.Transaction = transaction;
+        if (move.ExecuteNonQuery() != 1)
+            throw new RegistrationException("Не вдалося перенести зчитку. Перевірте її стан і виберіть інший етап цього змагання.");
+        transaction.Commit();
         NotifyResultsChanged(eventId);
     }
 
     public IReadOnlyList<CardPunch> GetReadoutPunches(long eventId, long readoutId) => Read("""
         SELECT p.code, p.punched_at
         FROM card_punches p JOIN card_readouts r ON r.id = p.readout_id
-        WHERE r.competition_id = $event AND r.id = $readout
+        WHERE r.competition_id = $event AND r.stage_id = $stage AND r.id = $readout
         ORDER BY p.position
-        """, row => new CardPunch(row.GetInt32(0), ReadTimestamp(row, 1)), ("$event", eventId), ("$readout", readoutId));
+        """, row => new CardPunch(row.GetInt32(0), ReadTimestamp(row, 1)), ("$event", eventId), ("$readout", readoutId), StageParameter(eventId));
 
     public void LinkReadout(long eventId, long readoutId, long participantId)
     {
@@ -292,28 +312,28 @@ public sealed partial class EventStore
         NotifyResultsChanged(eventId);
     }
 
-    private static int GetUnlinkedReadoutChip(SqliteConnection connection, SqliteTransaction transaction,
+    private int GetUnlinkedReadoutChip(SqliteConnection connection, SqliteTransaction transaction,
         long eventId, long readoutId)
     {
         using var query = Command(connection, """
             SELECT chip FROM card_readouts
-            WHERE competition_id = $event AND id = $readout AND participant_id IS NULL AND is_deleted = 0
-            """, ("$event", eventId), ("$readout", readoutId));
+            WHERE competition_id = $event AND stage_id = $stage AND id = $readout AND participant_id IS NULL AND is_deleted = 0
+            """, ("$event", eventId), ("$readout", readoutId), ("$stage", GetStageId(connection, transaction, eventId)));
         query.Transaction = transaction;
         return query.ExecuteScalar() is long chip ? (int)chip
             : throw new RegistrationException("Цю зчитку вже прив’язано, видалено або її немає в журналі.");
     }
 
-    private static void LinkReadout(SqliteConnection connection, SqliteTransaction? transaction,
+    private void LinkReadout(SqliteConnection connection, SqliteTransaction? transaction,
         long eventId, long readoutId, long participantId)
     {
         using var command = Command(connection, """
             UPDATE card_readouts SET participant_id = $participant, chip_rented = (
                 SELECT chip_rented FROM participants WHERE competition_id = $event AND id = $participant)
-            WHERE competition_id = $event AND id = $readout AND participant_id IS NULL AND is_deleted = 0
+            WHERE competition_id = $event AND stage_id = $stage AND id = $readout AND participant_id IS NULL AND is_deleted = 0
                 AND EXISTS (SELECT 1 FROM participants
                     WHERE competition_id = $event AND id = $participant AND chip = card_readouts.chip)
-            """, ("$event", eventId), ("$readout", readoutId), ("$participant", participantId));
+            """, ("$event", eventId), ("$readout", readoutId), ("$participant", participantId), ("$stage", GetStageId(connection, transaction, eventId)));
         command.Transaction = transaction;
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Не вдалося прив’язати зчитування. Перевірте, кому в цьому змаганні призначено чип.");

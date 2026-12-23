@@ -107,9 +107,10 @@ public sealed partial class EventStore
         InitializeParticipantArchive(connection, transaction);
         InitializeCompetitionTrash(connection, transaction);
         InitializeCourseLength(connection, transaction);
-        InitializeControlPoints(connection, transaction);
         InitializeStages(connection, transaction);
+        InitializeControlPoints(connection, transaction);
         transaction.Commit();
+        UpgradeStageBindings(connection);
     }
 
     private static void InitializeChipRental(SqliteConnection connection, SqliteTransaction transaction)
@@ -196,8 +197,11 @@ public sealed partial class EventStore
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
-        "SELECT id, name, controls, control_names, length_meters FROM course_sequences WHERE competition_id = $event ORDER BY name",
-        row => ReadCourse(row, 0), ("$event", eventId));
+        """
+        SELECT s.id, s.name, s.controls, s.control_names, s.length_meters
+        FROM course_sequences s JOIN courses c ON c.id = s.id
+        WHERE s.competition_id = $event AND c.stage_id = $stage ORDER BY s.name
+        """, row => ReadCourse(row, 0), ("$event", eventId), StageParameter(eventId));
 
     private static Course ReadCourse(SqliteDataReader row, int start)
     {
@@ -213,10 +217,11 @@ public sealed partial class EventStore
     }
 
     public IReadOnlyList<RaceClass> GetClasses(long eventId) => Read("""
-        SELECT c.id, c.name, d.id, d.name, c.team_category FROM race_classes c
-        JOIN courses d ON d.id = c.course_id
+        SELECT c.id, c.name, COALESCE(d.id, 0), COALESCE(d.name, '—'), c.team_category FROM race_classes c
+        LEFT JOIN stage_group_courses sc ON sc.class_id = c.id AND sc.stage_id = $stage
+        LEFT JOIN courses d ON d.id = sc.course_id
         WHERE c.competition_id = $event ORDER BY c.name
-        """, ReadRaceClass, ("$event", eventId));
+        """, ReadRaceClass, ("$event", eventId), StageParameter(eventId));
 
     private static RaceClass ReadRaceClass(SqliteDataReader row) => new(row.GetInt64(0), row.GetString(1), row.GetInt64(2), row.GetString(3))
     {
@@ -297,21 +302,21 @@ public sealed partial class EventStore
         transaction.Commit();
     }
 
-    private static long InsertCourse(SqliteConnection connection, long eventId, string name, IReadOnlyList<CourseControl> controls,
+    private long InsertCourse(SqliteConnection connection, long eventId, string name, IReadOnlyList<CourseControl> controls,
         SqliteTransaction transaction, bool codesOnly = false, long? sourceId = null, double? lengthMeters = null)
     {
         name = Required(name, "Введіть назву дистанції.");
-        var stageId = GetFirstStageId(connection, transaction, eventId);
+        var stageId = GetStageId(connection, transaction, eventId);
         if (sourceId is { } source)
             lengthMeters ??= GetMatchingCourseLength(connection, transaction, eventId, source, controls);
         using var command = Command(connection, """
             INSERT INTO courses(competition_id, name, length_meters, stage_id) VALUES ($event, $name, $length, $stage)
-            ON CONFLICT(competition_id, name) DO NOTHING
+            ON CONFLICT(stage_id, name) DO NOTHING
             RETURNING id
             """, ("$event", eventId), ("$name", name), ("$length", lengthMeters), ("$stage", stageId));
         command.Transaction = transaction;
         var id = (long?)command.ExecuteScalar() ?? throw new RegistrationException("Дистанція з такою назвою вже є.");
-        WriteCoursePoints(connection, transaction, eventId, id, controls, sourceId, codesOnly);
+        WriteCoursePoints(connection, transaction, eventId, id, controls, sourceId, codesOnly, stageId);
         return id;
     }
 
@@ -332,15 +337,16 @@ public sealed partial class EventStore
         NotifyResultsChanged(eventId);
     }
 
-    private static void UpdateCourse(SqliteConnection connection, long eventId, long courseId, string name, IReadOnlyList<CourseControl> controls,
+    private void UpdateCourse(SqliteConnection connection, long eventId, long courseId, string name, IReadOnlyList<CourseControl> controls,
         SqliteTransaction transaction, bool codesOnly = false, double? lengthMeters = null)
     {
         name = Required(name, "Введіть назву дистанції.");
+        var stageId = GetStageId(connection, transaction, eventId);
         lengthMeters ??= GetMatchingCourseLength(connection, transaction, eventId, courseId, controls);
         using var command = Command(connection, """
             UPDATE courses SET name = $name, length_meters = $length
-            WHERE competition_id = $event AND id = $course
-            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$length", lengthMeters));
+            WHERE competition_id = $event AND id = $course AND stage_id = $stage
+            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$length", lengthMeters), ("$stage", stageId));
         command.Transaction = transaction;
         try
         {
@@ -351,27 +357,30 @@ public sealed partial class EventStore
         {
             throw new RegistrationException("Дистанція з такою назвою вже є.");
         }
-        WriteCoursePoints(connection, transaction, eventId, courseId, controls, courseId, codesOnly);
+        WriteCoursePoints(connection, transaction, eventId, courseId, controls, courseId, codesOnly, stageId);
     }
 
     public void AddClass(long eventId, string name, long courseId)
     {
         using var connection = Open();
-        InsertClass(connection, eventId, name, courseId);
+        using var transaction = connection.BeginTransaction();
+        InsertClass(connection, eventId, name, courseId, transaction);
+        transaction.Commit();
     }
 
-    private static void InsertClass(SqliteConnection connection, long eventId, string name, long courseId,
-        SqliteTransaction? transaction = null)
+    private void InsertClass(SqliteConnection connection, long eventId, string name, long courseId,
+        SqliteTransaction transaction)
     {
         name = Required(name, "Введіть назву групи.");
         using var command = Command(connection, """
-            INSERT INTO race_classes(competition_id, name, course_id)
-            SELECT $event, $name, id FROM courses WHERE id = $course AND competition_id = $event
+            INSERT INTO race_classes(competition_id, name) VALUES ($event, $name)
             ON CONFLICT(competition_id, name) DO NOTHING
-            """, ("$event", eventId), ("$name", name), ("$course", courseId));
+            RETURNING id
+            """, ("$event", eventId), ("$name", name));
         command.Transaction = transaction;
-        if (command.ExecuteNonQuery() == 0)
-            throw new RegistrationException("Виберіть дистанцію цього змагання та унікальну назву групи.");
+        if (command.ExecuteScalar() is not long classId)
+            throw new RegistrationException("Група з такою назвою вже є.");
+        AssignStageCourse(connection, transaction, eventId, GetStageId(connection, transaction, eventId), classId, courseId);
     }
 
     public void UpdateClass(long eventId, long classId, string name, long courseId) =>
@@ -381,11 +390,12 @@ public sealed partial class EventStore
     {
         name = Required(name, "Введіть назву групи.");
         using var connection = Open();
+        using var transaction = connection.BeginTransaction();
         using var command = Command(connection, """
-            UPDATE race_classes SET name = $name, course_id = $course, team_category = COALESCE($category, team_category)
+            UPDATE race_classes SET name = $name, team_category = COALESCE($category, team_category)
             WHERE competition_id = $event AND id = $class
-                AND EXISTS (SELECT 1 FROM courses WHERE competition_id = $event AND id = $course)
-            """, ("$event", eventId), ("$class", classId), ("$name", name), ("$course", courseId), ("$category", (int?)teamCategory));
+            """, ("$event", eventId), ("$class", classId), ("$name", name), ("$category", (int?)teamCategory));
+        command.Transaction = transaction;
         try
         {
             if (command.ExecuteNonQuery() == 0)
@@ -395,7 +405,21 @@ public sealed partial class EventStore
         {
             throw new RegistrationException("Група з такою назвою вже є.");
         }
+        AssignStageCourse(connection, transaction, eventId, GetStageId(connection, transaction, eventId), classId, courseId);
+        transaction.Commit();
         NotifyResultsChanged(eventId);
+    }
+
+    private static void AssignStageCourse(SqliteConnection connection, SqliteTransaction transaction, long eventId, long stageId, long classId, long courseId)
+    {
+        using var assign = Command(connection, """
+            INSERT INTO stage_group_courses(competition_id, stage_id, class_id, course_id)
+            SELECT $event, $stage, $class, id FROM courses WHERE id = $course AND competition_id = $event AND stage_id = $stage
+            ON CONFLICT(stage_id, class_id) DO UPDATE SET course_id = excluded.course_id
+            """, ("$event", eventId), ("$stage", stageId), ("$class", classId), ("$course", courseId));
+        assign.Transaction = transaction;
+        if (assign.ExecuteNonQuery() != 1)
+            throw new RegistrationException("Виберіть дистанцію цього етапу.");
     }
 
     public void AddParticipants(long eventId, IReadOnlyList<ParticipantRow> rows) =>

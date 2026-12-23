@@ -38,7 +38,7 @@ public sealed partial class EventStore
         if (current.Entries.FirstOrDefault(entry => entry.ParticipantId == expected.ParticipantId) != expected)
             throw new RegistrationException("Дані учасника змінилися. Відкрийте стартовий протокол знову.");
 
-        var stageId = GetFirstStageId(connection, transaction, eventId);
+        var stageId = GetStageId(connection, transaction, eventId);
         WriteParticipantStarts(connection, transaction, stageId, [new(expected.ParticipantId, time)]);
         transaction.Commit();
     }
@@ -65,13 +65,13 @@ public sealed partial class EventStore
         if (participantIds.Count != assignments.Count || !participantIds.SetEquals(selected.Select(entry => entry.ParticipantId)))
             throw new RegistrationException("Стартовий протокол має містити по одному часу для кожного учасника вибраних груп.");
 
-        var stageId = GetFirstStageId(connection, transaction, current.EventId);
+        var stageId = GetStageId(connection, transaction, current.EventId);
         WriteParticipantStarts(connection, transaction, stageId, assignments);
         SaveStartGroupMinimumIntervals(connection, transaction, current.EventId, stageId, groupIds, minimumGroupIntervalSeconds);
         using var preferences = Command(connection, """
             INSERT INTO start_protocol_preferences(competition_id, parallel_limit, separate_shared_first_control, stage_id)
             VALUES ($event, $limit, $separate, $stage)
-            ON CONFLICT(competition_id) DO UPDATE SET parallel_limit = excluded.parallel_limit,
+            ON CONFLICT(stage_id) DO UPDATE SET parallel_limit = excluded.parallel_limit,
                 separate_shared_first_control = excluded.separate_shared_first_control
             """, ("$event", current.EventId), ("$limit", parallelLimit), ("$separate", separateSharedFirstControl ? 1 : 0), ("$stage", stageId));
         preferences.Transaction = transaction;
@@ -89,14 +89,11 @@ public sealed partial class EventStore
     {
         using var save = Command(connection, minimumSeconds.HasValue ? """
             INSERT INTO start_group_minimum_intervals(competition_id, class_id, minimum_seconds, stage_id) VALUES ($event, $class, $minimum, $stage)
-            ON CONFLICT(competition_id, class_id) DO UPDATE SET minimum_seconds = excluded.minimum_seconds
-            """ : "DELETE FROM start_group_minimum_intervals WHERE competition_id = $event AND class_id = $class", ("$event", eventId));
+            ON CONFLICT(stage_id, class_id) DO UPDATE SET minimum_seconds = excluded.minimum_seconds
+            """ : "DELETE FROM start_group_minimum_intervals WHERE competition_id = $event AND stage_id = $stage AND class_id = $class", ("$event", eventId), ("$stage", stageId));
         save.Transaction = transaction;
         if (minimumSeconds is { } minimum)
-        {
             save.Parameters.AddWithValue("$minimum", minimum);
-            save.Parameters.AddWithValue("$stage", stageId);
-        }
         var classId = save.Parameters.Add("$class", SqliteType.Integer);
         foreach (var groupId in groupIds)
         {
@@ -110,7 +107,7 @@ public sealed partial class EventStore
     {
         using var save = Command(connection, """
             INSERT INTO participant_starts(participant_id, start_second, stage_id) VALUES ($participant, $second, $stage)
-            ON CONFLICT(participant_id) DO UPDATE SET start_second = excluded.start_second
+            ON CONFLICT(stage_id, participant_id) DO UPDATE SET start_second = excluded.start_second
             """, ("$stage", stageId));
         save.Transaction = transaction;
         var id = save.Parameters.Add("$participant", SqliteType.Integer);
@@ -126,7 +123,7 @@ public sealed partial class EventStore
     private static void SaveStartGroupPriority(SqliteConnection connection, SqliteTransaction transaction, long eventId, long stageId,
         IReadOnlyList<long> groupPriority)
     {
-        using var clear = Command(connection, "DELETE FROM start_group_priorities WHERE competition_id = $event", ("$event", eventId));
+        using var clear = Command(connection, "DELETE FROM start_group_priorities WHERE competition_id = $event AND stage_id = $stage", ("$event", eventId), ("$stage", stageId));
         clear.Transaction = transaction;
         clear.ExecuteNonQuery();
 
@@ -144,13 +141,14 @@ public sealed partial class EventStore
         }
     }
 
-    private static StartProtocol ReadStartProtocol(SqliteConnection connection, SqliteTransaction transaction, long eventId)
+    private StartProtocol ReadStartProtocol(SqliteConnection connection, SqliteTransaction transaction, long eventId)
     {
+        var stageId = GetStageId(connection, transaction, eventId);
         var parallelLimit = 2;
         var separateSharedFirstControl = true;
         using (var preferences = Command(connection, """
-            SELECT parallel_limit, separate_shared_first_control FROM start_protocol_preferences WHERE competition_id = $event
-            """, ("$event", eventId)))
+            SELECT parallel_limit, separate_shared_first_control FROM start_protocol_preferences WHERE competition_id = $event AND stage_id = $stage
+            """, ("$event", eventId), ("$stage", stageId)))
         {
             preferences.Transaction = transaction;
             using var settings = preferences.ExecuteReader();
@@ -163,7 +161,7 @@ public sealed partial class EventStore
 
         var groupPriority = new List<long>();
         using (var priority = Command(connection,
-            "SELECT class_id FROM start_group_priorities WHERE competition_id = $event ORDER BY position", ("$event", eventId)))
+            "SELECT class_id FROM start_group_priorities WHERE competition_id = $event AND stage_id = $stage ORDER BY position", ("$event", eventId), ("$stage", stageId)))
         {
             priority.Transaction = transaction;
             using var ranks = priority.ExecuteReader();
@@ -173,7 +171,7 @@ public sealed partial class EventStore
 
         var groupMinimumIntervals = new Dictionary<long, int>();
         using (var intervals = Command(connection,
-            "SELECT class_id, minimum_seconds FROM start_group_minimum_intervals WHERE competition_id = $event", ("$event", eventId)))
+            "SELECT class_id, minimum_seconds FROM start_group_minimum_intervals WHERE competition_id = $event AND stage_id = $stage", ("$event", eventId), ("$stage", stageId)))
         {
             intervals.Transaction = transaction;
             using var rules = intervals.ExecuteReader();
@@ -182,17 +180,19 @@ public sealed partial class EventStore
         }
 
         using var command = Command(connection, """
-            SELECT p.id, g.id, g.name, g.course_id, first.point_id, kp.station_code,
+            SELECT p.id, g.id, g.name, c.id, first.point_id, kp.station_code,
                    p.family_name, p.given_name, p.club, draw.start_second, c.name, p.chip, c.length_meters
             FROM participants p
             JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
-            JOIN courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
-            LEFT JOIN course_points first ON first.course_id = g.course_id AND first.position = 0
+            JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage
+            JOIN courses c ON c.id = sc.course_id AND c.competition_id = g.competition_id
+            LEFT JOIN course_points first ON first.course_id = c.id AND first.position = 0
             LEFT JOIN control_points kp ON kp.id = first.point_id
-            LEFT JOIN participant_starts draw ON draw.participant_id = p.id
+            LEFT JOIN participant_starts draw ON draw.participant_id = p.id AND draw.stage_id = $stage
             WHERE p.competition_id = $event AND p.is_archived = 0
+                AND NOT EXISTS (SELECT 1 FROM stage_participant_exclusions e WHERE e.stage_id = $stage AND e.participant_id = p.id)
             ORDER BY g.name, p.family_name, p.given_name, p.id
-            """, ("$event", eventId));
+            """, ("$event", eventId), ("$stage", stageId));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();
         var entries = new List<StartProtocolEntry>();

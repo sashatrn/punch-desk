@@ -13,10 +13,11 @@ public sealed partial class EventStore
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        var stageId = GetStageId(connection, transaction, eventId);
         using var otherReadouts = Command(connection, """
             SELECT id FROM card_readouts
-            WHERE competition_id = $event AND participant_id = $participant AND chip = $chip AND is_deleted = 0
-            """, ("$event", eventId), ("$participant", other.Id), ("$chip", otherChip));
+            WHERE competition_id = $event AND stage_id = $stage AND participant_id = $participant AND chip = $chip AND is_deleted = 0
+            """, ("$event", eventId), ("$participant", other.Id), ("$chip", otherChip), ("$stage", stageId));
         otherReadouts.Transaction = transaction;
         var currentOtherReadouts = new HashSet<long>();
         using (var rows = otherReadouts.ExecuteReader())
@@ -39,21 +40,21 @@ public sealed partial class EventStore
 
         AssignChip(connection, transaction, eventId, other.Id, otherChip, first.Chip);
         AssignChip(connection, transaction, eventId, firstOwner, null, otherChip);
-        MoveReadout(connection, transaction, eventId, first.Id, first.Chip, firstOwner, other.Id);
+        MoveReadout(connection, transaction, eventId, stageId, first.Id, first.Chip, firstOwner, other.Id);
         if (secondReadoutId is long second)
-            MoveReadout(connection, transaction, eventId, second, otherChip, other.Id, firstOwner);
+            MoveReadout(connection, transaction, eventId, stageId, second, otherChip, other.Id, firstOwner);
 
         transaction.Commit();
         NotifyResultsChanged(eventId);
     }
 
     private static void MoveReadout(SqliteConnection connection, SqliteTransaction transaction,
-        long eventId, long readoutId, int chip, long from, long to)
+        long eventId, long stageId, long readoutId, int chip, long from, long to)
     {
         using var command = Command(connection, """
             UPDATE card_readouts SET participant_id = $to
-            WHERE competition_id = $event AND id = $readout AND chip = $chip AND participant_id = $from AND is_deleted = 0
-            """, ("$event", eventId), ("$readout", readoutId), ("$chip", chip), ("$from", from), ("$to", to));
+            WHERE competition_id = $event AND stage_id = $stage AND id = $readout AND chip = $chip AND participant_id = $from AND is_deleted = 0
+            """, ("$event", eventId), ("$readout", readoutId), ("$chip", chip), ("$from", from), ("$to", to), ("$stage", stageId));
         command.Transaction = transaction;
         if (command.ExecuteNonQuery() != 1)
             throw new RegistrationException("Вибрана зчитка змінилася. Відкрийте обмін ще раз.");

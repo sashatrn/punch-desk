@@ -4,9 +4,14 @@ namespace PunchDesk.Data;
 
 public sealed partial class EventStore
 {
-    internal event Action<long>? ResultsChanged;
+    private event Action<long>? _resultsChanged;
+    internal event Action<long>? ResultsChanged
+    {
+        add => (_root ?? this)._resultsChanged += value;
+        remove => (_root ?? this)._resultsChanged -= value;
+    }
 
-    private void NotifyResultsChanged(long eventId) => ResultsChanged?.Invoke(eventId);
+    private void NotifyResultsChanged(long eventId) => (_root ?? this)._resultsChanged?.Invoke(eventId);
 
     private static void InitializeResults(SqliteConnection connection, SqliteTransaction transaction)
     {
@@ -104,6 +109,18 @@ public sealed partial class EventStore
                 competition = ReadCompetition(reader);
             }
 
+            var stageId = GetStageId(connection, transaction, eventId);
+            using (var stage = Command(connection, """
+                SELECT id, competition_id, stage_number, name, race_date FROM competition_stages
+                WHERE id = $stage AND (SELECT COUNT(*) FROM competition_stages WHERE competition_id = $event) > 1
+                """, ("$stage", stageId), ("$event", eventId)))
+            {
+                stage.Transaction = transaction;
+                using var row = stage.ExecuteReader();
+                if (row.Read())
+                    competition = ReadStage(row).ReportCompetition(competition);
+            }
+
             using var command = Command(connection, """
                 WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
                 SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
@@ -112,15 +129,17 @@ public sealed partial class EventStore
                 FROM card_readouts r
                 JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
                 JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
-                JOIN event_courses c ON c.id = g.course_id AND c.competition_id = g.competition_id
+                JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
+                JOIN event_courses c ON c.id = sc.course_id AND c.competition_id = g.competition_id
                 LEFT JOIN simulated_readouts s ON s.readout_id = r.id
                 LEFT JOIN card_punches punch ON punch.readout_id = r.id
-                WHERE r.competition_id = $event AND r.is_deleted = 0 AND p.is_archived = 0
+                WHERE r.competition_id = $event AND r.stage_id = $stage AND r.is_deleted = 0 AND p.is_archived = 0
+                    AND NOT EXISTS (SELECT 1 FROM stage_participant_exclusions e WHERE e.stage_id = $stage AND e.participant_id = p.id)
                     AND ($participant IS NULL OR g.id = (
                         SELECT class_id FROM participants WHERE competition_id = $event AND id = $participant AND is_archived = 0
                     ))
                 ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
-                """, ("$event", eventId), ("$participant", participantId));
+                """, ("$event", eventId), ("$participant", participantId), ("$stage", stageId));
             command.Transaction = transaction;
             using var rows = command.ExecuteReader();
             ResultReadout? readout = null;

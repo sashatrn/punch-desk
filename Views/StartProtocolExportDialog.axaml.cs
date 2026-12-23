@@ -11,16 +11,18 @@ public partial class StartProtocolExportDialog : Window
     private readonly Competition _competition;
     private readonly StartProtocol _protocol;
     private readonly Func<DirectoryInfo> _previewRoot;
+    private readonly string _dateFileLabel;
     private readonly Dictionary<StartProtocolFormat, byte[]> _pdfs = [];
     private readonly Dictionary<StartProtocolFormat, string> _previewPaths = [];
     private DirectoryInfo? _previewFolder;
     private bool _busy;
 
-    internal StartProtocolExportDialog(Competition competition, StartProtocol protocol, Func<DirectoryInfo> previewRoot)
+    internal StartProtocolExportDialog(Competition competition, StartProtocol protocol, Func<DirectoryInfo> previewRoot, string? dateFileLabel = null)
     {
         _competition = competition;
         _protocol = protocol;
         _previewRoot = previewRoot;
+        _dateFileLabel = dateFileLabel ?? $"{competition.Date:yyyy-MM-dd}";
         InitializeComponent();
 
         Summary.Text = $"Учасників: {protocol.Entries.Count} · Без стартового часу: {protocol.Entries.Count(entry => !entry.Time.HasValue)}";
@@ -127,7 +129,7 @@ public partial class StartProtocolExportDialog : Window
         return pdf;
     }
 
-    private string FileStem(StartProtocolFormat format) => $"Стартовий протокол - {StartProtocolPdf.Label(format)} {_competition.Date:yyyy-MM-dd}";
+    private string FileStem(StartProtocolFormat format) => $"Стартовий протокол - {StartProtocolPdf.Label(format)} {_dateFileLabel}";
 
     private async Task RunExport(Func<Task> operation)
     {

@@ -46,7 +46,7 @@ public partial class MainWindow
         {
             if (_resultsServer is null)
             {
-                var server = await LiveResultsServer.StartAsync(_store);
+                var server = await LiveResultsServer.StartAsync(_rootStore);
                 if (_resultsWindowClosed)
                 {
                     await server.DisposeAsync();
@@ -55,8 +55,9 @@ public partial class MainWindow
                 _resultsServer = server;
             }
 
-            if (_event?.Id == competition.Id && !await Launcher.LaunchUriAsync(_resultsServer.GetAddress(competition.Id)))
-                ShowError($"Не вдалося відкрити браузер. Адреса табло {_resultsServer.GetAddress(competition.Id)}");
+            var address = _resultsServer.GetAddress(competition.Id, _stages.Count > 1 ? _stage?.Id : null);
+            if (_event?.Id == competition.Id && !await Launcher.LaunchUriAsync(address))
+                ShowError($"Не вдалося відкрити браузер. Адреса табло {address}");
         }
         catch (Exception error) when (error is IOException or InvalidOperationException
             or System.Net.Sockets.SocketException or System.ComponentModel.Win32Exception)
@@ -79,12 +80,13 @@ public partial class MainWindow
         if (_event is not { } competition)
             return;
 
+        var store = _store;
         try
         {
             using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Зберегти результати в PDF",
-                SuggestedFileName = $"Результати {competition.Date:yyyy-MM-dd}.pdf",
+                SuggestedFileName = $"Результати {StageDateFileLabel(competition)}.pdf",
                 DefaultExtension = "pdf",
                 FileTypeChoices =
                 [
@@ -101,7 +103,7 @@ public partial class MainWindow
 
             var pdf = await Task.Run(() =>
             {
-                var snapshot = _store.GetResults(competition.Id)
+                var snapshot = store.GetResults(competition.Id)
                     ?? throw new RegistrationException("Змагання вже немає в базі.");
                 return ResultsPdf.Create(IndividualResultsReport.From(snapshot));
             });

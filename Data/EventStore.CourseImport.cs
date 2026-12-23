@@ -103,45 +103,60 @@ public sealed partial class EventStore
                 groupTargets.TryAdd(match.Id, match.Name);
             }
 
+            var stageId = GetStageId(connection, transaction, eventId);
             using var group = Command(connection, """
-                SELECT course_id FROM race_classes WHERE competition_id = $event AND name = $name
-                """, ("$event", eventId));
+                SELECT g.id, sc.course_id FROM race_classes g
+                LEFT JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage
+                WHERE g.competition_id = $event AND g.name = $name
+                """, ("$event", eventId), ("$stage", stageId));
             group.Transaction = transaction;
             var groupName = group.Parameters.Add("$name", SqliteType.Text);
             foreach (var (courseId, name) in groupTargets)
             {
                 groupName.Value = name;
-                if (group.ExecuteScalar() is long linkedCourseId)
+                long? classId = null;
+                long? linkedCourseId = null;
+                using (var row = group.ExecuteReader())
                 {
-                    if (linkedCourseId != courseId)
-                        groupConflicts++;
-                    continue;
+                    if (row.Read())
+                    {
+                        classId = row.GetInt64(0);
+                        linkedCourseId = row.IsDBNull(1) ? null : row.GetInt64(1);
+                    }
                 }
-                InsertClass(connection, eventId, name, courseId, transaction);
-                groupsAdded++;
+                if (classId is null)
+                {
+                    InsertClass(connection, eventId, name, courseId, transaction);
+                    groupsAdded++;
+                }
+                else if (linkedCourseId is null)
+                    AssignStageCourse(connection, transaction, eventId, stageId, classId.Value, courseId);
+                else if (linkedCourseId != courseId)
+                    groupConflicts++;
             }
         }
 
         transaction.Commit();
-        if (replaced > 0)
+        if (replaced > 0 || createGroups)
             NotifyResultsChanged(eventId);
 
         return new CourseImportResult(added, replaced, groupsAdded, groupConflicts);
     }
 
-    private static List<CourseImportTarget> ReadCourseImportTargets(SqliteConnection connection, long eventId,
+    private List<CourseImportTarget> ReadCourseImportTargets(SqliteConnection connection, long eventId,
         SqliteTransaction? transaction = null)
     {
         using var command = Command(connection, """
             SELECT c.id, c.name, c.controls, c.control_names, c.length_meters, EXISTS(
                 SELECT 1
                 FROM race_classes g
+                JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage
                 JOIN participants p ON p.competition_id = g.competition_id AND p.class_id = g.id
                 JOIN card_readouts r ON r.competition_id = p.competition_id AND r.participant_id = p.id
-                WHERE g.competition_id = c.competition_id AND g.course_id = c.id
+                WHERE g.competition_id = c.competition_id AND sc.course_id = c.id AND r.stage_id = $stage
             )
-            FROM course_sequences c WHERE c.competition_id = $event
-            """, ("$event", eventId));
+            FROM course_sequences c JOIN courses d ON d.id = c.id WHERE c.competition_id = $event AND d.stage_id = $stage
+            """, ("$event", eventId), ("$stage", GetStageId(connection, transaction, eventId)));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();
         var courses = new List<CourseImportTarget>();

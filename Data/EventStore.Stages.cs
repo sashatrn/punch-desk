@@ -3,10 +3,54 @@ using Microsoft.Data.Sqlite;
 
 namespace PunchDesk.Data;
 
-internal sealed record CompetitionStage(long Id, long CompetitionId, int Number, string Name, DateOnly Date);
+internal sealed record CompetitionStage(long Id, long CompetitionId, int Number, string Name, DateOnly Date)
+{
+    public string DisplayName => $"{Name} · {Date:dd.MM.yyyy}";
+
+    internal Competition ReportCompetition(Competition competition) => competition with
+    {
+        Name = $"{competition.Name} · {Name}", Date = Date
+    };
+}
 
 public sealed partial class EventStore
 {
+    private readonly CompetitionStage? _stage;
+    private readonly EventStore? _root;
+
+    private EventStore(EventStore root, CompetitionStage stage)
+    {
+        _root = root._root ?? root;
+        _connectionString = root._connectionString;
+        _stage = stage;
+    }
+
+    internal EventStore ForStage(CompetitionStage stage) => new(this, stage);
+
+    internal CompetitionStage AddStage(long eventId, string name, DateOnly date)
+    {
+        name = Required(name, "Введіть назву етапу.");
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var insert = Command(connection, """
+            INSERT INTO competition_stages(competition_id, stage_number, name, race_date)
+            SELECT $event, (SELECT COALESCE(MAX(stage_number), 0) + 1 FROM competition_stages WHERE competition_id = $event), $name, $date
+            WHERE EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
+            RETURNING id, competition_id, stage_number, name, race_date
+            """, ("$event", eventId), ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        insert.Transaction = transaction;
+        CompetitionStage stage;
+        using (var row = insert.ExecuteReader())
+        {
+            if (!row.Read())
+                throw new RegistrationException("Змагання вже немає серед доступних.");
+            stage = ReadStage(row);
+        }
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+        return stage;
+    }
+
     private static void InitializeStages(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var stages = Command(connection, """
@@ -17,6 +61,11 @@ public sealed partial class EventStore
                 name TEXT NOT NULL,
                 race_date TEXT NOT NULL,
                 UNIQUE(competition_id, stage_number)
+            );
+            CREATE TABLE IF NOT EXISTS stage_participant_exclusions (
+                stage_id INTEGER NOT NULL REFERENCES competition_stages(id) ON DELETE CASCADE,
+                participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+                PRIMARY KEY(stage_id, participant_id)
             );
             INSERT INTO competition_stages(competition_id, stage_number, name, race_date)
             SELECT id, 1, 'Етап 1', race_date FROM competitions WHERE true
@@ -50,14 +99,43 @@ public sealed partial class EventStore
     internal IReadOnlyList<CompetitionStage> GetStages(long eventId) => Read("""
         SELECT id, competition_id, stage_number, name, race_date
         FROM competition_stages WHERE competition_id = $event ORDER BY stage_number
-        """, row => new CompetitionStage(row.GetInt64(0), row.GetInt64(1), row.GetInt32(2), row.GetString(3),
-            DateOnly.ParseExact(row.GetString(4), "yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$event", eventId));
+        """, ReadStage, ("$event", eventId));
 
-    private static long GetFirstStageId(SqliteConnection connection, SqliteTransaction transaction, long eventId)
+    private static CompetitionStage ReadStage(SqliteDataReader row) => new(row.GetInt64(0), row.GetInt64(1), row.GetInt32(2), row.GetString(3),
+        DateOnly.ParseExact(row.GetString(4), "yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    private long GetStageId(SqliteConnection connection, SqliteTransaction? transaction, long eventId)
     {
-        using var stage = Command(connection, "SELECT id FROM competition_stages WHERE competition_id = $event AND stage_number = 1",
-            ("$event", eventId));
+        using var stage = Command(connection, """
+            SELECT id FROM competition_stages WHERE competition_id = $event
+                AND (($selected IS NULL AND stage_number = 1) OR id = $selected)
+            """, ("$event", eventId), ("$selected", _stage?.CompetitionId == eventId ? _stage.Id : null));
         stage.Transaction = transaction;
-        return stage.ExecuteScalar() is long id ? id : throw new RegistrationException("Змагання або його перший етап відсутні в базі.");
+        return stage.ExecuteScalar() is long id ? id : throw new RegistrationException("Етапу немає в цьому змаганні.");
+    }
+
+    private (string, object?) StageParameter(long eventId) => ("$stage", _stage is { CompetitionId: var id } && id == eventId
+        ? _stage.Id : GetStages(eventId).FirstOrDefault()?.Id);
+
+    internal IReadOnlyList<long> GetExcludedStageParticipants(long eventId) => Read("""
+        SELECT participant_id FROM stage_participant_exclusions WHERE stage_id = $stage
+        """, row => row.GetInt64(0), StageParameter(eventId));
+
+    internal void SetStageParticipation(long eventId, long participantId, bool included)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var stageId = GetStageId(connection, transaction, eventId);
+        using var command = Command(connection, included ? """
+            DELETE FROM stage_participant_exclusions WHERE stage_id = $stage AND participant_id = $participant
+            """ : """
+            INSERT INTO stage_participant_exclusions(stage_id, participant_id)
+            SELECT $stage, id FROM participants WHERE id = $participant AND competition_id = $event AND is_archived = 0
+            ON CONFLICT(stage_id, participant_id) DO NOTHING
+            """, ("$stage", stageId), ("$participant", participantId), ("$event", eventId));
+        command.Transaction = transaction;
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
     }
 }

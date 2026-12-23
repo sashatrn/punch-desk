@@ -19,7 +19,8 @@ public partial class MainWindow : Window
 {
     private enum Section { EmptyCompetition, Participants, Readouts, Classes, Courses, ControlPoints, StartProtocol, Settings }
 
-    private readonly EventStore _store;
+    private readonly EventStore _rootStore;
+    private EventStore _store;
     private readonly (NativeMenuItem Open, NativeMenuItem Close, NativeMenuItem Remove, NativeMenuItem Recent)? _nativeCompetitionMenu;
     private Competition? _event;
     private IReadOnlyList<Course> _courses = [];
@@ -34,13 +35,14 @@ public partial class MainWindow : Window
     internal MainWindow(EventStore store, Func<string, ISiTransport> openSiPort, Func<string[]> getSiPorts,
         Func<int, Task<bool>>? playRentedChipPrompt = null, IReceiptPrinter? receiptPrinter = null, TimeProvider? receiptClock = null)
     {
-        _store = store;
+        _store = _rootStore = store;
         _openSiPort = openSiPort;
         _getSiPorts = getSiPorts;
         _playRentedChipPrompt = playRentedChipPrompt ?? RentedChipPrompt.PlayAsync;
         _receiptPrinter = receiptPrinter ?? new CupsReceiptPrinter();
         _receiptClock = receiptClock ?? TimeProvider.System;
         InitializeComponent();
+        StagePicker.SelectionChanged += StageSelected;
         InitializeReaderPreferences();
         InitializeReceiptPrinting();
         InitializeSiReader();
@@ -80,6 +82,8 @@ public partial class MainWindow : Window
         var createTest = new NativeMenuItem("Створити тестове змагання…");
         var open = new NativeMenuItem();
         var close = new NativeMenuItem("Закрити змагання");
+        var addStage = new NativeMenuItem("Додати етап…");
+        _nativeAddStage = addStage;
         var remove = new NativeMenuItem("Видалити поточне змагання…");
         var trash = new NativeMenuItem("Кошик змагань…");
         var recent = new NativeMenuItem("Недавні");
@@ -87,6 +91,7 @@ public partial class MainWindow : Window
         createTest.Click += async (_, _) => await CreateCompetitionAsync(isTest: true);
         open.Click += async (_, _) => await ChooseCompetitionAsync();
         close.Click += (_, _) => CloseCurrentCompetition();
+        addStage.Click += async (_, _) => await AddStageAsync();
         remove.Click += async (_, _) => await TrashCurrentCompetition();
         trash.Click += async (_, _) => await ShowCompetitionTrash();
 
@@ -96,7 +101,7 @@ public partial class MainWindow : Window
             {
                 Menu = new NativeMenu
                 {
-                    create, createTest, open, close, new NativeMenuItemSeparator(), remove, trash, new NativeMenuItemSeparator(), recent
+                    create, createTest, open, close, addStage, new NativeMenuItemSeparator(), remove, trash, new NativeMenuItemSeparator(), recent
                 }
             },
             CreateNativeResultsMenu(),
@@ -109,6 +114,9 @@ public partial class MainWindow : Window
     {
         var hasCompetitions = _store.GetCompetitions().Count > 0;
         var hasOpenCompetition = _event is not null;
+        AddStageMenu.IsEnabled = hasOpenCompetition;
+        if (_nativeAddStage is { } addStage)
+            addStage.IsEnabled = hasOpenCompetition;
         UpdateResultsMenu(hasOpenCompetition);
         var openHeader = hasOpenCompetition ? "Відкрити інше…" : "Відкрити змагання…";
         var recent = _store.GetRecentCompetitions();
@@ -171,12 +179,15 @@ public partial class MainWindow : Window
 
         if (Run(() =>
         {
-            var courses = _store.GetCourses(competition.Id);
-            var classes = _store.GetClasses(competition.Id);
-            var participants = _store.GetParticipants(competition.Id);
-            var availability = _store.GetSimulationAvailability(competition.Id);
+            var stages = _rootStore.GetStages(competition.Id);
+            var dayStore = _rootStore.ForStage(stages[0]);
+            var courses = dayStore.GetCourses(competition.Id);
+            var classes = dayStore.GetClasses(competition.Id);
+            var participants = dayStore.GetParticipants(competition.Id);
+            var availability = dayStore.GetSimulationAvailability(competition.Id);
             _store.RememberCompetition(competition.Id);
 
+            SetStageContext(stages, stages[0], dayStore);
             _event = competition;
             _participants = participants;
             ParticipantsGrid.SelectedIndex = -1;
@@ -201,6 +212,7 @@ public partial class MainWindow : Window
     private void CloseCurrentCompetition()
     {
         _event = null;
+        SetStageContext([], null, _rootStore);
         ResetSiTarget();
         ResetReadouts();
         ResetStartProtocol();

@@ -131,7 +131,7 @@ public partial class MainWindow
         if (protocol.Entries.Count == 0)
             return;
 
-        await new StartProtocolExportDialog(competition, protocol, StartPdfPreviewDirectory).ShowDialog(this);
+        await new StartProtocolExportDialog(StageReport(competition), protocol, StartPdfPreviewDirectory, StageDateFileLabel(competition)).ShowDialog(this);
     });
 
     private async void ExportStartProtocolXml(object? sender, RoutedEventArgs args) => await ShowRegistrationDialog(async () =>
@@ -143,12 +143,13 @@ public partial class MainWindow
         if (protocol.Entries.Count == 0)
             return;
 
+        var report = StageReport(competition);
         try
         {
             using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Зберегти стартовий протокол у форматі IOF XML",
-                SuggestedFileName = $"Стартовий протокол {competition.Date:yyyy-MM-dd}.xml",
+                SuggestedFileName = $"Стартовий протокол {StageDateFileLabel(competition)}.xml",
                 DefaultExtension = "xml",
                 FileTypeChoices =
                 [
@@ -162,7 +163,7 @@ public partial class MainWindow
             if (file is null || _event?.Id != competition.Id)
                 return;
 
-            var xml = IofStartList.Create(competition, protocol);
+            var xml = IofStartList.Create(report, protocol);
             await using var output = await file.OpenWriteAsync();
             if (output.CanSeek)
                 output.SetLength(0);

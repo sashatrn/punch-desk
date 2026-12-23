@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Microsoft.Data.Sqlite;
@@ -9,11 +10,13 @@ public partial class CompetitionDialog : Window
 {
     private readonly EventStore _store;
     private readonly bool _isTest;
+    private readonly long? _competitionId;
 
-    public CompetitionDialog(EventStore store, bool isTest = false)
+    public CompetitionDialog(EventStore store, bool isTest = false, long? competitionId = null)
     {
         _store = store;
         _isTest = isTest;
+        _competitionId = competitionId;
         InitializeComponent();
         if (isTest)
         {
@@ -22,6 +25,15 @@ public partial class CompetitionDialog : Window
         }
 
         DateInput.SelectedDate = DateTime.Today;
+        if (competitionId is long race)
+        {
+            var last = store.GetStages(race).Last();
+            Heading.Text = Title = "Новий етап";
+            NameInput.PlaceholderText = "Назва етапу";
+            AutomationProperties.SetName(NameInput, "Назва етапу");
+            NameInput.Text = $"Етап {last.Number + 1}";
+            DateInput.SelectedDate = (last.Date < DateOnly.MaxValue ? last.Date.AddDays(1) : last.Date).ToDateTime(TimeOnly.MinValue);
+        }
         DateInput.SelectedDateChanged += (_, _) => UpdateDateHint(hasError: false);
         DateInput.DateValidationError += (_, _) =>
         {
@@ -32,7 +44,7 @@ public partial class CompetitionDialog : Window
         Opened += (_, _) =>
         {
             NameInput.Focus();
-            if (_isTest)
+            if (_isTest || _competitionId.HasValue)
                 NameInput.SelectAll();
         };
     }
@@ -50,7 +62,8 @@ public partial class CompetitionDialog : Window
         {
             var name = NameInput.Text ?? "";
             var raceDate = DateOnly.FromDateTime(date);
-            Close(_isTest ? _store.AddTestCompetition(name, raceDate) : _store.AddCompetition(name, raceDate));
+            Close(_competitionId is long race ? _store.AddStage(race, name, raceDate).Id
+                : _isTest ? _store.AddTestCompetition(name, raceDate) : _store.AddCompetition(name, raceDate));
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {

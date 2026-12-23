@@ -63,6 +63,7 @@ public partial class MainWindow
             PrintJournalSplitsButton.IsVisible = false;
             SwapReadoutChipsButton.IsVisible = false;
             ChangeReadoutStateButton.IsVisible = false;
+            MoveReadoutStageButton.IsVisible = false;
             return;
         }
 
@@ -71,6 +72,7 @@ public partial class MainWindow
         SwapReadoutChipsButton.IsVisible = CurrentReadoutOwner(_participants, row.Readout) is not null
             && _participants.Any(participant => participant.Id != row.Readout.ParticipantId && EventStore.ParseChip(participant.Chip).HasValue);
         ChangeReadoutStateButton.IsVisible = true;
+        MoveReadoutStageButton.IsVisible = _stages.Count > 1 && row.Readout is { IsDeleted: false, SimulationRunId: null };
         ChangeReadoutStateButton.Content = row.Readout.IsDeleted ? "Відновити зчитку" : "Видалити зчитку…";
         LinkReadoutPanel.IsVisible = row.Readout is { ParticipantId: null, IsDeleted: false };
         if (LinkReadoutPanel.IsVisible)
@@ -86,6 +88,26 @@ public partial class MainWindow
                 : $"Чип {row.Readout.Chip} не зареєстровано.";
         }
     }
+
+    private async void MoveSelectedReadoutToStage(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition || _stage is not { } source ||
+            ReadoutsGrid.SelectedItem is not ReadoutListRow { Readout: { IsDeleted: false, SimulationRunId: null } readout })
+            return;
+
+        var destinations = _stages.Where(stage => stage.Id != source.Id).ToArray();
+        if (destinations.Length == 0)
+            return;
+
+        var dialog = new ReadoutConfirmationDialog("Перенести зчитку",
+            $"Зчитку чипа {readout.Chip} буде перенесено з етапу «{source.Name}». Результати обох етапів оновляться.",
+            "Перенести", "Етап призначення", destinations.Select(stage => stage.DisplayName).ToArray());
+        if (await dialog.ShowDialog<bool>(this) && dialog.DestinationIndex >= 0 && _event?.Id == competition.Id && _stage?.Id == source.Id)
+        {
+            _store.MoveReadoutToStage(competition.Id, readout.Id, destinations[dialog.DestinationIndex].Id);
+            RefreshJournal(competition.Id);
+        }
+    });
 
     private void StyleJournalRow(object? sender, DataGridRowEventArgs e) =>
         e.Row.Classes.Set("deleted", e.Row.DataContext is ReadoutListRow { Readout.IsDeleted: true });
@@ -206,6 +228,7 @@ public partial class MainWindow
 
     private void ParticipantSelected(object? sender, SelectionChangedEventArgs e)
     {
+        UpdateStageParticipation();
         if (IsChipAssignment)
             ResetSiTarget();
         else

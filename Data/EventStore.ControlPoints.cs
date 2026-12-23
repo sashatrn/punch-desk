@@ -65,12 +65,23 @@ public sealed partial class EventStore
         return ReadControlPoints(connection, eventId);
     }
 
-    private static List<ControlPoint> ReadControlPoints(SqliteConnection connection, long eventId, SqliteTransaction? transaction = null)
+    internal IReadOnlyList<ControlPoint> GetReceiptControlPoints(long eventId)
+    {
+        using var connection = Open();
+        return ReadControlPoints(connection, eventId, stageId: GetStageId(connection, null, eventId));
+    }
+
+    private static List<ControlPoint> ReadControlPoints(SqliteConnection connection, long eventId, SqliteTransaction? transaction = null,
+        long? stageId = null)
     {
         using var command = Command(connection, """
             SELECT id, name, station_code, kind, latitude, longitude, map_x, map_y, map_unit
-            FROM control_points WHERE competition_id = $event ORDER BY station_code IS NULL, station_code, name, id
-            """, ("$event", eventId));
+            FROM control_points p WHERE competition_id = $event AND ($stage IS NULL
+                OR EXISTS (SELECT 1 FROM course_points cp JOIN courses c ON c.id = cp.course_id
+                           WHERE cp.point_id = p.id AND c.stage_id = $stage)
+                OR NOT EXISTS (SELECT 1 FROM course_points cp WHERE cp.point_id = p.id))
+            ORDER BY station_code IS NULL, station_code, name, id
+            """, ("$event", eventId), ("$stage", stageId));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();
         var points = new List<ControlPoint>();
@@ -128,12 +139,12 @@ public sealed partial class EventStore
     }
 
     private static void WriteCoursePoints(SqliteConnection connection, SqliteTransaction transaction, long eventId, long courseId,
-        IReadOnlyList<CourseControl> controls, long? sourceId = null, bool codesOnly = false)
+        IReadOnlyList<CourseControl> controls, long? sourceId = null, bool codesOnly = false, long? stageId = null)
     {
         if (controls.Count == 0)
             throw new RegistrationException("Введіть коди КП у порядку проходження, наприклад 31 42 56.");
 
-        var points = ReadControlPoints(connection, eventId, transaction);
+        var points = ReadControlPoints(connection, eventId, transaction, stageId);
         var previous = new Dictionary<int, Queue<long>>();
         if (codesOnly && sourceId.HasValue)
         {

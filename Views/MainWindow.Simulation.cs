@@ -72,7 +72,8 @@ public partial class MainWindow
 
         Run(() =>
         {
-            var pending = ReadoutSimulation.CreateSamples(_courses, _classes, _participants, Random.Shared);
+            var entrants = _participants.Where(participant => !_excludedFromStage.Contains(participant.Id)).ToArray();
+            var pending = ReadoutSimulation.CreateSamples(_courses, _classes, entrants, Random.Shared);
             var total = pending.Count;
             var first = pending.Dequeue();
             var (runId, readoutId) = _store.StartReadoutSimulation(competition.Id,

@@ -23,11 +23,11 @@ public partial class MainWindow
         };
     }
 
-    private void QueueAutomaticReceipt(Competition competition, long readoutId, long participantId, int chip)
+    private void QueueAutomaticReceipt(EventStore store, Competition competition, long readoutId, long participantId, int chip)
     {
         if (_receiptPrinter.IsSupported && _receiptPrintPreferences is
             { AutoPrint: true, PrinterName: { } printer, IncludeStandings: var includeStandings })
-            _automaticReceiptQueue.Writer.TryWrite(new AutomaticReceipt(competition, readoutId, participantId, chip, printer, includeStandings));
+            _automaticReceiptQueue.Writer.TryWrite(new AutomaticReceipt(store, competition, readoutId, participantId, chip, printer, includeStandings));
     }
 
     private async Task PrintAutomaticReceipts()
@@ -36,12 +36,12 @@ public partial class MainWindow
         {
             try
             {
-                var readout = _store.GetReadout(job.Competition.Id, job.ReadoutId);
+                var readout = job.Store.GetReadout(job.Competition.Id, job.ReadoutId);
                 if (readout is null || readout.ParticipantId != job.ParticipantId || readout.SimulationRunId.HasValue)
                     continue;
 
-                var receipt = RenderReadoutReceipt(job.Competition, readout, _store.GetCourses(job.Competition.Id), job.IncludeStandings);
-                if (_store.IsCompetitionActive(job.Competition.Id))
+                var receipt = RenderReadoutReceipt(job.Store, job.Competition, readout, job.Store.GetCourses(job.Competition.Id), job.IncludeStandings);
+                if (job.Store.IsCompetitionActive(job.Competition.Id))
                     await _receiptPrinter.PrintAsync(job.Printer, receipt).ConfigureAwait(false);
             }
             catch (Exception error)
@@ -55,6 +55,6 @@ public partial class MainWindow
         }
     }
 
-    private sealed record AutomaticReceipt(Competition Competition, long ReadoutId, long ParticipantId, int Chip, string Printer,
+    private sealed record AutomaticReceipt(EventStore Store, Competition Competition, long ReadoutId, long ParticipantId, int Chip, string Printer,
         bool IncludeStandings);
 }

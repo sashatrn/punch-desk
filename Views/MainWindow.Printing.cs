@@ -138,21 +138,21 @@ public partial class MainWindow
                 var readout = _store.GetReadout(competition.Id, selected.Id);
                 if (readout is null || readout.ParticipantId != selected.ParticipantId)
                     throw new RegistrationException("Зчитку змінено або видалено. Оновіть вибір у журналі.");
-                return RenderReadoutReceipt(competition, readout, _courses, includeStandings);
+                return RenderReadoutReceipt(_store, StageReport(competition), readout, _courses, includeStandings);
             }
         });
     }
 
-    private ReceiptPrintout RenderReadoutReceipt(Competition competition, CardReadout readout, IReadOnlyList<Course> courses,
+    private ReceiptPrintout RenderReadoutReceipt(EventStore store, Competition competition, CardReadout readout, IReadOnlyList<Course> courses,
         bool includeStandings)
     {
         var course = courses.FirstOrDefault(course => course.Id == readout.CourseId);
-        var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
-        var receipt = SplitReceipt.From(competition, readout, course, punches, _store.GetControlPoints(competition.Id));
+        var punches = store.GetReadoutPunches(competition.Id, readout.Id);
+        var receipt = SplitReceipt.From(competition, readout, course, punches, store.GetReceiptControlPoints(competition.Id));
         if (includeStandings && readout.ParticipantId is { } participantId)
         {
             var asOf = _receiptClock.GetLocalNow();
-            if (_store.GetParticipantGroupResults(competition.Id, participantId) is { } group)
+            if (store.GetParticipantGroupResults(competition.Id, participantId) is { } group)
                 receipt = receipt with { Standings = SplitReceipt.CurrentStandings.From(group, participantId, asOf) };
         }
         return SplitReceiptRenderer.Render(receipt);

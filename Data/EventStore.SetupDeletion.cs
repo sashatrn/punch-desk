@@ -29,6 +29,20 @@ public sealed partial class EventStore
             if (ReadClassRemoval(connection, transaction, eventId, destination.Id).Group != destination)
                 throw new RegistrationException("Дані групи призначення змінилися. Відкрийте видалення ще раз.");
 
+            using var missingCourse = Command(connection, """
+                SELECT s.name FROM competition_stages s
+                WHERE s.competition_id = $event AND NOT EXISTS (
+                    SELECT 1 FROM stage_group_courses sc WHERE sc.stage_id = s.id AND sc.class_id = $destination)
+                AND EXISTS (
+                    SELECT 1 FROM participants p WHERE p.competition_id = $event AND p.class_id = $id AND (
+                        EXISTS (SELECT 1 FROM participant_starts x WHERE x.stage_id = s.id AND x.participant_id = p.id)
+                        OR EXISTS (SELECT 1 FROM card_readouts r WHERE r.stage_id = s.id AND r.participant_id = p.id)))
+                ORDER BY s.stage_number LIMIT 1
+                """, ("$event", eventId), ("$id", current.Group.Id), ("$destination", destination.Id));
+            missingCourse.Transaction = transaction;
+            if (missingCourse.ExecuteScalar() is string stageName)
+                throw new RegistrationException($"Спочатку призначте групі «{destination.Name}» дистанцію на етапі «{stageName}», де вже є старти або зчитки.");
+
             using var move = Command(connection, """
                 UPDATE participants SET class_id = $destination WHERE competition_id = $event AND class_id = $id
                 """, ("$destination", destination.Id), ("$event", eventId), ("$id", current.Group.Id));
@@ -69,7 +83,7 @@ public sealed partial class EventStore
                 throw new RegistrationException("Дані дистанції призначення змінилися. Відкрийте видалення ще раз.");
 
             using var move = Command(connection, """
-                UPDATE race_classes SET course_id = $destination WHERE competition_id = $event AND course_id = $id
+                UPDATE stage_group_courses SET course_id = $destination WHERE competition_id = $event AND course_id = $id
                 """, ("$destination", destination.Id), ("$event", eventId), ("$id", current.Course.Id));
             move.Transaction = transaction;
             move.ExecuteNonQuery();
@@ -107,15 +121,16 @@ public sealed partial class EventStore
         transaction.Commit();
     }
 
-    private static ClassRemoval ReadClassRemoval(SqliteConnection connection, SqliteTransaction? transaction, long eventId, long classId)
+    private ClassRemoval ReadClassRemoval(SqliteConnection connection, SqliteTransaction? transaction, long eventId, long classId)
     {
         using var command = Command(connection, """
-            SELECT g.id, g.name, c.id, c.name, g.team_category,
+            SELECT g.id, g.name, COALESCE(c.id, 0), COALESCE(c.name, '—'), g.team_category,
                    COUNT(p.id) FILTER (WHERE p.is_archived = 0), COUNT(p.id) FILTER (WHERE p.is_archived = 1)
-            FROM race_classes g JOIN courses c ON c.competition_id = g.competition_id AND c.id = g.course_id
+            FROM race_classes g LEFT JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage
+            LEFT JOIN courses c ON c.id = sc.course_id
             LEFT JOIN participants p ON p.competition_id = g.competition_id AND p.class_id = g.id
             WHERE g.competition_id = $event AND g.id = $id GROUP BY g.id
-            """, ("$event", eventId), ("$id", classId));
+            """, ("$event", eventId), ("$id", classId), ("$stage", GetStageId(connection, transaction, eventId)));
         command.Transaction = transaction;
         using var row = command.ExecuteReader();
         if (!row.Read())
@@ -123,14 +138,14 @@ public sealed partial class EventStore
         return new ClassRemoval(ReadRaceClass(row), row.GetInt64(5), row.GetInt64(6));
     }
 
-    private static CourseRemoval ReadCourseRemoval(SqliteConnection connection, SqliteTransaction transaction, long eventId, long courseId)
+    private CourseRemoval ReadCourseRemoval(SqliteConnection connection, SqliteTransaction transaction, long eventId, long courseId)
     {
         var target = ReadCourseImportTargets(connection, eventId, transaction).FirstOrDefault(item => item.Course.Id == courseId)
             ?? throw new RegistrationException("Дистанції немає в цьому змаганні.");
         using var command = Command(connection, """
             SELECT g.id, g.name, c.id, c.name, g.team_category
-            FROM race_classes g JOIN courses c ON c.competition_id = g.competition_id AND c.id = g.course_id
-            WHERE g.competition_id = $event AND g.course_id = $id ORDER BY g.name, g.id
+            FROM stage_group_courses sc JOIN race_classes g ON g.id = sc.class_id JOIN courses c ON c.id = sc.course_id
+            WHERE g.competition_id = $event AND sc.course_id = $id ORDER BY g.name, g.id
             """, ("$event", eventId), ("$id", courseId));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();

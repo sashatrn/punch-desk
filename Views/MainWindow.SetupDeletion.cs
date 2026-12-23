@@ -18,12 +18,13 @@ public partial class MainWindow
         if (preview.ActiveParticipants + preview.ArchivedParticipants > 0)
         {
             var counts = $"Учасників у групі: {preview.ActiveParticipants}. В архіві: {preview.ArchivedParticipants}.";
+            var affectedStages = _stages.Count > 1 ? " Учасники перейдуть до нової групи на всіх етапах." : "";
             var candidates = _store.GetClasses(competition.Id).Where(item => item.Id != group.Id).ToArray();
             if (candidates.Length == 0)
                 throw new RegistrationException($"{counts} Створіть іншу групу, щоб перенести учасників.");
 
             var confirmation = new ReadoutConfirmationDialog(title,
-                $"{prompt}\n\n{counts} Якщо нова група має іншу дистанцію, звірку і результати буде перераховано.",
+                $"{prompt}\n\n{counts}{affectedStages} Якщо нова група має іншу дистанцію, звірку і результати буде перераховано.",
                 "Перенести й видалити", "Нова група", candidates.Select(item => $"{item.Name} · {item.CourseName}").ToArray());
             if (!await confirmation.ShowDialog<bool>(this) || confirmation.DestinationIndex < 0 || _event?.Id != competition.Id)
                 return;

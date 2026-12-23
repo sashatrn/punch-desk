@@ -12,7 +12,8 @@ namespace PunchDesk.LiveResults;
 
 internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
 {
-    public Uri GetAddress(long eventId) => new(new Uri(app.Urls.Single()), $"/results/{eventId}/");
+    public Uri GetAddress(long eventId, long? stageId = null) => new(new Uri(app.Urls.Single()),
+        stageId is long selected ? $"/results/{eventId}/stages/{selected}/" : $"/results/{eventId}/");
 
     public static async Task<LiveResultsServer> StartAsync(EventStore store)
     {
@@ -46,9 +47,23 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
             GetStandings(store, eventId) is { } standings ? Results.Json(standings) : Results.NotFound());
         app.MapGet("/results/{eventId:long}/events", (HttpContext context, long eventId) =>
             SendStandings(context, store, eventId, app.Lifetime.ApplicationStopping));
+        app.MapGet("/results/{eventId:long}/stages/{stageId:long}/", IResult (long eventId, long stageId) =>
+            StageStore(eventId, stageId) is not null ? BrowserAsset("results.html", "text/html") : Results.NotFound());
+        app.MapGet("/results/{eventId:long}/stages/{stageId:long}/standings", IResult (long eventId, long stageId) =>
+            StageStore(eventId, stageId) is { } scope && GetStandings(scope, eventId) is { } standings ? Results.Json(standings) : Results.NotFound());
+        app.MapGet("/results/{eventId:long}/stages/{stageId:long}/events", async (HttpContext context, long eventId, long stageId) =>
+        {
+            if (StageStore(eventId, stageId) is { } scope)
+                await SendStandings(context, scope, eventId, app.Lifetime.ApplicationStopping);
+            else
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+        });
         app.MapGet("/assets/results.css", () => BrowserAsset("results.css", "text/css"));
         app.MapGet("/assets/results.js", () => BrowserAsset("results.js", "text/javascript"));
         app.MapGet("/assets/iof-reports.LICENSE", () => BrowserAsset("iof-reports.LICENSE", "text/plain"));
+
+        EventStore? StageStore(long eventId, long stageId) => store.IsCompetitionActive(eventId) &&
+            store.GetStages(eventId).FirstOrDefault(stage => stage.Id == stageId) is { } stage ? store.ForStage(stage) : null;
 
         try
         {

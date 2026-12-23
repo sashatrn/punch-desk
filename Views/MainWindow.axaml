@@ -84,6 +84,7 @@
           <MenuItem Header="Створити тестове змагання…" Click="CreateTestCompetition" />
           <MenuItem x:Name="OpenCompetitionMenu" Header="Відкрити інше…" Click="ChooseCompetition" />
           <MenuItem x:Name="CloseCompetitionMenu" Header="Закрити змагання" Click="CloseCompetition" />
+          <MenuItem x:Name="AddStageMenu" Header="Додати етап…" Click="AddStage" />
           <Separator />
           <MenuItem x:Name="TrashCompetitionMenu" Header="Видалити поточне змагання…" Click="TrashCompetition" />
           <MenuItem x:Name="CompetitionTrashMenu" Header="Кошик змагань…" Click="OpenCompetitionTrash" />
@@ -106,7 +107,7 @@
 
     <Border Grid.Row="1" x:Name="ReaderStrip" Background="#E7F3EB" BorderBrush="#D8E2DA"
             BorderThickness="0,0,0,1" Padding="12,8">
-      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+      <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
         <ComboBox x:Name="ReaderMode" Classes="form-control" Width="185" AutomationProperties.Name="Режим зчитування SPORTident">
           <ComboBoxItem Content="Зчитування дистанції" />
           <ComboBoxItem Content="Привласнення чипів" />
@@ -116,7 +117,13 @@
           <TextBlock x:Name="ReaderConnection" Classes="muted" TextTrimming="CharacterEllipsis"
                      AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
-        <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <ComboBox Grid.Column="2" x:Name="StagePicker" Classes="form-control" MaxWidth="260" IsVisible="False"
+                  AutomationProperties.Name="Активний етап">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="data:CompetitionStage"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <Grid Grid.Row="1" Grid.ColumnSpan="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
           <TextBlock x:Name="ReaderFeedback" IsVisible="False" TextWrapping="Wrap" VerticalAlignment="Center"
                      Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" />
           <Button Grid.Column="1" x:Name="ConfirmChipReplacement" IsVisible="False" Content="Замінити чип"
@@ -243,7 +250,11 @@
                        AutomationProperties.Name="Пошук учасників" />
               <CheckBox x:Name="WithoutChip" Grid.Column="4" Content="Без чипа" />
             </Grid>
-            <TextBlock x:Name="ParticipantsHint" Grid.Row="2" Classes="muted" TextWrapping="Wrap" />
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock x:Name="ParticipantsHint" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <CheckBox Grid.Column="1" x:Name="StageParticipation" IsVisible="False" IsEnabled="False"
+                        Content="Участь в етапі" Click="ChangeStageParticipation" />
+            </Grid>
             <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
               <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                 <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="True"
@@ -364,6 +375,8 @@
                     <Button x:Name="SwapReadoutChipsButton" IsVisible="False" Content="Поміняти чипи…" Click="SwapSelectedReadoutChips" />
                     <Button x:Name="ChangeReadoutStateButton" IsVisible="False" Content="Видалити зчитку…"
                             Click="ChangeSelectedReadoutState" />
+                    <Button x:Name="MoveReadoutStageButton" IsVisible="False" Content="Перенести на інший етап…"
+                            Click="MoveSelectedReadoutToStage" />
                   </WrapPanel>
                 </Grid>
               </Border>
