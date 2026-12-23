@@ -12,23 +12,24 @@ public partial class CourseDialog : Window
     private readonly long _eventId;
     private readonly Course? _course;
     private readonly bool _copy;
-    private readonly int? _defaultRogaineLimitMinutes;
 
-    public CourseDialog(EventStore store, long eventId, Course? course = null, bool copy = false, int? defaultRogaineLimitMinutes = null)
+    public CourseDialog(EventStore store, long eventId, Course? course = null, bool copy = false, int? defaultTimeLimitMinutes = null)
     {
         _store = store;
         _eventId = eventId;
         _course = course;
         _copy = copy;
-        _defaultRogaineLimitMinutes = defaultRogaineLimitMinutes;
         InitializeComponent();
-        if (defaultRogaineLimitMinutes is int defaultLimit)
+        if (defaultTimeLimitMinutes is int defaultLimit)
         {
             ControlsLabel.Text = "Коди КП, за які нараховуються бали";
-            RogaineLimitPanel.IsVisible = true;
-            RogaineLimitInput.PlaceholderText = $"Загальний · {defaultLimit} хв";
-            RogaineLimitInput.Text = course?.RogaineLimitMinutes?.ToString(CultureInfo.InvariantCulture);
+            TimeLimitInput.PlaceholderText = $"Загальний · {defaultLimit} хв";
         }
+        else
+        {
+            TimeLimitInput.PlaceholderText = "Без ліміту";
+        }
+        TimeLimitInput.Text = course?.TimeLimitMinutes?.ToString(CultureInfo.InvariantCulture);
 
         Title = course is null ? "Нова дистанція" : copy ? "Копія дистанції" : "Редагування дистанції";
         SaveButton.Content = course is null ? "Додати" : copy ? "Створити копію" : "Зберегти";
@@ -59,7 +60,7 @@ public partial class CourseDialog : Window
         {
             var name = NameInput.Text ?? "";
             var controls = ControlsInput.Text ?? "";
-            var settings = _defaultRogaineLimitMinutes.HasValue ? new RogaineCourseSettings(ReadRogaineLimit()) : null;
+            var settings = new CourseTimeLimit(ReadTimeLimit());
             if (_course is null)
                 SavedCourseId = _store.AddCourse(_eventId, name, controls, settings);
             else if (_copy)
@@ -78,14 +79,14 @@ public partial class CourseDialog : Window
         }
     }
 
-    private int? ReadRogaineLimit()
+    private int? ReadTimeLimit()
     {
-        if (string.IsNullOrWhiteSpace(RogaineLimitInput.Text))
+        if (string.IsNullOrWhiteSpace(TimeLimitInput.Text))
             return null;
-        if (int.TryParse(RogaineLimitInput.Text, out var limit) && limit is >= 1 and <= RogaineRules.MaxLimitMinutes)
+        if (int.TryParse(TimeLimitInput.Text, out var limit) && limit is >= 1 and <= CourseTimeLimit.MaxMinutes)
             return limit;
-        RogaineLimitInput.Focus();
-        throw new RegistrationException($"Ліміт часу має бути цілим числом від 1 до {RogaineRules.MaxLimitMinutes} хвилин.");
+        TimeLimitInput.Focus();
+        throw new RegistrationException($"Ліміт часу має бути цілим числом від 1 до {CourseTimeLimit.MaxMinutes} хвилин.");
     }
 
     private void Cancel(object? sender, RoutedEventArgs e) => Close(false);

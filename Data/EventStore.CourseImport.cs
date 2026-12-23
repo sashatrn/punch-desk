@@ -26,6 +26,25 @@ public sealed partial class EventStore
         migrate.ExecuteNonQuery();
     }
 
+    private static void InitializeCourseTimeLimit(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var query = Command(connection, """
+            SELECT name FROM pragma_table_info('courses') WHERE name IN ('time_limit_minutes', 'rogaine_limit_minutes')
+            ORDER BY name DESC LIMIT 1
+            """);
+        query.Transaction = transaction;
+        var column = query.ExecuteScalar() as string;
+        if (column == "time_limit_minutes")
+            return;
+
+        var change = column == "rogaine_limit_minutes"
+            ? "ALTER TABLE courses RENAME COLUMN rogaine_limit_minutes TO time_limit_minutes;"
+            : "ALTER TABLE courses ADD COLUMN time_limit_minutes INTEGER CHECK(time_limit_minutes BETWEEN 1 AND 10080);";
+        using var migrate = Command(connection, "DROP VIEW IF EXISTS course_sequences;\n" + change);
+        migrate.Transaction = transaction;
+        migrate.ExecuteNonQuery();
+    }
+
     private static double? GetMatchingCourseLength(SqliteConnection connection, SqliteTransaction transaction, long eventId,
         long courseId, IReadOnlyList<CourseControl> controls)
     {
@@ -147,7 +166,7 @@ public sealed partial class EventStore
         SqliteTransaction? transaction = null)
     {
         using var command = Command(connection, """
-            SELECT c.id, c.name, c.controls, c.control_names, c.length_meters, c.rogaine_limit_minutes, EXISTS(
+            SELECT c.id, c.name, c.controls, c.control_names, c.length_meters, c.time_limit_minutes, EXISTS(
                 SELECT 1
                 FROM race_classes g
                 JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage

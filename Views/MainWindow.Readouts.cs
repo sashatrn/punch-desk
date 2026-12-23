@@ -64,13 +64,11 @@ public partial class MainWindow
         var terms = SearchTerms(ReadoutSearch.Text);
         var onlyUnlinked = UnlinkedReadoutsOnly.IsChecked == true;
         var showDeleted = ShowDeletedReadouts.IsChecked == true;
-        var rules = _event?.Rogaine;
-        var courses = rules is null ? null : _courses.ToDictionary(course => course.Id);
+        var timeCutoffs = _courses.ToDictionary(course => course.Id, course => ReadoutAssessment.GetTimeCutoff(course, _event?.Rogaine));
         var rows = _readouts
             .Where(readout => showDeleted || !readout.IsDeleted)
             .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
-            .Select(readout => new ReadoutListRow(readout, readout.CourseId is long id && courses?.GetValueOrDefault(id) is { } course
-                ? rules?.WithCourseLimit(course.RogaineLimitMinutes) : null))
+            .Select(readout => new ReadoutListRow(readout, readout.CourseId is long id ? timeCutoffs.GetValueOrDefault(id) : null))
             .Where(row => MatchesParticipantSearch(terms, row.Readout.ParticipantName, chip: row.ChipLabel))
             .ToArray();
 
@@ -353,7 +351,7 @@ public partial class MainWindow
     private static string ParticipantName(ParticipantRow participant) => $"{participant.FamilyName} {participant.GivenName}";
 }
 
-internal sealed class ReadoutListRow(CardReadout readout, RogaineRules? rules = null)
+internal sealed class ReadoutListRow(CardReadout readout, TimeSpan? timeCutoff = null)
 {
     public CardReadout Readout { get; } = readout;
     public string ReceivedLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM HH:mm:ss", CultureInfo.InvariantCulture);
@@ -361,7 +359,7 @@ internal sealed class ReadoutListRow(CardReadout readout, RogaineRules? rules = 
     public string SourceLabel => Readout.SimulationRunId.HasValue ? "Тестове" : "Реальне";
     public string ParticipantLabel => Readout.ParticipantName ?? "Без учасника";
     public string? DisqualificationLabel => Readout is { ParticipantId: not null, CourseId: not null }
-        && rules?.ExceedsMaxOvertime(Readout.Finish - Readout.Start) == true
+        && Readout.Finish - Readout.Start > timeCutoff
         ? IndividualResultsReport.StatusLabel(ReadoutStatus.Disqualified) : null;
     public string ClassLabel => Readout.ClassName ?? "—";
     public int PunchCount => Readout.PunchCount;

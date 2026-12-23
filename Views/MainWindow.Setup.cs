@@ -98,8 +98,8 @@ public partial class MainWindow
         CourseControlsPanel.IsVisible = course is not null;
         SelectedCourseControls.Text = course?.Controls;
         var defaultLimit = _event?.Rogaine?.LimitMinutes;
-        SelectedCourseLimit.IsVisible = course is not null && defaultLimit.HasValue;
-        SelectedCourseLimit.Text = course?.RogaineLimitMinutes is int limit
+        SelectedCourseLimit.IsVisible = course is not null && (course.TimeLimitMinutes.HasValue || defaultLimit.HasValue);
+        SelectedCourseLimit.Text = course?.TimeLimitMinutes is int limit
             ? $"Ліміт часу · {limit} хв" : $"Загальний ліміт часу · {defaultLimit} хв";
     }
 

@@ -7,7 +7,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
 {
     internal sealed record Group(string Name, IReadOnlyList<Row> Rows)
     {
-        public int? RogaineLimitMinutes { get; init; }
+        public int? TimeLimitMinutes { get; init; }
     }
 
     internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status)
@@ -29,7 +29,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
         snapshot.Competition.Rogaine is null && snapshot.Competition.Scoring != ResultScoring.None,
         snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())
         {
-            RogaineLimitMinutes = group.RogaineLimitMinutes
+            TimeLimitMinutes = group.TimeLimitMinutes
         }).ToArray())
     {
         ShowTeamResults = snapshot.Competition.Rogaine is null && snapshot.Competition.TeamScoring != TeamScoring.None,

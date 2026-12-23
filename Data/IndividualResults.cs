@@ -14,7 +14,7 @@ internal sealed record ResultSnapshot(Competition Competition, bool HasSimulated
 internal sealed record ResultGroup(string Name, IReadOnlyList<IndividualResult> Rows)
 {
     internal TeamCategory TeamCategory { get; init; }
-    internal int? RogaineLimitMinutes { get; init; }
+    internal int? TimeLimitMinutes { get; init; }
 }
 
 internal sealed record IndividualResult(string Name, string Club, ReadoutStatus Status, TimeSpan? Elapsed,
@@ -71,7 +71,7 @@ internal static class IndividualResults
             return new ResultGroup(first.ClassName, results)
             {
                 TeamCategory = first.TeamCategory,
-                RogaineLimitMinutes = competition.Rogaine is null ? null : first.Course.RogaineLimitMinutes
+                TimeLimitMinutes = first.Course.TimeLimitMinutes
             };
         }).ToArray();
 

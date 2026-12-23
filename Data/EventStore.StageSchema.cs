@@ -37,11 +37,11 @@ public sealed partial class EventStore
             CREATE TABLE courses_stage_upgrade (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
                 name TEXT NOT NULL COLLATE UNICODE_NOCASE, length_meters REAL CHECK(length_meters >= 0),
-                stage_id INTEGER NOT NULL, rogaine_limit_minutes INTEGER CHECK(rogaine_limit_minutes BETWEEN 1 AND 10080),
+                stage_id INTEGER NOT NULL, time_limit_minutes INTEGER CHECK(time_limit_minutes BETWEEN 1 AND 10080),
                 FOREIGN KEY(competition_id, stage_id) REFERENCES competition_stages(competition_id, id),
                 UNIQUE(stage_id, name), UNIQUE(competition_id, id), UNIQUE(stage_id, id)
             );
-            INSERT INTO courses_stage_upgrade SELECT id, competition_id, name, length_meters, stage_id, rogaine_limit_minutes FROM courses;
+            INSERT INTO courses_stage_upgrade SELECT id, competition_id, name, length_meters, stage_id, time_limit_minutes FROM courses;
 
             CREATE TABLE stage_group_courses (
                 competition_id INTEGER NOT NULL, stage_id INTEGER NOT NULL, class_id INTEGER NOT NULL, course_id INTEGER NOT NULL,

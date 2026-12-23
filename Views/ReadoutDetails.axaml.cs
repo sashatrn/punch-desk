@@ -49,8 +49,10 @@ public partial class ReadoutDetails : UserControl
             issues.Add($"Пропущено КП {string.Join(", ", missing)}");
         if (outOfOrder.Length > 0)
             issues.Add($"Поза порядком КП {string.Join(", ", outOfOrder)}");
-        if (assessment.Status == ReadoutStatus.Disqualified && assessment.Rogaine is { } effectiveRules)
-            issues.Add($"Ліміт {effectiveRules.LimitMinutes} хв · Допустиме перевищення {effectiveRules.MaxOvertimeMinutes} хв");
+        if (assessment.Status == ReadoutStatus.Disqualified)
+            issues.Add(assessment.Rogaine is { } effectiveRules
+                ? $"Ліміт {effectiveRules.LimitMinutes} хв · Допустиме перевищення {effectiveRules.MaxOvertimeMinutes} хв"
+                : $"Ліміт дистанції {course?.TimeLimitMinutes} хв");
 
         var status = assessment.Status switch
         {

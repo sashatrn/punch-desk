@@ -2,14 +2,14 @@ using System.Globalization;
 
 namespace PunchDesk.Data;
 
-internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false, int? RogaineLimitMinutes = null)
+internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false, int? TimeLimitMinutes = null)
 {
     public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence, RogaineRules? rogaine = null)
     {
         if (rogaine is not null)
-            return CreateRogaineReadout(receivedAt, sequence, rogaine.WithCourseLimit(RogaineLimitMinutes));
+            return CreateRogaineReadout(receivedAt, sequence, rogaine.WithCourseLimit(TimeLimitMinutes));
 
-        var variation = sequence % 6;
+        var variation = sequence % (TimeLimitMinutes.HasValue ? 8 : 6);
         var codes = Controls.ToList();
         if (variation == 1 && codes.Count > 0)
             codes.RemoveAt(codes.Count / 2);
@@ -26,8 +26,12 @@ internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregi
         }
 
         var finish = receivedAt.AddSeconds(-20);
-        var start = finish.AddMinutes(-(codes.Count + 1) * 3);
-        var punches = codes.Select((code, index) => new CardPunch(code, start.AddMinutes((index + 1) * 3))).ToArray();
+        var duration = TimeLimitMinutes is int limit && variation is 6 or 7
+            ? TimeSpan.FromSeconds(limit * 60L + variation - 6)
+            : TimeSpan.FromMinutes((codes.Count + 1) * 3);
+        var start = finish - duration;
+        var punches = codes.Select((code, index) => new CardPunch(code,
+            start.AddTicks(duration.Ticks / (codes.Count + 1) * (index + 1)))).ToArray();
         return new CardReadoutInput(Chip, receivedAt, variation == 4 ? null : start, variation == 5 ? null : finish, punches);
     }
 
@@ -64,7 +68,7 @@ internal static class ReadoutSimulation
     public static Queue<SimulationSample> CreateSamples(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> groups,
         IReadOnlyList<ParticipantRow> participants, Random random)
     {
-        var controlsByCourse = courses.ToDictionary(course => course.Id, course => (Codes: course.GetControlCodes(), Limit: course.RogaineLimitMinutes));
+        var controlsByCourse = courses.ToDictionary(course => course.Id, course => (Codes: course.GetControlCodes(), Limit: course.TimeLimitMinutes));
         var groupCourses = groups.ToDictionary(group => group.Name, group => group.CourseId, StringComparer.OrdinalIgnoreCase);
         var fallback = courses.Count == 0 ? (Codes: new[] { 31, 42, 56 }, Limit: (int?)null) : controlsByCourse[courses[0].Id];
         var samples = new Queue<SimulationSample>();
@@ -75,15 +79,15 @@ internal static class ReadoutSimulation
 
             var (codes, limit) = groupCourses.TryGetValue(participant.ClassName ?? "", out var courseId)
                 && controlsByCourse.TryGetValue(courseId, out var participantControls) ? participantControls : fallback;
-            samples.Enqueue(new SimulationSample(chip, codes, RogaineLimitMinutes: limit));
+            samples.Enqueue(new SimulationSample(chip, codes, TimeLimitMinutes: limit));
             if (random.Next(UnregisteredChipOdds) == 0)
-                samples.Enqueue(new SimulationSample(FirstUnregisteredChip, codes, UseUnregisteredChip: true, RogaineLimitMinutes: limit));
+                samples.Enqueue(new SimulationSample(FirstUnregisteredChip, codes, UseUnregisteredChip: true, TimeLimitMinutes: limit));
         }
 
         if (samples.Count == 0)
         {
             foreach (var chip in Enumerable.Range(FirstUnregisteredChip, 5))
-                samples.Enqueue(new SimulationSample(chip, fallback.Codes, UseUnregisteredChip: true, RogaineLimitMinutes: fallback.Limit));
+                samples.Enqueue(new SimulationSample(chip, fallback.Codes, UseUnregisteredChip: true, TimeLimitMinutes: fallback.Limit));
         }
 
         return samples;

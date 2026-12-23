@@ -19,7 +19,7 @@ public sealed record Course(long Id, string Name, string Controls)
 {
     internal string? ControlNames { get; init; }
     public double? LengthMeters { get; init; }
-    internal int? RogaineLimitMinutes { get; init; }
+    internal int? TimeLimitMinutes { get; init; }
     public string DisplayName => FormatDisplayName(Name, LengthMeters);
 
     internal static string FormatDisplayName(string name, double? lengthMeters) => lengthMeters is { } length
@@ -35,6 +35,11 @@ public sealed record Course(long Id, string Name, string Controls)
         .Select(code => int.Parse(code, CultureInfo.InvariantCulture)).ToArray();
 
     internal CourseControl[] GetControls() => GetControlNames().Zip(GetControlCodes(), (name, code) => new CourseControl(name, code)).ToArray();
+}
+
+internal sealed record CourseTimeLimit(int? LimitMinutes)
+{
+    internal const int MaxMinutes = 10080;
 }
 
 public sealed record RaceClass(long Id, string Name, long CourseId, string CourseName)

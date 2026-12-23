@@ -2,14 +2,11 @@ namespace PunchDesk.Data;
 
 internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute = 1, int? MaxOvertimeMinutes = 10)
 {
-    internal const int MaxLimitMinutes = 10080;
+    internal const int MaxLimitMinutes = CourseTimeLimit.MaxMinutes;
     internal const int MaxPoints = 100000;
     internal const int DefaultControlPoints = 1;
 
     internal RogaineRules WithCourseLimit(int? minutes) => minutes is int limit ? this with { LimitMinutes = limit } : this;
-
-    internal bool ExceedsMaxOvertime(TimeSpan? elapsed) => MaxOvertimeMinutes is int maximum
-        && elapsed > TimeSpan.FromMinutes(LimitMinutes + maximum);
 
     internal RogaineScore Score(TimeSpan elapsed, IReadOnlyList<PunchComparison> comparison,
         IReadOnlyDictionary<int, int>? pointsByCode)
@@ -26,5 +23,3 @@ internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute 
 internal sealed record RogaineScore(long Collected, long Penalty, long Net, TimeSpan Overdue);
 
 internal sealed record RogaineSettings(RogaineRules Rules, IReadOnlyDictionary<int, int> PointsByCode);
-
-internal sealed record RogaineCourseSettings(int? LimitMinutes);
