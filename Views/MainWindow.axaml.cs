@@ -293,9 +293,15 @@ public partial class MainWindow : Window
         var groupNames = _classes.ToLookup(group => group.CourseId, group => group.Name);
         CourseList.ItemsSource = _courses.Select(course => new CourseListRow(course,
             groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—")).ToArray();
+        RefreshClassList();
+    }
 
+    private void RefreshClassList()
+    {
         var counts = _participants.ToLookup(row => row.ClassName, StringComparer.OrdinalIgnoreCase);
-        ClassList.ItemsSource = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count())).ToArray();
+        var method = _event?.TeamScoring ?? TeamScoring.None;
+        ClassTeamMethod.Text = $"Командний залік · {TeamResults.MethodLabel(method)}";
+        ClassList.ItemsSource = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method)).ToArray();
     }
 
     private void RefreshParticipants(long eventId, long? select = null)
@@ -588,4 +594,31 @@ public partial class MainWindow : Window
 
 internal sealed record CourseListRow(Course Course, string Groups);
 
-internal sealed record ClassListRow(RaceClass Group, int ParticipantCount);
+internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method)
+{
+    public string TeamCategoryText
+    {
+        get
+        {
+            var category = Group.TeamCategory;
+            var savedLabel = TeamResults.CategoryLabel(category);
+            if (category == TeamCategory.Excluded)
+                return $"{savedLabel} · Вручну";
+
+            var savedMethod = TeamResults.CategoryMethod(category);
+            if (Method == TeamScoring.None)
+                return category == TeamCategory.Automatic
+                    ? $"Автоматично · Пліч-о-пліч — {EffectiveLabel(TeamScoring.SideBySide)} · Військовий — {EffectiveLabel(TeamScoring.Military)}"
+                    : $"{TeamResults.MethodLabel(savedMethod)} · {savedLabel} · Вручну";
+            if (savedMethod == Method)
+                return $"{savedLabel} · Вручну";
+
+            var automatic = $"{EffectiveLabel(Method)} · Автоматично";
+            return category == TeamCategory.Automatic ? automatic
+                : $"{automatic} · Вручну для «{TeamResults.MethodLabel(savedMethod)}» — {savedLabel}";
+        }
+    }
+
+    private string EffectiveLabel(TeamScoring method) =>
+        TeamResults.CategoryLabel(TeamResults.ResolveCategory(method, Group.Name, Group.TeamCategory));
+}

@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 using PunchDesk.LiveResults;
@@ -93,10 +94,17 @@ public sealed class LiveResultsTests : IDisposable
     {
         var store = new EventStore(DatabasePath);
         var competition = CreateCompetition(store);
+        var group = Assert.Single(store.GetClasses(competition), item => item.Name == "Ж21");
+        store.UpdateClass(competition, group.Id, group.Name, group.CourseId, TeamCategory.SchoolJunior);
         var window = new MainWindow(store);
         window.Show();
         try
         {
+            window.FindControl<Button>("ClassesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Equal("Командний залік · Вимкнено", window.FindControl<TextBlock>("ClassTeamMethod")!.Text);
+            AssertCategoryText("Пліч-о-пліч · 5–9 класи · Вручну");
+
             OpenScoringDialog(window);
             var dialog = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
             var choices = Assert.IsType<ComboBox>(dialog.FindControl<ComboBox>("Scoring"));
@@ -112,6 +120,8 @@ public sealed class LiveResultsTests : IDisposable
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Assert.Equal(ResultScoring.SideBySide, store.GetResults(competition)!.Competition.Scoring);
             Assert.Equal(TeamScoring.Military, new EventStore(DatabasePath).GetResults(competition)!.Competition.TeamScoring);
+            Assert.Equal("Командний залік · Військовий", window.FindControl<TextBlock>("ClassTeamMethod")!.Text);
+            AssertCategoryText("Загальний залік · Автоматично · Вручну для «Пліч-о-пліч» — 5–9 класи");
 
             OpenScoringDialog(window);
             var reopened = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
@@ -123,6 +133,9 @@ public sealed class LiveResultsTests : IDisposable
         {
             window.Close();
         }
+
+        void AssertCategoryText(string text) => Assert.Contains(
+            window.FindControl<ItemsControl>("ClassList")!.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == text);
     }
 
     private static void OpenScoringDialog(MainWindow window)

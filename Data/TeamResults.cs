@@ -69,6 +69,13 @@ internal static class TeamResults
         _ => TeamScoring.None
     };
 
+    internal static string MethodLabel(TeamScoring method) => method switch
+    {
+        TeamScoring.SideBySide => "Пліч-о-пліч",
+        TeamScoring.Military => "Військовий",
+        _ => "Вимкнено"
+    };
+
     internal static string CategoryLabel(TeamCategory category) => category switch
     {
         TeamCategory.Automatic => "Автоматично",

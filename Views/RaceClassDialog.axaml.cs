@@ -39,11 +39,11 @@ public partial class RaceClassDialog : Window
             var count = store.GetParticipantCount(eventId, raceClass.Id);
             Impact.Text = $"Зміна дистанції застосовується до всієї групи. Учасників: {count}.";
             TeamCategorySettings.IsVisible = true;
-            TeamCategoryInput.ItemsSource = Categories.Select(category => TeamResults.CategoryMethod(category) switch
+            TeamCategoryInput.ItemsSource = Categories.Select(category =>
             {
-                TeamScoring.SideBySide => $"Пліч-о-пліч · {TeamResults.CategoryLabel(category)}",
-                TeamScoring.Military => $"Військовий · {TeamResults.CategoryLabel(category)}",
-                _ => TeamResults.CategoryLabel(category)
+                var method = TeamResults.CategoryMethod(category);
+                var label = TeamResults.CategoryLabel(category);
+                return method == TeamScoring.None ? label : $"{TeamResults.MethodLabel(method)} · {label}";
             }).ToArray();
             TeamCategoryInput.SelectedIndex = Array.IndexOf(Categories, raceClass.TeamCategory);
             NameInput.TextChanged += (_, _) => UpdateTeamCategoryHint();
@@ -68,8 +68,10 @@ public partial class RaceClassDialog : Window
         TeamCategoryHint.Text = category == TeamCategory.Excluded
             ? "Результати групи залишаються в індивідуальному заліку."
             : _teamScoring == TeamScoring.None
-                ? $"Пліч-о-пліч · {Describe(TeamScoring.SideBySide)}\nВійськовий · {Describe(TeamScoring.Military)}"
+                ? $"{DescribeMethod(TeamScoring.SideBySide)}\n{DescribeMethod(TeamScoring.Military)}"
                 : Describe(_teamScoring);
+
+        string DescribeMethod(TeamScoring method) => $"{TeamResults.MethodLabel(method)} · {Describe(method)}";
 
         string Describe(TeamScoring method)
         {

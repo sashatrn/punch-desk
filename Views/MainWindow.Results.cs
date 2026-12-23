@@ -129,6 +129,8 @@ public partial class MainWindow
         {
             _store.SetResultScoring(competition.Id, scoring.Individual, scoring.Team);
             _event = competition with { Scoring = scoring.Individual, TeamScoring = scoring.Team };
+            if (competition.TeamScoring != scoring.Team)
+                RefreshClassList();
         }
     });
 }

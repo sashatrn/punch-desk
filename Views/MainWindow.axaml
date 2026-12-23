@@ -371,7 +371,10 @@
           </Grid>
 
           <Grid x:Name="ClassesPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="14">
-            <TextBlock Classes="heading" Text="Групи" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="heading" Text="Групи" />
+              <TextBlock x:Name="ClassTeamMethod" Grid.Column="1" Classes="muted" VerticalAlignment="Center" />
+            </Grid>
             <Border Grid.Row="1" Classes="panel">
               <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
                 <TextBox x:Name="ClassName" Classes="form-control" PlaceholderText="Назва групи" AutomationProperties.Name="Назва групи" />
@@ -397,6 +400,7 @@
                           <TextBlock Classes="section" Text="{Binding Group.Name}" TextWrapping="Wrap" />
                           <TextBlock Classes="muted" Text="{Binding Group.CourseName, StringFormat='Дистанція: {0}'}" TextWrapping="Wrap" />
                           <TextBlock Classes="muted" Text="{Binding ParticipantCount, StringFormat='Учасників: {0}'}" />
+                          <TextBlock Classes="muted" Text="{Binding TeamCategoryText}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
                           <Button Classes="row-action edit" Tag="{Binding Group}" Click="EditRaceClass">

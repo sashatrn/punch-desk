@@ -85,6 +85,7 @@ public sealed class TeamResultsTests
         {
             window.FindControl<Button>("ClassesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await FlushUi();
+            AssertCategoryText("5–9 класи · Автоматично");
             var editor = OpenEditor();
             var categories = editor.FindControl<ComboBox>("TeamCategoryInput")!;
             var hint = editor.FindControl<TextBlock>("TeamCategoryHint")!;
@@ -100,6 +101,7 @@ public sealed class TeamResultsTests
             Assert.Equal("Вибрано вручну — 5–9 класи.", hint.Text);
             Save(editor);
             await FlushUi();
+            AssertCategoryText("5–9 класи · Вручну");
 
             var reopened = new EventStore(database);
             var saved = Assert.Single(reopened.GetClasses(race));
@@ -117,6 +119,7 @@ public sealed class TeamResultsTests
             categories.SelectedItem = "Поза командним заліком";
             Save(editor);
             await FlushUi();
+            AssertCategoryText("Поза командним заліком · Вручну");
             report = IndividualResultsReport.From(reopened.GetResults(race)!);
             Assert.Single(Assert.Single(report.Groups).Rows);
             Assert.Empty(report.TeamGroups);
@@ -135,6 +138,9 @@ public sealed class TeamResultsTests
             edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             return Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
         }
+
+        void AssertCategoryText(string text) => Assert.Contains(
+            window.FindControl<ItemsControl>("ClassList")!.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == text);
 
         static void Save(RaceClassDialog editor) => editor.FindControl<Button>("SaveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
