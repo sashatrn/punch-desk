@@ -12,6 +12,34 @@ public partial class MainWindow
     private Course? SelectedCourse => (CoursesGrid.SelectedItem as CourseListRow)?.Course;
     private RaceClass? SelectedRaceClass => (ClassesGrid.SelectedItem as ClassListRow)?.Group;
 
+    private void InitializeDirectoryEditing()
+    {
+        BindEditor<ClassListRow>(ClassesGrid, row => OpenRaceClassDialog(row.Group));
+        BindEditor<CourseListRow>(CoursesGrid, row => OpenCourseDialog(row.Course));
+        BindEditor<Club>(ClubsGrid, EditClubAsync);
+        BindEditor<ControlPoint>(ControlPointsGrid, ShowControlPointDialog);
+
+        static void BindEditor<TRow>(DataGrid grid, Func<TRow, Task> edit)
+        {
+            grid.DoubleTapped += async (_, e) =>
+            {
+                if (e.Source is Visual source && source.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is TRow row)
+                {
+                    e.Handled = true;
+                    await edit(row);
+                }
+            };
+            grid.AddHandler(KeyDownEvent, async (_, e) =>
+            {
+                if (e.Key == Key.F2 && e.KeyModifiers == KeyModifiers.None && grid.SelectedItem is TRow row)
+                {
+                    e.Handled = true;
+                    await edit(row);
+                }
+            }, RoutingStrategies.Tunnel);
+        }
+    }
+
     private void RefreshSetup(long eventId, long? selectedCourse = null, long? selectedClass = null) =>
         UpdateSetup(_store.GetCourses(eventId), _store.GetClasses(eventId), selectedCourse, selectedClass);
 
@@ -82,15 +110,6 @@ public partial class MainWindow
             await OpenCourseDialog(course, copy: true);
     }
 
-    private async void EditCourseFromRow(object? sender, TappedEventArgs e)
-    {
-        if (e.Source is Visual source && source.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is CourseListRow row)
-        {
-            e.Handled = true;
-            await OpenCourseDialog(row.Course);
-        }
-    }
-
     private Task OpenCourseDialog(Course? course, bool copy = false) => ShowRegistrationDialog(async () =>
     {
         if (_event is not { } competition)
@@ -117,15 +136,6 @@ public partial class MainWindow
     {
         if (SelectedRaceClass is { } group)
             await OpenRaceClassDialog(group, copy: true);
-    }
-
-    private async void EditClassFromRow(object? sender, TappedEventArgs e)
-    {
-        if (e.Source is Visual source && source.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is ClassListRow row)
-        {
-            e.Handled = true;
-            await OpenRaceClassDialog(row.Group);
-        }
     }
 
     private Task OpenRaceClassDialog(RaceClass? group, bool copy = false) => ShowRegistrationDialog(async () =>

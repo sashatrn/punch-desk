@@ -734,6 +734,42 @@ public sealed class RegistrationTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData("ClassesNav", "ClassesGrid", typeof(RaceClassDialog))]
+    [InlineData("CoursesNav", "CoursesGrid", typeof(CourseDialog))]
+    [InlineData("ClubsNav", "ClubsGrid", typeof(ClubDialog))]
+    [InlineData("ControlPointsNav", "ControlPointsGrid", typeof(ControlPointDialog))]
+    public async Task DirectoriesOpenEditorWithDoubleClickAndF2(string navigation, string table, Type dialogType)
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Тестовий старт");
+        store.SaveClub(race, null, "Компас");
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            ClickField(window, navigation);
+            await FlushUi();
+            var grid = Field<DataGrid>(window, table);
+            await DoubleClickRow<object>(window, grid, row => ReferenceEquals(grid.CollectionView.Cast<object>().First(), row));
+            var dialog = Assert.Single(window.OwnedWindows);
+            Assert.IsType(dialogType, dialog);
+            dialog.Close();
+            await FlushUi();
+
+            Assert.True(grid.Focus());
+            window.KeyPress(Key.F2, RawInputModifiers.None, PhysicalKey.F2, null);
+            await FlushUi();
+            dialog = Assert.Single(window.OwnedWindows);
+            Assert.IsType(dialogType, dialog);
+            dialog.Close();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [Fact]
     public void EditingSetupRejectsDuplicatesInvalidControlsAndCrossCompetitionReferences()
     {

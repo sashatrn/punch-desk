@@ -232,7 +232,7 @@
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="DeleteParticipantButton" Content="Видалити…" Click="DeleteParticipant" IsEnabled="False" />
                 <Button x:Name="ParticipantArchiveButton" Content="Архів учасників…" Click="OpenParticipantArchive" />
-                <ToggleButton x:Name="ParticipantReadoutToggle" Content="Зчитування" IsChecked="True"
+                <ToggleButton x:Name="ParticipantReadoutToggle" Content="Деталі зчитки" IsChecked="True"
                               AutomationProperties.Name="Показувати зчитування вибраного учасника" />
               </StackPanel>
             </Grid>
@@ -413,7 +413,7 @@
             </StackPanel>
             <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
               <DataGrid x:Name="ClassesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-                        SelectionChanged="ClassSelectionChanged" DoubleTapped="EditClassFromRow"
+                        SelectionChanged="ClassSelectionChanged"
                         HeadersVisibility="Column" AutomationProperties.Name="Таблиця груп">
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="Назва групи" Binding="{Binding Group.Name, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
@@ -446,7 +446,7 @@
                        TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
               <DataGrid x:Name="CoursesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-                        SelectionChanged="CourseSelectionChanged" DoubleTapped="EditCourseFromRow"
+                        SelectionChanged="CourseSelectionChanged"
                         HeadersVisibility="Column" AutomationProperties.Name="Таблиця дистанцій">
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="Назва дистанції" Binding="{Binding Course.Name, DataType=views:CourseListRow}" Width="*" MinWidth="120" />

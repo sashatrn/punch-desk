@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         _receiptPrinter = receiptPrinter ?? new CupsReceiptPrinter();
         _receiptClock = receiptClock ?? TimeProvider.System;
         InitializeComponent();
+        InitializeDirectoryEditing();
         StagePicker.SelectionChanged += StageSelected;
         InitializeReaderPreferences();
         InitializeReceiptPrinting();
