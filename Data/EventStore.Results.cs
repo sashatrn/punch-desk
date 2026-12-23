@@ -21,6 +21,17 @@ public sealed partial class EventStore
             migrate.Transaction = transaction;
             migrate.ExecuteNonQuery();
         }
+
+        using var category = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('race_classes') WHERE name = 'team_category'");
+        category.Transaction = transaction;
+        if (category.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, """
+                ALTER TABLE race_classes ADD COLUMN team_category INTEGER NOT NULL DEFAULT 0 CHECK(team_category BETWEEN 0 AND 6)
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
     }
 
     public void SetResultScoring(long eventId, ResultScoring scoring) => SetResultScoring(eventId, scoring, null);
@@ -97,7 +108,7 @@ public sealed partial class EventStore
                 WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
                 SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
                        g.id, g.name, c.id, c.name, c.controls, c.control_names, c.length_meters, r.start_at, r.finish_at,
-                       s.readout_id IS NOT NULL, punch.code, punch.punched_at
+                       s.readout_id IS NOT NULL, punch.code, punch.punched_at, g.team_category
                 FROM card_readouts r
                 JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
                 JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
@@ -121,7 +132,7 @@ public sealed partial class EventStore
                     var course = ReadCourse(rows, 6);
                     readout = new ResultReadout(id, rows.GetInt64(1), rows.GetString(2), rows.GetString(3),
                         rows.GetInt64(4), rows.GetString(5), course, ReadTimestamp(rows, 11), ReadTimestamp(rows, 12),
-                        rows.GetBoolean(13), []);
+                        rows.GetBoolean(13), []) { TeamCategory = (TeamCategory)rows.GetInt32(16) };
                     readouts.Add(readout);
                 }
 

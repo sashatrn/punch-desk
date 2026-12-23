@@ -33,6 +33,7 @@ public sealed partial class EventStore
             CREATE TABLE IF NOT EXISTS race_classes (
                 id INTEGER PRIMARY KEY, competition_id INTEGER NOT NULL REFERENCES competitions(id),
                 name TEXT NOT NULL COLLATE UNICODE_NOCASE, course_id INTEGER NOT NULL,
+                team_category INTEGER NOT NULL DEFAULT 0 CHECK(team_category BETWEEN 0 AND 6),
                 FOREIGN KEY(competition_id, course_id) REFERENCES courses(competition_id, id),
                 UNIQUE(competition_id, name), UNIQUE(competition_id, id)
             );
@@ -211,10 +212,15 @@ public sealed partial class EventStore
     }
 
     public IReadOnlyList<RaceClass> GetClasses(long eventId) => Read("""
-        SELECT c.id, c.name, d.id, d.name FROM race_classes c
+        SELECT c.id, c.name, d.id, d.name, c.team_category FROM race_classes c
         JOIN courses d ON d.id = c.course_id
         WHERE c.competition_id = $event ORDER BY c.name
-        """, row => new RaceClass(row.GetInt64(0), row.GetString(1), row.GetInt64(2), row.GetString(3)), ("$event", eventId));
+        """, ReadRaceClass, ("$event", eventId));
+
+    private static RaceClass ReadRaceClass(SqliteDataReader row) => new(row.GetInt64(0), row.GetString(1), row.GetInt64(2), row.GetString(3))
+    {
+        TeamCategory = (TeamCategory)row.GetInt32(4)
+    };
 
     public long GetParticipantCount(long eventId, long classId)
     {
@@ -365,15 +371,18 @@ public sealed partial class EventStore
             throw new RegistrationException("Виберіть дистанцію цього змагання та унікальну назву групи.");
     }
 
-    public void UpdateClass(long eventId, long classId, string name, long courseId)
+    public void UpdateClass(long eventId, long classId, string name, long courseId) =>
+        UpdateClass(eventId, classId, name, courseId, teamCategory: null);
+
+    internal void UpdateClass(long eventId, long classId, string name, long courseId, TeamCategory? teamCategory)
     {
         name = Required(name, "Введіть назву групи.");
         using var connection = Open();
         using var command = Command(connection, """
-            UPDATE race_classes SET name = $name, course_id = $course
+            UPDATE race_classes SET name = $name, course_id = $course, team_category = COALESCE($category, team_category)
             WHERE competition_id = $event AND id = $class
                 AND EXISTS (SELECT 1 FROM courses WHERE competition_id = $event AND id = $course)
-            """, ("$event", eventId), ("$class", classId), ("$name", name), ("$course", courseId));
+            """, ("$event", eventId), ("$class", classId), ("$name", name), ("$course", courseId), ("$category", (int?)teamCategory));
         try
         {
             if (command.ExecuteNonQuery() == 0)

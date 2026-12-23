@@ -110,7 +110,7 @@ public sealed partial class EventStore
     private static ClassRemoval ReadClassRemoval(SqliteConnection connection, SqliteTransaction? transaction, long eventId, long classId)
     {
         using var command = Command(connection, """
-            SELECT g.id, g.name, c.id, c.name,
+            SELECT g.id, g.name, c.id, c.name, g.team_category,
                    COUNT(p.id) FILTER (WHERE p.is_archived = 0), COUNT(p.id) FILTER (WHERE p.is_archived = 1)
             FROM race_classes g JOIN courses c ON c.competition_id = g.competition_id AND c.id = g.course_id
             LEFT JOIN participants p ON p.competition_id = g.competition_id AND p.class_id = g.id
@@ -120,8 +120,7 @@ public sealed partial class EventStore
         using var row = command.ExecuteReader();
         if (!row.Read())
             throw new RegistrationException("Групи немає в цьому змаганні.");
-        return new ClassRemoval(new RaceClass(row.GetInt64(0), row.GetString(1), row.GetInt64(2), row.GetString(3)),
-            row.GetInt64(4), row.GetInt64(5));
+        return new ClassRemoval(ReadRaceClass(row), row.GetInt64(5), row.GetInt64(6));
     }
 
     private static CourseRemoval ReadCourseRemoval(SqliteConnection connection, SqliteTransaction transaction, long eventId, long courseId)
@@ -129,13 +128,15 @@ public sealed partial class EventStore
         var target = ReadCourseImportTargets(connection, eventId, transaction).FirstOrDefault(item => item.Course.Id == courseId)
             ?? throw new RegistrationException("Дистанції немає в цьому змаганні.");
         using var command = Command(connection, """
-            SELECT id, name FROM race_classes WHERE competition_id = $event AND course_id = $id ORDER BY name, id
+            SELECT g.id, g.name, c.id, c.name, g.team_category
+            FROM race_classes g JOIN courses c ON c.competition_id = g.competition_id AND c.id = g.course_id
+            WHERE g.competition_id = $event AND g.course_id = $id ORDER BY g.name, g.id
             """, ("$event", eventId), ("$id", courseId));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();
         var groups = new List<RaceClass>();
         while (rows.Read())
-            groups.Add(new RaceClass(rows.GetInt64(0), rows.GetString(1), courseId, target.Course.Name));
+            groups.Add(ReadRaceClass(rows));
         return new CourseRemoval(target.Course, groups, target.HasReadouts);
     }
 

@@ -1,5 +1,13 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MigraDoc.DocumentObjectModel.Tables;
 using PunchDesk.Data;
 using PunchDesk.Reports;
+using PunchDesk.Views;
 using Xunit;
 
 namespace PunchDesk.Tests;
@@ -55,6 +63,82 @@ public sealed class TeamResultsTests
         Assert.Equal(new TeamResult(1, "Клуб", 40), Assert.Single(report.TeamGroups[2].Teams));
         Assert.False(IndividualResultsReport.From(snapshot with { Competition = snapshot.Competition with { TeamScoring = TeamScoring.None } })
             .ShowTeamResults);
+    }
+
+    [AvaloniaFact]
+    public async Task GroupEditorPreviewsAutomaticCategoryAndSavesOverridesForResultsAndPdf()
+    {
+        var directory = Directory.CreateTempSubdirectory("punchdesk-team-category-");
+        var database = Path.Combine(directory.FullName, "test.db");
+        var store = new EventStore(database);
+        var start = new DateTimeOffset(2027, 4, 17, 10, 0, 0, TimeSpan.Zero);
+        var race = store.AddCompetition("Весняний старт", DateOnly.FromDateTime(start.DateTime));
+        store.AddCourse(race, "Коротка", "31");
+        var course = Assert.Single(store.GetCourses(race));
+        store.AddClass(race, "Ж5–6", course.Id);
+        store.AddParticipants(race, [new() { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Ж5–6", Club = "Ліцей", Chip = "100" }]);
+        store.AddReadout(race, new CardReadoutInput(100, start.AddMinutes(12), start, start.AddMinutes(10), [new(31, start.AddMinutes(4))]));
+        store.SetResultScoring(race, ResultScoring.SideBySide, TeamScoring.SideBySide);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            window.FindControl<Button>("ClassesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await FlushUi();
+            var editor = OpenEditor();
+            var categories = editor.FindControl<ComboBox>("TeamCategoryInput")!;
+            var hint = editor.FindControl<TextBlock>("TeamCategoryHint")!;
+            var name = editor.FindControl<TextBox>("NameInput")!;
+            Assert.Equal("Автоматично", categories.SelectedItem);
+            Assert.Contains("5–9 класи", hint.Text);
+            name.Text = "Ж11–12";
+            await FlushUi();
+            Assert.Contains("9–12 класи", hint.Text);
+            categories.SelectedItem = "Пліч-о-пліч · 5–9 класи";
+            name.Text = "Довільна назва";
+            await FlushUi();
+            Assert.Equal("Вибрано вручну — 5–9 класи.", hint.Text);
+            Save(editor);
+            await FlushUi();
+
+            var reopened = new EventStore(database);
+            var saved = Assert.Single(reopened.GetClasses(race));
+            Assert.Equal(TeamCategory.SchoolJunior, saved.TeamCategory);
+            Assert.Equal(saved, reopened.GetClassRemoval(race, saved.Id).Group);
+            Assert.Equal(saved, Assert.Single(reopened.GetCourseRemoval(race, course.Id).Groups));
+            var report = IndividualResultsReport.From(reopened.GetResults(race)!);
+            Assert.Equal("Довільна назва", Assert.Single(report.Groups).Name);
+            Assert.Equal("5–9 класи", Assert.Single(report.TeamGroups).Name);
+            Assert.Equal(2, ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>().Count());
+
+            editor = OpenEditor();
+            categories = editor.FindControl<ComboBox>("TeamCategoryInput")!;
+            Assert.Equal("Пліч-о-пліч · 5–9 класи", categories.SelectedItem);
+            categories.SelectedItem = "Поза командним заліком";
+            Save(editor);
+            await FlushUi();
+            report = IndividualResultsReport.From(reopened.GetResults(race)!);
+            Assert.Single(Assert.Single(report.Groups).Rows);
+            Assert.Empty(report.TeamGroups);
+            Assert.Single(ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>());
+        }
+        finally
+        {
+            window.Close();
+            directory.Delete(recursive: true);
+        }
+
+        RaceClassDialog OpenEditor()
+        {
+            var edit = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => button.Tag is RaceClass && AutomationProperties.GetName(button) == "Редагувати");
+            edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
+        }
+
+        static void Save(RaceClassDialog editor) => editor.FindControl<Button>("SaveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        static async Task FlushUi() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
     }
 
     private static ResultSnapshot Snapshot(TeamScoring scoring, params ResultGroup[] groups) =>

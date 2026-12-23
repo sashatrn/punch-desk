@@ -7,17 +7,25 @@ namespace PunchDesk.Views;
 
 public partial class RaceClassDialog : Window
 {
+    private static readonly TeamCategory[] Categories =
+    [
+        TeamCategory.Automatic, TeamCategory.SchoolJunior, TeamCategory.SchoolSenior,
+        TeamCategory.MilitaryAcademies, TeamCategory.MilitaryArmedForces, TeamCategory.MilitaryOverall, TeamCategory.Excluded
+    ];
+
     private readonly EventStore _store;
     private readonly long _eventId;
     private readonly RaceClass _raceClass;
     private readonly bool _copy;
+    private readonly TeamScoring _teamScoring;
 
-    public RaceClassDialog(EventStore store, long eventId, RaceClass raceClass, bool copy = false)
+    public RaceClassDialog(EventStore store, long eventId, RaceClass raceClass, bool copy = false, TeamScoring teamScoring = TeamScoring.None)
     {
         _store = store;
         _eventId = eventId;
         _raceClass = raceClass;
         _copy = copy;
+        _teamScoring = teamScoring;
         InitializeComponent();
 
         var courses = store.GetCourses(eventId);
@@ -30,12 +38,48 @@ public partial class RaceClassDialog : Window
         {
             var count = store.GetParticipantCount(eventId, raceClass.Id);
             Impact.Text = $"Зміна дистанції застосовується до всієї групи. Учасників: {count}.";
+            TeamCategorySettings.IsVisible = true;
+            TeamCategoryInput.ItemsSource = Categories.Select(category => TeamResults.CategoryMethod(category) switch
+            {
+                TeamScoring.SideBySide => $"Пліч-о-пліч · {TeamResults.CategoryLabel(category)}",
+                TeamScoring.Military => $"Військовий · {TeamResults.CategoryLabel(category)}",
+                _ => TeamResults.CategoryLabel(category)
+            }).ToArray();
+            TeamCategoryInput.SelectedIndex = Array.IndexOf(Categories, raceClass.TeamCategory);
+            NameInput.TextChanged += (_, _) => UpdateTeamCategoryHint();
+            TeamCategoryInput.SelectionChanged += (_, _) => UpdateTeamCategoryHint();
+            UpdateTeamCategoryHint();
         }
         Opened += (_, _) => NameInput.Focus();
     }
 
     private void CourseChanged(object? sender, SelectionChangedEventArgs e) =>
         Impact.IsVisible = !_copy && CourseInput.SelectedItem is Course course && course.Id != _raceClass.CourseId;
+
+    private void UpdateTeamCategoryHint()
+    {
+        if (TeamCategoryInput.SelectedIndex < 0)
+        {
+            TeamCategoryHint.Text = null;
+            return;
+        }
+
+        var category = Categories[TeamCategoryInput.SelectedIndex];
+        TeamCategoryHint.Text = category == TeamCategory.Excluded
+            ? "Результати групи залишаються в індивідуальному заліку."
+            : _teamScoring == TeamScoring.None
+                ? $"Пліч-о-пліч · {Describe(TeamScoring.SideBySide)}\nВійськовий · {Describe(TeamScoring.Military)}"
+                : Describe(_teamScoring);
+
+        string Describe(TeamScoring method)
+        {
+            var effective = TeamResults.ResolveCategory(method, NameInput.Text ?? "", category);
+            var label = TeamResults.CategoryLabel(effective);
+            return category == TeamCategory.Automatic ? $"За назвою групи — {label}."
+                : TeamResults.CategoryMethod(category) == method ? $"Вибрано вручну — {label}."
+                : $"Для цього методу діє автоматичний розподіл — {label}.";
+        }
+    }
 
     private void Save(object? sender, RoutedEventArgs e)
     {
@@ -47,7 +91,12 @@ public partial class RaceClassDialog : Window
             if (_copy)
                 _store.AddClass(_eventId, NameInput.Text ?? "", course.Id);
             else
-                _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id);
+            {
+                if (TeamCategoryInput.SelectedIndex < 0)
+                    throw new RegistrationException("Виберіть категорію командного заліку.");
+
+                _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id, Categories[TeamCategoryInput.SelectedIndex]);
+            }
             Close(true);
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)

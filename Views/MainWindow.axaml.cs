@@ -421,7 +421,7 @@ public partial class MainWindow : Window
         await ShowRegistrationDialog(async () =>
         {
             var selectedCourse = (ClassCourse.SelectedItem as Course)?.Id;
-            var dialog = new RaceClassDialog(_store, race.Id, raceClass, copy);
+            var dialog = new RaceClassDialog(_store, race.Id, raceClass, copy, race.TeamScoring);
             if (await dialog.ShowDialog<bool>(this))
             {
                 RefreshSetup(race.Id, selectedCourse);

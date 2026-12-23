@@ -31,14 +31,20 @@ public sealed class LiveResultsTests : IDisposable
         using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
         {
             connection.Open();
+            connection.CreateCollation("UNICODE_NOCASE", StringComparer.OrdinalIgnoreCase.Compare);
             using var command = connection.CreateCommand();
-            command.CommandText = "ALTER TABLE competitions DROP COLUMN result_scoring; ALTER TABLE competitions DROP COLUMN team_scoring;";
+            command.CommandText = """
+                ALTER TABLE competitions DROP COLUMN result_scoring;
+                ALTER TABLE competitions DROP COLUMN team_scoring;
+                ALTER TABLE race_classes DROP COLUMN team_category;
+                """;
             command.ExecuteNonQuery();
         }
 
         store = new EventStore(DatabasePath);
         Assert.All(store.GetCompetitions(), race => Assert.Equal(ResultScoring.None, race.Scoring));
         Assert.All(store.GetCompetitions(), race => Assert.Equal(TeamScoring.None, race.TeamScoring));
+        Assert.All(store.GetClasses(second), group => Assert.Equal(TeamCategory.Automatic, group.TeamCategory));
         store.SetResultScoring(second, ResultScoring.ThousandPoints);
         store = new EventStore(DatabasePath);
         Assert.Equal(ResultScoring.ThousandPoints, Assert.Single(store.GetRecentCompetitions()).Scoring);
@@ -247,6 +253,17 @@ public sealed class LiveResultsTests : IDisposable
         store.AddReadout(competition, Readout(102, minutes: 17) with { ReceivedAt = Start.AddHours(2) });
         var teamUpdated = Assert.Single((await NextStandings(reconnectedUpdates)).GetProperty("teamGroups").EnumerateArray());
         Assert.Equal(45, Assert.Single(teamUpdated.GetProperty("teams").EnumerateArray()).GetProperty("points").GetInt32());
+
+        var group = Assert.Single(store.GetClasses(competition), item => item.Name == "Ж21");
+        store.UpdateClass(competition, group.Id, group.Name, group.CourseId, TeamCategory.MilitaryAcademies);
+        var manualSnapshot = await NextStandings(reconnectedUpdates);
+        var manualGroup = Assert.Single(manualSnapshot.GetProperty("teamGroups").EnumerateArray());
+        Assert.Equal("ВВНЗ", manualGroup.GetProperty("name").GetString());
+
+        store.UpdateClass(competition, group.Id, group.Name, group.CourseId, TeamCategory.Excluded);
+        var excludedSnapshot = await NextStandings(reconnectedUpdates);
+        Assert.Empty(excludedSnapshot.GetProperty("teamGroups").EnumerateArray());
+        Assert.Equal(2, excludedSnapshot.GetProperty("groups")[0].GetProperty("rows").GetArrayLength());
 
         store.SetResultScoring(competition, ResultScoring.Military, TeamScoring.None);
         var individualSnapshot = await NextStandings(reconnectedUpdates);

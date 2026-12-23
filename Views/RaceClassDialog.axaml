@@ -13,6 +13,12 @@
       </ComboBox.ItemTemplate>
     </ComboBox>
     <TextBlock x:Name="Impact" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+    <StackPanel x:Name="TeamCategorySettings" Spacing="6" IsVisible="False">
+      <TextBlock Text="Категорія командного заліку" />
+      <ComboBox x:Name="TeamCategoryInput" Classes="form-control" HorizontalAlignment="Stretch"
+                AutomationProperties.Name="Категорія командного заліку" />
+      <TextBlock x:Name="TeamCategoryHint" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />

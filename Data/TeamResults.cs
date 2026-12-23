@@ -3,6 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace PunchDesk.Data;
 
+public enum TeamCategory
+{
+    Automatic = 0, Excluded = 1, SchoolJunior = 2, SchoolSenior = 3,
+    MilitaryAcademies = 4, MilitaryArmedForces = 5, MilitaryOverall = 6
+}
+
 internal sealed record TeamResult(int Place, string Name, int Points);
 internal sealed record TeamResultGroup(string Name, IReadOnlyList<TeamResult> Teams);
 
@@ -18,28 +24,62 @@ internal static class TeamResults
 
     internal static IReadOnlyList<TeamResultGroup> Build(ResultSnapshot snapshot)
     {
-        IEnumerable<TeamResultGroup> groups = snapshot.Competition.TeamScoring switch
+        var method = snapshot.Competition.TeamScoring;
+        var groups = snapshot.Groups.ToLookup(group => ResolveCategory(method, group.Name, group.TeamCategory));
+        IEnumerable<TeamResultGroup> ranked = method switch
         {
             TeamScoring.SideBySide =>
             [
-                Rank("5–9 класи", snapshot.Groups.Where(group => JuniorClasses.IsMatch(group.Name.Trim())), ResultScoring.SideBySide, limit: 6),
-                Rank("9–12 класи", snapshot.Groups.Where(group => SeniorClasses.IsMatch(group.Name.Trim())), ResultScoring.SideBySide, limit: 4)
+                Rank(CategoryLabel(TeamCategory.SchoolJunior), groups[TeamCategory.SchoolJunior], ResultScoring.SideBySide, limit: 6),
+                Rank(CategoryLabel(TeamCategory.SchoolSenior), groups[TeamCategory.SchoolSenior], ResultScoring.SideBySide, limit: 4)
             ],
-            TeamScoring.Military => snapshot.Groups.GroupBy(group => MilitaryGroup(group.Name)).OrderBy(group => group.Key.Order)
-                .Select(group => Rank(group.Key.Name, group, ResultScoring.Military)),
+            TeamScoring.Military =>
+            [
+                Rank(CategoryLabel(TeamCategory.MilitaryAcademies), groups[TeamCategory.MilitaryAcademies], ResultScoring.Military),
+                Rank(CategoryLabel(TeamCategory.MilitaryArmedForces), groups[TeamCategory.MilitaryArmedForces], ResultScoring.Military),
+                Rank(CategoryLabel(TeamCategory.MilitaryOverall), groups[TeamCategory.MilitaryOverall], ResultScoring.Military)
+            ],
             _ => []
         };
-        return groups.Where(group => group.Teams.Count > 0).ToArray();
+        return ranked.Where(group => group.Teams.Count > 0).ToArray();
     }
 
-    private static (int Order, string Name) MilitaryGroup(string name)
+    internal static TeamCategory ResolveCategory(TeamScoring method, string name, TeamCategory category = TeamCategory.Automatic)
     {
-        if (name.Contains("ВВНЗ", StringComparison.OrdinalIgnoreCase))
-            return (0, "ВВНЗ");
-        if (name.Contains("ЗСУ", StringComparison.OrdinalIgnoreCase))
-            return (1, "ЗСУ");
-        return (2, "Загальний залік");
+        if (category == TeamCategory.Excluded || method == TeamScoring.None)
+            return TeamCategory.Excluded;
+        if (CategoryMethod(category) == method)
+            return category;
+
+        return method switch
+        {
+            TeamScoring.SideBySide when JuniorClasses.IsMatch(name.Trim()) => TeamCategory.SchoolJunior,
+            TeamScoring.SideBySide when SeniorClasses.IsMatch(name.Trim()) => TeamCategory.SchoolSenior,
+            TeamScoring.Military when name.Contains("ВВНЗ", StringComparison.OrdinalIgnoreCase) => TeamCategory.MilitaryAcademies,
+            TeamScoring.Military when name.Contains("ЗСУ", StringComparison.OrdinalIgnoreCase) => TeamCategory.MilitaryArmedForces,
+            TeamScoring.Military => TeamCategory.MilitaryOverall,
+            _ => TeamCategory.Excluded
+        };
     }
+
+    internal static TeamScoring CategoryMethod(TeamCategory category) => category switch
+    {
+        TeamCategory.SchoolJunior or TeamCategory.SchoolSenior => TeamScoring.SideBySide,
+        TeamCategory.MilitaryAcademies or TeamCategory.MilitaryArmedForces or TeamCategory.MilitaryOverall => TeamScoring.Military,
+        _ => TeamScoring.None
+    };
+
+    internal static string CategoryLabel(TeamCategory category) => category switch
+    {
+        TeamCategory.Automatic => "Автоматично",
+        TeamCategory.Excluded => "Поза командним заліком",
+        TeamCategory.SchoolJunior => "5–9 класи",
+        TeamCategory.SchoolSenior => "9–12 класи",
+        TeamCategory.MilitaryAcademies => "ВВНЗ",
+        TeamCategory.MilitaryArmedForces => "ЗСУ",
+        TeamCategory.MilitaryOverall => "Загальний залік",
+        _ => throw new ArgumentOutOfRangeException(nameof(category))
+    };
 
     private sealed record TeamScore(string Name, int Points, int[] CountedPlaces);
 

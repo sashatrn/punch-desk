@@ -33,7 +33,10 @@ public sealed record Course(long Id, string Name, string Controls)
     internal CourseControl[] GetControls() => GetControlNames().Zip(GetControlCodes(), (name, code) => new CourseControl(name, code)).ToArray();
 }
 
-public sealed record RaceClass(long Id, string Name, long CourseId, string CourseName);
+public sealed record RaceClass(long Id, string Name, long CourseId, string CourseName)
+{
+    public TeamCategory TeamCategory { get; init; }
+}
 
 public sealed class ParticipantRow : INotifyPropertyChanged
 {

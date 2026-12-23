@@ -4,11 +4,17 @@ public enum ResultScoring { None, ThousandPoints, SideBySide, Military }
 public enum TeamScoring { None, SideBySide, Military }
 
 internal sealed record ResultReadout(long Id, long ParticipantId, string Name, string Club, long ClassId,
-    string ClassName, Course Course, DateTimeOffset? Start, DateTimeOffset? Finish, bool IsSimulated, List<CardPunch> Punches);
+    string ClassName, Course Course, DateTimeOffset? Start, DateTimeOffset? Finish, bool IsSimulated, List<CardPunch> Punches)
+{
+    internal TeamCategory TeamCategory { get; init; }
+}
 
 internal sealed record ResultSnapshot(Competition Competition, bool HasSimulatedResults, IReadOnlyList<ResultGroup> Groups);
 
-internal sealed record ResultGroup(string Name, IReadOnlyList<IndividualResult> Rows);
+internal sealed record ResultGroup(string Name, IReadOnlyList<IndividualResult> Rows)
+{
+    internal TeamCategory TeamCategory { get; init; }
+}
 
 internal sealed record IndividualResult(string Name, string Club, ReadoutStatus Status, TimeSpan? Elapsed,
     int? Place = null, TimeSpan? Behind = null, int? Points = null)
@@ -49,7 +55,8 @@ internal static class IndividualResults
                 };
             }
 
-            return new ResultGroup(group.First().ClassName, results);
+            var first = group.First();
+            return new ResultGroup(first.ClassName, results) { TeamCategory = first.TeamCategory };
         }).ToArray();
 
         return new ResultSnapshot(competition, newestFirst.Any(readout => readout.IsSimulated), groups);
