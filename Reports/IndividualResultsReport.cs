@@ -8,6 +8,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
     internal sealed record Group(string Name, IReadOnlyList<Row> Rows)
     {
         public int? TimeLimitMinutes { get; init; }
+        public string? TimeLimit => TimeLimitMinutes is int limit ? CourseTimeLimit.FormatHours(limit) : null;
     }
 
     internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status)
@@ -39,7 +40,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
 
     private static string FormatRogaineRules(RogaineRules rules)
     {
-        var description = $"Рогейн · Ліміт {rules.LimitMinutes} хв за замовчуванням · Штраф {rules.PenaltyPerMinute} за кожну розпочату хвилину понад ліміт";
+        var description = $"Рогейн · Ліміт {CourseTimeLimit.FormatHours(rules.LimitMinutes)} год за замовчуванням · Штраф {rules.PenaltyPerMinute} за кожну розпочату хвилину понад ліміт";
         return rules.MaxOvertimeMinutes is int maximum ? $"{description} · Допустиме перевищення {maximum} хв" : description;
     }
 

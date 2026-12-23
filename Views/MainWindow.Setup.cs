@@ -100,7 +100,8 @@ public partial class MainWindow
         var defaultLimit = _event?.Rogaine?.LimitMinutes;
         SelectedCourseLimit.IsVisible = course is not null && (course.TimeLimitMinutes.HasValue || defaultLimit.HasValue);
         SelectedCourseLimit.Text = course?.TimeLimitMinutes is int limit
-            ? $"Ліміт часу · {limit} хв" : $"Загальний ліміт часу · {defaultLimit} хв";
+            ? $"Ліміт часу · {CourseTimeLimit.FormatHours(limit)} год"
+            : defaultLimit is int generalLimit ? $"Загальний ліміт часу · {CourseTimeLimit.FormatHours(generalLimit)} год" : null;
     }
 
     private async void CreateCourse(object? sender, RoutedEventArgs e) => await OpenCourseDialog(null);

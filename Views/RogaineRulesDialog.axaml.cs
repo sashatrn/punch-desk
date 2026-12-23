@@ -16,7 +16,7 @@ public partial class RogaineRulesDialog : Window
         _store = store;
         _eventId = eventId;
         InitializeComponent();
-        Limit.Text = rules.LimitMinutes.ToString(CultureInfo.InvariantCulture);
+        Limit.Text = CourseTimeLimit.FormatHours(rules.LimitMinutes);
         Penalty.Text = rules.PenaltyPerMinute.ToString(CultureInfo.InvariantCulture);
         MaxOvertime.Text = rules.MaxOvertimeMinutes?.ToString(CultureInfo.InvariantCulture);
     }
@@ -25,8 +25,13 @@ public partial class RogaineRulesDialog : Window
     {
         try
         {
-            var rules = new RogaineRules(
-                ReadNumber(Limit, 1, RogaineRules.MaxLimitMinutes, "Ліміт часу"),
+            if (!CourseTimeLimit.TryParseHours(Limit.Text, out var limit))
+            {
+                Limit.Focus();
+                throw new RegistrationException(CourseTimeLimit.InputError);
+            }
+
+            var rules = new RogaineRules(limit,
                 ReadNumber(Penalty, 0, RogaineRules.MaxPoints, "Штраф"),
                 string.IsNullOrWhiteSpace(MaxOvertime.Text) ? null
                     : ReadNumber(MaxOvertime, 0, RogaineRules.MaxLimitMinutes, "Максимальне перевищення ліміту"));

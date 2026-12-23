@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Microsoft.Data.Sqlite;
@@ -23,13 +22,13 @@ public partial class CourseDialog : Window
         if (defaultTimeLimitMinutes is int defaultLimit)
         {
             ControlsLabel.Text = "Коди КП, за які нараховуються бали";
-            TimeLimitInput.PlaceholderText = $"Загальний · {defaultLimit} хв";
+            TimeLimitInput.PlaceholderText = $"Загальний · {CourseTimeLimit.FormatHours(defaultLimit)}";
         }
         else
         {
             TimeLimitInput.PlaceholderText = "Без ліміту";
         }
-        TimeLimitInput.Text = course?.TimeLimitMinutes?.ToString(CultureInfo.InvariantCulture);
+        TimeLimitInput.Text = course?.TimeLimitMinutes is int minutes ? CourseTimeLimit.FormatHours(minutes) : null;
 
         Title = course is null ? "Нова дистанція" : copy ? "Копія дистанції" : "Редагування дистанції";
         SaveButton.Content = course is null ? "Додати" : copy ? "Створити копію" : "Зберегти";
@@ -83,10 +82,10 @@ public partial class CourseDialog : Window
     {
         if (string.IsNullOrWhiteSpace(TimeLimitInput.Text))
             return null;
-        if (int.TryParse(TimeLimitInput.Text, out var limit) && limit is >= 1 and <= CourseTimeLimit.MaxMinutes)
+        if (CourseTimeLimit.TryParseHours(TimeLimitInput.Text, out var limit))
             return limit;
         TimeLimitInput.Focus();
-        throw new RegistrationException($"Ліміт часу має бути цілим числом від 1 до {CourseTimeLimit.MaxMinutes} хвилин.");
+        throw new RegistrationException(CourseTimeLimit.InputError);
     }
 
     private void Cancel(object? sender, RoutedEventArgs e) => Close(false);

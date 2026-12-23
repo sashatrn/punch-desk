@@ -158,7 +158,7 @@ internal static class ResultsPdf
         heading.Format.Alignment = ParagraphAlignment.Left;
         heading.Format.Font.Size = Unit.FromPoint(11);
         heading.Format.Font.Bold = true;
-        var groupTitle = group.TimeLimitMinutes is int limit ? $"{group.Name} · Ліміт {limit} хв" : group.Name;
+        var groupTitle = group.TimeLimit is { } limit ? $"{group.Name} · Ліміт {limit} год" : group.Name;
         AddWrappedText(heading, groupTitle, ContentWidth.Point - 2 * table.LeftPadding.Point, measure, headingFont);
 
         var labels = table.AddRow();

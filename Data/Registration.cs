@@ -40,6 +40,30 @@ public sealed record Course(long Id, string Name, string Controls)
 internal sealed record CourseTimeLimit(int? LimitMinutes)
 {
     internal const int MaxMinutes = 10080;
+
+    internal static string FormatHours(int minutes) => FormattableString.Invariant($"{minutes / 60}:{minutes % 60:00}");
+
+    internal static bool TryParseHours(string? value, out int result)
+    {
+        result = 0;
+        var parts = (value ?? "").Trim().Split(':');
+        if (parts.Length > 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hours)
+            || hours > MaxMinutes / 60)
+            return false;
+
+        var minutes = 0;
+        if (parts.Length == 2 && (parts[1].Length != 2
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out minutes) || minutes >= 60))
+            return false;
+
+        var total = hours * 60 + minutes;
+        if (total is < 1 or > MaxMinutes)
+            return false;
+        result = total;
+        return true;
+    }
+
+    internal static string InputError => $"Введіть ліміт часу у форматі год:хв від 0:01 до {FormatHours(MaxMinutes)}.";
 }
 
 public sealed record RaceClass(long Id, string Name, long CourseId, string CourseName)

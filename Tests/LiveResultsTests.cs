@@ -350,6 +350,7 @@ public sealed class LiveResultsTests : IDisposable
         var groups = (await NextStandings(updates)).GetProperty("groups");
         var limited = Assert.Single(groups.EnumerateArray(), group => group.GetProperty("name").GetString() == "Ч21");
         Assert.Equal(45, limited.GetProperty("timeLimitMinutes").GetInt32());
+        Assert.Equal("0:45", limited.GetProperty("timeLimit").GetString());
         var rows = limited.GetProperty("rows");
         Assert.Equal("45:00", rows[0].GetProperty("time").GetString());
         Assert.Equal(1, rows[0].GetProperty("place").GetInt32());
@@ -362,7 +363,7 @@ public sealed class LiveResultsTests : IDisposable
 
         var report = IndividualResultsReport.From(store.GetResults(race)!);
         var table = Assert.Single(ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>(),
-            item => CellText(item.Rows[0].Cells[0]) == "Ч21 · Ліміт 45 хв");
+            item => CellText(item.Rows[0].Cells[0]) == "Ч21 · Ліміт 0:45 год");
         Assert.Equal("1", CellText(table.Rows[2].Cells[0]));
         Assert.Equal("-", CellText(table.Rows[3].Cells[0]));
         Assert.Equal("Перевищення часу", CellText(table.Rows[3].Cells[5]));
@@ -413,7 +414,7 @@ public sealed class LiveResultsTests : IDisposable
         await using var updates = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
         var empty = await NextStandings(updates);
         Assert.Empty(empty.GetProperty("groups").EnumerateArray());
-        Assert.Contains("Ліміт 60 хв", empty.GetProperty("rogaineRules").GetString());
+        Assert.Contains("Ліміт 1:00 год", empty.GetProperty("rogaineRules").GetString());
         Assert.Contains("Допустиме перевищення 10 хв", empty.GetProperty("rogaineRules").GetString());
         var samples = ReadoutSimulation.CreateSamples(store.GetCourses(race), store.GetClasses(race), store.GetParticipants(race), new Random(0))
             .Where(sample => !sample.UseUnregisteredChip).ToDictionary(sample => sample.Chip);
@@ -437,6 +438,7 @@ public sealed class LiveResultsTests : IDisposable
 
         var group = live.GetProperty("groups")[0];
         Assert.Equal(45, group.GetProperty("timeLimitMinutes").GetInt32());
+        Assert.Equal("0:45", group.GetProperty("timeLimit").GetString());
         var rows = group.GetProperty("rows");
         Assert.Equal([1, 1, 3, 4, 5, 6, null, null], rows.EnumerateArray().Select(row => Number(row, "place")));
         Assert.Equal([30, 30, 30, 30, 20, 30, null, null], rows.EnumerateArray().Select(row => Number(row, "collected")));
@@ -482,7 +484,7 @@ public sealed class LiveResultsTests : IDisposable
         {
             var report = IndividualResultsReport.From(store.GetResults(race)!);
             var table = Assert.Single(ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>());
-            Assert.Contains("Ліміт 45 хв", CellText(table.Rows[0].Cells[0]));
+            Assert.Contains("Ліміт 0:45 год", CellText(table.Rows[0].Cells[0]));
             string[] properties = ["place", "name", "club", "time", "collected", "penalty", "net", "status"];
             Assert.Equal(liveRows.GetArrayLength() + 2, table.Rows.Count);
             for (var index = 0; index < liveRows.GetArrayLength(); index++)
@@ -526,7 +528,9 @@ public sealed class LiveResultsTests : IDisposable
             Assert.Equal("1:10:01", details.FindControl<TextBlock>("ElapsedTime")!.Text);
             OpenScoringDialog(window, "Правила рогейну…");
             var dialog = Assert.Single(window.OwnedWindows.OfType<RogaineRulesDialog>());
-            dialog.FindControl<TextBox>("Limit")!.Text = "90";
+            var limitInput = dialog.FindControl<TextBox>("Limit")!;
+            Assert.Equal("1:00", limitInput.Text);
+            limitInput.Text = "1:30";
             dialog.FindControl<TextBox>("Penalty")!.Text = "2";
             var maxOvertime = dialog.FindControl<TextBox>("MaxOvertime")!;
             Assert.Equal("10", maxOvertime.Text);
@@ -566,15 +570,15 @@ public sealed class LiveResultsTests : IDisposable
             Click(window, "EditCourseButton");
             var edit = Assert.Single(window.OwnedWindows.OfType<CourseDialog>());
             var input = edit.FindControl<TextBox>("TimeLimitInput")!;
-            Assert.Equal(isRogaine ? "Загальний · 60 хв" : "Без ліміту", input.PlaceholderText);
+            Assert.Equal(isRogaine ? "Загальний · 1:00" : "Без ліміту", input.PlaceholderText);
             Assert.True(input.IsEffectivelyVisible);
-            input.Text = "0";
+            input.Text = "1:60";
             Click(edit, "SaveButton");
             Assert.True(edit.FindControl<TextBlock>("Error")!.IsVisible);
-            input.Text = "45";
+            input.Text = "0:45";
             Click(edit, "SaveButton");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Assert.Equal("Ліміт часу · 45 хв", window.FindControl<TextBlock>("SelectedCourseLimit")!.Text);
+            Assert.Equal("Ліміт часу · 0:45 год", window.FindControl<TextBlock>("SelectedCourseLimit")!.Text);
             Assert.Equal(45, Assert.Single(store.GetCourses(race)).TimeLimitMinutes);
 
             var rules = Assert.Single(store.GetCompetitions()).Rogaine;
@@ -585,13 +589,13 @@ public sealed class LiveResultsTests : IDisposable
             var details = window.FindControl<ReadoutDetails>("JournalReadoutDetails")!;
             Assert.Equal("Перевищення часу", Assert.IsType<ReadoutListRow>(journal.SelectedItem).DisqualificationLabel);
             Assert.Equal("Перевищення часу", details.FindControl<TextBlock>("OverallStatus")!.Text);
-            Assert.Contains("45 хв", details.FindControl<TextBlock>("ReadoutIssues")!.Text);
+            Assert.Contains("0:45 год", details.FindControl<TextBlock>("ReadoutIssues")!.Text);
 
             Click(window, "CoursesNav");
             Click(window, "CopyCourseButton");
             var copy = Assert.Single(window.OwnedWindows.OfType<CourseDialog>());
             var copiedLimit = copy.FindControl<TextBox>("TimeLimitInput")!;
-            Assert.Equal("45", copiedLimit.Text);
+            Assert.Equal("0:45", copiedLimit.Text);
             copiedLimit.Text = "";
             Click(copy, "SaveButton");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -601,7 +605,7 @@ public sealed class LiveResultsTests : IDisposable
             var limitLabel = window.FindControl<TextBlock>("SelectedCourseLimit")!;
             Assert.Equal(isRogaine, limitLabel.IsVisible);
             if (isRogaine)
-                Assert.Equal("Загальний ліміт часу · 60 хв", limitLabel.Text);
+                Assert.Equal("Загальний ліміт часу · 1:00 год", limitLabel.Text);
         }
         finally
         {
@@ -609,6 +613,27 @@ public sealed class LiveResultsTests : IDisposable
         }
 
         static void Click(Window window, string button) => window.FindControl<Button>(button)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    [Theory]
+    [InlineData("2", 120)]
+    [InlineData("0:01", 1)]
+    [InlineData(" 1:17 ", 77)]
+    [InlineData("25:05", 1505)]
+    [InlineData("168:00", 10080)]
+    [InlineData("168:01", null)]
+    [InlineData("0:00", null)]
+    [InlineData("1:60", null)]
+    [InlineData("1:30:00", null)]
+    public void CourseTimeLimitUsesHoursAndMinutesWithoutChangingPrecision(string input, int? expectedMinutes)
+    {
+        Assert.Equal(expectedMinutes.HasValue, CourseTimeLimit.TryParseHours(input, out var minutes));
+        if (expectedMinutes is int expected)
+        {
+            Assert.Equal(expected, minutes);
+            Assert.True(CourseTimeLimit.TryParseHours(CourseTimeLimit.FormatHours(expected), out var roundTrip));
+            Assert.Equal(expected, roundTrip);
+        }
     }
 
     [Fact]

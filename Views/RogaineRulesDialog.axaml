@@ -4,8 +4,8 @@
   <StackPanel Margin="22" Spacing="10">
     <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
       <StackPanel Spacing="5">
-        <TextBlock Text="Ліміт часу, хв" />
-        <TextBox x:Name="Limit" Classes="form-control" AutomationProperties.Name="Ліміт часу, хв" />
+        <TextBlock Text="Ліміт часу (год:хв)" />
+        <TextBox x:Name="Limit" Classes="form-control" PlaceholderText="1:30" AutomationProperties.Name="Ліміт часу (год:хв)" />
       </StackPanel>
       <StackPanel Grid.Column="1" Spacing="5">
         <TextBlock Text="Штраф, балів за хвилину" />

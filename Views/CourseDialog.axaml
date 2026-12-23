@@ -7,9 +7,9 @@
     <TextBlock x:Name="ControlsLabel" Text="Коди КП у порядку проходження" />
     <TextBox x:Name="ControlsInput" Classes="form-control" AutomationProperties.Name="Коди КП" />
     <StackPanel Spacing="5">
-      <TextBlock Text="Ліміт часу, хв" />
+      <TextBlock Text="Ліміт часу (год:хв)" />
       <TextBox x:Name="TimeLimitInput" Classes="form-control" Width="175" HorizontalAlignment="Left"
-               AutomationProperties.Name="Ліміт часу дистанції, хв" />
+               AutomationProperties.Name="Ліміт часу дистанції (год:хв)" />
     </StackPanel>
     <TextBlock x:Name="Groups" Classes="muted" TextWrapping="Wrap" />
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />
