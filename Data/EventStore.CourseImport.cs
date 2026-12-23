@@ -147,7 +147,7 @@ public sealed partial class EventStore
         SqliteTransaction? transaction = null)
     {
         using var command = Command(connection, """
-            SELECT c.id, c.name, c.controls, c.control_names, c.length_meters, EXISTS(
+            SELECT c.id, c.name, c.controls, c.control_names, c.length_meters, c.rogaine_limit_minutes, EXISTS(
                 SELECT 1
                 FROM race_classes g
                 JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage
@@ -161,7 +161,7 @@ public sealed partial class EventStore
         using var rows = command.ExecuteReader();
         var courses = new List<CourseImportTarget>();
         while (rows.Read())
-            courses.Add(new CourseImportTarget(ReadCourse(rows, 0), rows.GetBoolean(5)));
+            courses.Add(new CourseImportTarget(ReadCourse(rows, 0), rows.GetBoolean(6)));
 
         return courses;
     }

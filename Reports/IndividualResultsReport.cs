@@ -5,7 +5,10 @@ namespace PunchDesk.Reports;
 internal sealed record IndividualResultsReport(string Title, string Date, bool Simulated, bool ShowPoints,
     IReadOnlyList<IndividualResultsReport.Group> Groups)
 {
-    internal sealed record Group(string Name, IReadOnlyList<Row> Rows);
+    internal sealed record Group(string Name, IReadOnlyList<Row> Rows)
+    {
+        public int? RogaineLimitMinutes { get; init; }
+    }
 
     internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status)
     {
@@ -24,7 +27,10 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
         snapshot.Competition.DisplayDate,
         snapshot.HasSimulatedResults,
         snapshot.Competition.Rogaine is null && snapshot.Competition.Scoring != ResultScoring.None,
-        snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())).ToArray())
+        snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())
+        {
+            RogaineLimitMinutes = group.RogaineLimitMinutes
+        }).ToArray())
     {
         ShowTeamResults = snapshot.Competition.Rogaine is null && snapshot.Competition.TeamScoring != TeamScoring.None,
         TeamGroups = snapshot.Competition.Rogaine is null ? TeamResults.Build(snapshot) : [],
@@ -33,7 +39,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
 
     private static string FormatRogaineRules(RogaineRules rules)
     {
-        var description = $"Рогейн · Ліміт {rules.LimitMinutes} хв · Штраф {rules.PenaltyPerMinute} за кожну розпочату хвилину понад ліміт";
+        var description = $"Рогейн · Ліміт {rules.LimitMinutes} хв за замовчуванням · Штраф {rules.PenaltyPerMinute} за кожну розпочату хвилину понад ліміт";
         return rules.MaxOvertimeMinutes is int maximum ? $"{description} · Допустиме перевищення {maximum} хв" : description;
     }
 
@@ -53,7 +59,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
         ReadoutStatus.CourseError => "Помилки на дистанції",
         ReadoutStatus.Incomplete => "Неповна зчитка",
         ReadoutStatus.InvalidTime => "Некоректний час",
-        ReadoutStatus.Disqualified => "Дискваліфіковано",
+        ReadoutStatus.Disqualified => "Перевищеня часу",
         _ => "Потребує перевірки"
     };
 

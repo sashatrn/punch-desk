@@ -19,6 +19,7 @@ public sealed record Course(long Id, string Name, string Controls)
 {
     internal string? ControlNames { get; init; }
     public double? LengthMeters { get; init; }
+    internal int? RogaineLimitMinutes { get; init; }
     public string DisplayName => FormatDisplayName(Name, LengthMeters);
 
     internal static string FormatDisplayName(string name, double? lengthMeters) => lengthMeters is { } length

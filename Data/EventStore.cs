@@ -110,8 +110,8 @@ public sealed partial class EventStore
         InitializeCourseLength(connection, transaction);
         InitializeStages(connection, transaction);
         InitializeOverallResults(connection, transaction);
-        InitializeControlPoints(connection, transaction);
         InitializeRogaine(connection, transaction);
+        InitializeControlPoints(connection, transaction);
         transaction.Commit();
         UpgradeStageBindings(connection);
     }
@@ -209,7 +209,7 @@ public sealed partial class EventStore
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
         """
-        SELECT s.id, s.name, s.controls, s.control_names, s.length_meters
+        SELECT s.id, s.name, s.controls, s.control_names, s.length_meters, s.rogaine_limit_minutes
         FROM course_sequences s JOIN courses c ON c.id = s.id
         WHERE s.competition_id = $event AND c.stage_id = $stage ORDER BY s.name
         """, row => ReadCourse(row, 0), ("$event", eventId), StageParameter(eventId));
@@ -223,7 +223,8 @@ public sealed partial class EventStore
         return new Course(row.GetInt64(start), row.GetString(start + 1), codes)
         {
             ControlNames = names,
-            LengthMeters = row.IsDBNull(start + 4) ? null : row.GetDouble(start + 4)
+            LengthMeters = row.IsDBNull(start + 4) ? null : row.GetDouble(start + 4),
+            RogaineLimitMinutes = row.IsDBNull(start + 5) ? null : row.GetInt32(start + 5)
         };
     }
 
@@ -308,61 +309,73 @@ public sealed partial class EventStore
         return eventId;
     }
 
-    public long AddCourse(long eventId, string name, string controls)
+    public long AddCourse(long eventId, string name, string controls) => AddCourse(eventId, name, controls, null);
+
+    internal long AddCourse(long eventId, string name, string controls, RogaineCourseSettings? settings)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        var id = InsertCourse(connection, eventId, name, ParseControls(controls), transaction, codesOnly: true);
+        var id = InsertCourse(connection, eventId, name, ParseControls(controls), transaction, codesOnly: true, rogaine: settings);
         transaction.Commit();
         return id;
     }
 
     private long InsertCourse(SqliteConnection connection, long eventId, string name, IReadOnlyList<CourseControl> controls,
-        SqliteTransaction transaction, bool codesOnly = false, long? sourceId = null, double? lengthMeters = null)
+        SqliteTransaction transaction, bool codesOnly = false, long? sourceId = null, double? lengthMeters = null,
+        RogaineCourseSettings? rogaine = null)
     {
         name = Required(name, "Введіть назву дистанції.");
         var stageId = GetStageId(connection, transaction, eventId);
         if (sourceId is { } source)
             lengthMeters ??= GetMatchingCourseLength(connection, transaction, eventId, source, controls);
         using var command = Command(connection, """
-            INSERT INTO courses(competition_id, name, length_meters, stage_id) VALUES ($event, $name, $length, $stage)
+            INSERT INTO courses(competition_id, name, length_meters, stage_id, rogaine_limit_minutes)
+            VALUES ($event, $name, $length, $stage, CASE WHEN $useSourceLimit THEN (
+                SELECT rogaine_limit_minutes FROM courses WHERE id = $source AND competition_id = $event AND stage_id = $stage
+            ) ELSE $limit END)
             ON CONFLICT(stage_id, name) DO NOTHING
             RETURNING id
-            """, ("$event", eventId), ("$name", name), ("$length", lengthMeters), ("$stage", stageId));
+            """, ("$event", eventId), ("$name", name), ("$length", lengthMeters), ("$stage", stageId),
+            ("$useSourceLimit", rogaine is null && sourceId.HasValue), ("$source", sourceId), ("$limit", rogaine?.LimitMinutes));
         command.Transaction = transaction;
         var id = (long?)command.ExecuteScalar() ?? throw new RegistrationException("Дистанція з такою назвою вже є.");
         WriteCoursePoints(connection, transaction, eventId, id, controls, sourceId, codesOnly, stageId);
         return id;
     }
 
-    internal long CopyCourse(long eventId, long courseId, string name, string controls)
+    internal long CopyCourse(long eventId, long courseId, string name, string controls, RogaineCourseSettings? settings = null)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        var id = InsertCourse(connection, eventId, name, ParseControls(controls), transaction, codesOnly: true, sourceId: courseId);
+        var id = InsertCourse(connection, eventId, name, ParseControls(controls), transaction,
+            codesOnly: true, sourceId: courseId, rogaine: settings);
         transaction.Commit();
         return id;
     }
 
-    public void UpdateCourse(long eventId, long courseId, string name, string controls)
+    public void UpdateCourse(long eventId, long courseId, string name, string controls) => UpdateCourse(eventId, courseId, name, controls, null);
+
+    internal void UpdateCourse(long eventId, long courseId, string name, string controls, RogaineCourseSettings? settings)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        UpdateCourse(connection, eventId, courseId, name, ParseControls(controls), transaction, codesOnly: true);
+        UpdateCourse(connection, eventId, courseId, name, ParseControls(controls), transaction, codesOnly: true, rogaine: settings);
         transaction.Commit();
         NotifyResultsChanged(eventId);
     }
 
     private void UpdateCourse(SqliteConnection connection, long eventId, long courseId, string name, IReadOnlyList<CourseControl> controls,
-        SqliteTransaction transaction, bool codesOnly = false, double? lengthMeters = null)
+        SqliteTransaction transaction, bool codesOnly = false, double? lengthMeters = null, RogaineCourseSettings? rogaine = null)
     {
         name = Required(name, "Введіть назву дистанції.");
         var stageId = GetStageId(connection, transaction, eventId);
         lengthMeters ??= GetMatchingCourseLength(connection, transaction, eventId, courseId, controls);
         using var command = Command(connection, """
-            UPDATE courses SET name = $name, length_meters = $length
+            UPDATE courses SET name = $name, length_meters = $length,
+                rogaine_limit_minutes = CASE WHEN $updateLimit THEN $limit ELSE rogaine_limit_minutes END
             WHERE competition_id = $event AND id = $course AND stage_id = $stage
-            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$length", lengthMeters), ("$stage", stageId));
+            """, ("$event", eventId), ("$course", courseId), ("$name", name), ("$length", lengthMeters), ("$stage", stageId),
+            ("$updateLimit", rogaine is not null), ("$limit", rogaine?.LimitMinutes));
         command.Transaction = transaction;
         try
         {

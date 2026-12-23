@@ -6,6 +6,8 @@ internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute 
     internal const int MaxPoints = 100000;
     internal const int DefaultControlPoints = 1;
 
+    internal RogaineRules WithCourseLimit(int? minutes) => minutes is int limit ? this with { LimitMinutes = limit } : this;
+
     internal bool ExceedsMaxOvertime(TimeSpan? elapsed) => MaxOvertimeMinutes is int maximum
         && elapsed > TimeSpan.FromMinutes(LimitMinutes + maximum);
 
@@ -24,3 +26,5 @@ internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute 
 internal sealed record RogaineScore(long Collected, long Penalty, long Net, TimeSpan Overdue);
 
 internal sealed record RogaineSettings(RogaineRules Rules, IReadOnlyDictionary<int, int> PointsByCode);
+
+internal sealed record RogaineCourseSettings(int? LimitMinutes);

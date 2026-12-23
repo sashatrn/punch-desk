@@ -33,6 +33,18 @@ public sealed partial class EventStore
             migrate.Transaction = transaction;
             migrate.ExecuteNonQuery();
         }
+
+        using var courseColumn = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('courses') WHERE name = 'rogaine_limit_minutes'");
+        courseColumn.Transaction = transaction;
+        if (courseColumn.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, """
+                ALTER TABLE courses ADD COLUMN rogaine_limit_minutes INTEGER CHECK(rogaine_limit_minutes BETWEEN 1 AND 10080);
+                DROP VIEW IF EXISTS course_sequences;
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
     }
 
     private static void InsertRogaineRules(SqliteConnection connection, SqliteTransaction transaction, long eventId)

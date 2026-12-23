@@ -65,10 +65,12 @@ public partial class MainWindow
         var onlyUnlinked = UnlinkedReadoutsOnly.IsChecked == true;
         var showDeleted = ShowDeletedReadouts.IsChecked == true;
         var rules = _event?.Rogaine;
+        var courses = rules is null ? null : _courses.ToDictionary(course => course.Id);
         var rows = _readouts
             .Where(readout => showDeleted || !readout.IsDeleted)
             .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
-            .Select(readout => new ReadoutListRow(readout, rules))
+            .Select(readout => new ReadoutListRow(readout, readout.CourseId is long id && courses?.GetValueOrDefault(id) is { } course
+                ? rules?.WithCourseLimit(course.RogaineLimitMinutes) : null))
             .Where(row => MatchesParticipantSearch(terms, row.Readout.ParticipantName, chip: row.ChipLabel))
             .ToArray();
 

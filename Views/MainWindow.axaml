@@ -494,6 +494,7 @@
             <Border x:Name="CourseControlsPanel" Grid.Row="3" Classes="panel" IsVisible="False">
               <StackPanel Spacing="6">
                 <TextBlock Classes="section" Text="Коди КП" />
+                <TextBlock x:Name="SelectedCourseLimit" Classes="muted" IsVisible="False" />
                 <ScrollViewer MaxHeight="100" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                   <SelectableTextBlock x:Name="SelectedCourseControls" TextWrapping="Wrap" AutomationProperties.Name="Коди КП вибраної дистанції" />
                 </ScrollViewer>

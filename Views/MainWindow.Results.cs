@@ -172,6 +172,7 @@ public partial class MainWindow
             if (await dialog.ShowDialog<RogaineRules?>(this) is { } updated && _event?.Id == competition.Id)
             {
                 _event = competition with { Rogaine = updated };
+                UpdateCourseSelection();
                 if (ReadoutsPage.IsVisible)
                     RefreshJournal(competition.Id);
                 if (ParticipantsPage.IsVisible)

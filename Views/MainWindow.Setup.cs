@@ -97,6 +97,10 @@ public partial class MainWindow
         EditCourseButton.IsEnabled = CopyCourseButton.IsEnabled = DeleteCourseButton.IsEnabled = course is not null;
         CourseControlsPanel.IsVisible = course is not null;
         SelectedCourseControls.Text = course?.Controls;
+        var defaultLimit = _event?.Rogaine?.LimitMinutes;
+        SelectedCourseLimit.IsVisible = course is not null && defaultLimit.HasValue;
+        SelectedCourseLimit.Text = course?.RogaineLimitMinutes is int limit
+            ? $"Ліміт часу · {limit} хв" : $"Загальний ліміт часу · {defaultLimit} хв";
     }
 
     private async void CreateCourse(object? sender, RoutedEventArgs e) => await OpenCourseDialog(null);
@@ -118,7 +122,7 @@ public partial class MainWindow
         if (_event is not { } competition)
             return;
 
-        var dialog = new CourseDialog(_store, competition.Id, course, copy, freeOrder: competition.Rogaine is not null);
+        var dialog = new CourseDialog(_store, competition.Id, course, copy, competition.Rogaine?.LimitMinutes);
         if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
             RefreshSetup(competition.Id, selectedCourse: dialog.SavedCourseId);
     });

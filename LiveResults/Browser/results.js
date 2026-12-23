@@ -31,7 +31,7 @@ function buildTable(group, snapshot) {
   const section = document.createElement("section");
   section.className = "class-block";
   const heading = document.createElement("h2");
-  heading.textContent = group.name;
+  heading.textContent = group.rogaineLimitMinutes == null ? group.name : `${group.name} · Ліміт ${group.rogaineLimitMinutes} хв`;
 
   const wrap = document.createElement("div");
   wrap.className = "table-wrap";

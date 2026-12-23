@@ -6,6 +6,12 @@
     <TextBox x:Name="NameInput" Classes="form-control" AutomationProperties.Name="Назва дистанції" />
     <TextBlock x:Name="ControlsLabel" Text="Коди КП у порядку проходження" />
     <TextBox x:Name="ControlsInput" Classes="form-control" AutomationProperties.Name="Коди КП" />
+    <StackPanel x:Name="RogaineLimitPanel" Spacing="5" IsVisible="False">
+      <TextBlock Text="Ліміт часу, хв" />
+      <TextBox x:Name="RogaineLimitInput" Classes="form-control" Width="175" HorizontalAlignment="Left"
+               AutomationProperties.Name="Ліміт часу дистанції, хв" />
+      <TextBlock Classes="muted" TextWrapping="Wrap" Text="Порожнє поле використовує загальний ліміт рогейну." />
+    </StackPanel>
     <TextBlock x:Name="Groups" Classes="muted" TextWrapping="Wrap" />
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">

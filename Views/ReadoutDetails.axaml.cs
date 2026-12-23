@@ -37,7 +37,7 @@ public partial class ReadoutDetails : UserControl
             issues.Add("Немає фінішу");
 
         var elapsed = assessment.Elapsed;
-        var score = assessment.Status == ReadoutStatus.Ok ? rules?.Score(elapsed!.Value, rows, pointsByCode) : null;
+        var score = assessment.Status == ReadoutStatus.Ok ? assessment.Rogaine?.Score(elapsed!.Value, rows, pointsByCode) : null;
         if (elapsed < TimeSpan.Zero)
             issues.Add("Фініш раніше за старт");
         else if (elapsed == TimeSpan.Zero)
@@ -49,8 +49,8 @@ public partial class ReadoutDetails : UserControl
             issues.Add($"Пропущено КП {string.Join(", ", missing)}");
         if (outOfOrder.Length > 0)
             issues.Add($"Поза порядком КП {string.Join(", ", outOfOrder)}");
-        if (assessment.Status == ReadoutStatus.Disqualified)
-            issues.Add($"Допустиме перевищення ліміту — {rules!.MaxOvertimeMinutes} хв");
+        if (assessment.Status == ReadoutStatus.Disqualified && assessment.Rogaine is { } effectiveRules)
+            issues.Add($"Ліміт {effectiveRules.LimitMinutes} хв · Допустиме перевищення {effectiveRules.MaxOvertimeMinutes} хв");
 
         var status = assessment.Status switch
         {

@@ -2,12 +2,12 @@ using System.Globalization;
 
 namespace PunchDesk.Data;
 
-internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false)
+internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false, int? RogaineLimitMinutes = null)
 {
     public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence, RogaineRules? rogaine = null)
     {
         if (rogaine is not null)
-            return CreateRogaineReadout(receivedAt, sequence, rogaine);
+            return CreateRogaineReadout(receivedAt, sequence, rogaine.WithCourseLimit(RogaineLimitMinutes));
 
         var variation = sequence % 6;
         var codes = Controls.ToList();
@@ -64,26 +64,26 @@ internal static class ReadoutSimulation
     public static Queue<SimulationSample> CreateSamples(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> groups,
         IReadOnlyList<ParticipantRow> participants, Random random)
     {
-        var controlsByCourse = courses.ToDictionary(course => course.Id, course => course.GetControlCodes());
+        var controlsByCourse = courses.ToDictionary(course => course.Id, course => (Codes: course.GetControlCodes(), Limit: course.RogaineLimitMinutes));
         var groupCourses = groups.ToDictionary(group => group.Name, group => group.CourseId, StringComparer.OrdinalIgnoreCase);
-        var fallbackControls = courses.FirstOrDefault()?.GetControlCodes() ?? [31, 42, 56];
+        var fallback = courses.Count == 0 ? (Codes: new[] { 31, 42, 56 }, Limit: (int?)null) : controlsByCourse[courses[0].Id];
         var samples = new Queue<SimulationSample>();
         foreach (var participant in participants)
         {
             if (!int.TryParse(participant.Chip, NumberStyles.None, CultureInfo.InvariantCulture, out var chip) || chip <= 0)
                 continue;
 
-            var controls = groupCourses.TryGetValue(participant.ClassName ?? "", out var courseId)
-                && controlsByCourse.TryGetValue(courseId, out var participantControls) ? participantControls : fallbackControls;
-            samples.Enqueue(new SimulationSample(chip, controls));
+            var (codes, limit) = groupCourses.TryGetValue(participant.ClassName ?? "", out var courseId)
+                && controlsByCourse.TryGetValue(courseId, out var participantControls) ? participantControls : fallback;
+            samples.Enqueue(new SimulationSample(chip, codes, RogaineLimitMinutes: limit));
             if (random.Next(UnregisteredChipOdds) == 0)
-                samples.Enqueue(new SimulationSample(FirstUnregisteredChip, controls, UseUnregisteredChip: true));
+                samples.Enqueue(new SimulationSample(FirstUnregisteredChip, codes, UseUnregisteredChip: true, RogaineLimitMinutes: limit));
         }
 
         if (samples.Count == 0)
         {
             foreach (var chip in Enumerable.Range(FirstUnregisteredChip, 5))
-                samples.Enqueue(new SimulationSample(chip, fallbackControls, UseUnregisteredChip: true));
+                samples.Enqueue(new SimulationSample(chip, fallback.Codes, UseUnregisteredChip: true, RogaineLimitMinutes: fallback.Limit));
         }
 
         return samples;
