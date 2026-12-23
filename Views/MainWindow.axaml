@@ -427,7 +427,8 @@
                     <DataGridTextColumn Header="Назва групи" Binding="{Binding Group.Name, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
                     <DataGridTextColumn Header="Дистанція" Binding="{Binding Group.CourseName, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
                     <DataGridTextColumn Header="Учасників" Binding="{Binding ParticipantCount, DataType=views:ClassListRow}" Width="105" />
-                    <DataGridTemplateColumn Header="Категорія командного заліку" SortMemberPath="TeamCategoryLabel" Width="2*" MinWidth="225">
+                    <DataGridTemplateColumn ColumnKey="team-category" Header="Категорія командного заліку" IsVisible="False"
+                                            SortMemberPath="TeamCategoryLabel" Width="2*" MinWidth="225">
                       <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="views:ClassListRow">
                           <TextBlock Text="{Binding TeamCategoryLabel}" ToolTip.Tip="{Binding TeamCategoryDetails}"

@@ -74,6 +74,7 @@ public partial class MainWindow
         var counts = _participants.ToLookup(row => row.ClassName, StringComparer.OrdinalIgnoreCase);
         var method = _event?.TeamScoring ?? TeamScoring.None;
         ClassTeamMethod.Text = $"Командний залік · {TeamResults.MethodLabel(method)}";
+        ClassesGrid.Columns.First(column => Equals(column.ColumnKey, "team-category")).IsVisible = method != TeamScoring.None;
         var rows = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method)).ToArray();
         ClassesGrid.SelectedIndex = -1;
         ClassesGrid.ItemsSource = rows;

@@ -103,7 +103,9 @@ public sealed class LiveResultsTests : IDisposable
             window.FindControl<Button>("ClassesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Assert.Equal("Командний залік · Вимкнено", window.FindControl<TextBlock>("ClassTeamMethod")!.Text);
-            AssertCategoryText("5–9 класи · Вручну", "Пліч-о-пліч · 5–9 класи · Вручну");
+            var categoryColumn = Assert.Single(window.FindControl<DataGrid>("ClassesGrid")!.Columns,
+                column => Equals(column.ColumnKey, "team-category"));
+            Assert.False(categoryColumn.IsVisible);
 
             OpenScoringDialog(window);
             var dialog = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
@@ -121,13 +123,26 @@ public sealed class LiveResultsTests : IDisposable
             Assert.Equal(ResultScoring.SideBySide, store.GetResults(competition)!.Competition.Scoring);
             Assert.Equal(TeamScoring.Military, new EventStore(DatabasePath).GetResults(competition)!.Competition.TeamScoring);
             Assert.Equal("Командний залік · Військовий", window.FindControl<TextBlock>("ClassTeamMethod")!.Text);
+            Assert.True(categoryColumn.IsVisible);
             AssertCategoryText("Загальний залік · Автоматично", "Загальний залік · Автоматично · Вручну для «Пліч-о-пліч» — 5–9 класи");
 
             OpenScoringDialog(window);
             var reopened = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
             Assert.Equal("Пліч-о-пліч", reopened.FindControl<ComboBox>("Scoring")!.SelectedItem);
             Assert.Equal("Військовий", reopened.FindControl<ComboBox>("TeamMethod")!.SelectedItem);
-            reopened.Close();
+            reopened.FindControl<ComboBox>("TeamMethod")!.SelectedItem = "Вимкнено";
+            reopened.FindControl<Button>("SaveScoring")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(categoryColumn.IsVisible);
+            Assert.Equal(TeamCategory.SchoolJunior, store.GetClasses(competition).Single(item => item.Id == group.Id).TeamCategory);
+
+            OpenScoringDialog(window);
+            var enable = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
+            enable.FindControl<ComboBox>("TeamMethod")!.SelectedItem = "Пліч-о-пліч";
+            enable.FindControl<Button>("SaveScoring")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.True(categoryColumn.IsVisible);
+            AssertCategoryText("5–9 класи · Вручну", "5–9 класи · Вручну");
         }
         finally
         {
