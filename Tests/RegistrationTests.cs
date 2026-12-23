@@ -770,6 +770,37 @@ public sealed class RegistrationTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task EmptySetupTablesAndJournalExplainHowToStart()
+    {
+        var store = new EventStore(DatabasePath);
+        store.AddCompetition("Нові змагання", new DateOnly(2027, 4, 17));
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            foreach (var (navigation, message) in new[]
+            {
+                ("CoursesNav", "CoursesEmpty"), ("ClassesNav", "ClassesEmpty"), ("ClubsNav", "ClubsEmpty"),
+                ("ControlPointsNav", "ControlPointsEmpty")
+            })
+            {
+                ClickField(window, navigation);
+                await FlushUi();
+                Assert.True(Field<TextBlock>(window, message).IsEffectivelyVisible);
+            }
+
+            ClickField(window, "ReadoutsNav");
+            await FlushUi();
+            var details = Field<ReadoutDetails>(window, "JournalReadoutDetails");
+            Assert.Equal("Деталі з’являться після першої зчитки.", details.FindControl<TextBlock>("OverallStatus")!.Text);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [Fact]
     public void EditingSetupRejectsDuplicatesInvalidControlsAndCrossCompetitionReferences()
     {

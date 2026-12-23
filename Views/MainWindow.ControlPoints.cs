@@ -12,7 +12,12 @@ public partial class MainWindow
             ShowSection(Section.ControlPoints);
     }
 
-    private void RefreshControlPoints(long eventId) => ControlPointsGrid.ItemsSource = _store.GetControlPoints(eventId);
+    private void RefreshControlPoints(long eventId)
+    {
+        var points = _store.GetControlPoints(eventId);
+        ControlPointsGrid.ItemsSource = points;
+        ControlPointsEmpty.IsVisible = points.Count == 0;
+    }
 
     private void ControlPointSelectionChanged(object? sender, SelectionChangedEventArgs args) =>
         EditControlPointButton.IsEnabled = DeleteControlPointButton.IsEnabled = ControlPointsGrid.SelectedItem is ControlPoint;

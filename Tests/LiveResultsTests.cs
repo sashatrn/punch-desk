@@ -103,7 +103,7 @@ public sealed class LiveResultsTests : IDisposable
             window.FindControl<Button>("ClassesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Assert.Equal("Командний залік · Вимкнено", window.FindControl<TextBlock>("ClassTeamMethod")!.Text);
-            AssertCategoryText("Пліч-о-пліч · 5–9 класи · Вручну");
+            AssertCategoryText("5–9 класи · Вручну", "Пліч-о-пліч · 5–9 класи · Вручну");
 
             OpenScoringDialog(window);
             var dialog = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
@@ -121,7 +121,7 @@ public sealed class LiveResultsTests : IDisposable
             Assert.Equal(ResultScoring.SideBySide, store.GetResults(competition)!.Competition.Scoring);
             Assert.Equal(TeamScoring.Military, new EventStore(DatabasePath).GetResults(competition)!.Competition.TeamScoring);
             Assert.Equal("Командний залік · Військовий", window.FindControl<TextBlock>("ClassTeamMethod")!.Text);
-            AssertCategoryText("Загальний залік · Автоматично · Вручну для «Пліч-о-пліч» — 5–9 класи");
+            AssertCategoryText("Загальний залік · Автоматично", "Загальний залік · Автоматично · Вручну для «Пліч-о-пліч» — 5–9 класи");
 
             OpenScoringDialog(window);
             var reopened = Assert.Single(window.OwnedWindows.OfType<ResultScoringDialog>());
@@ -134,8 +134,9 @@ public sealed class LiveResultsTests : IDisposable
             window.Close();
         }
 
-        void AssertCategoryText(string text) => Assert.Contains(
-            window.FindControl<DataGrid>("ClassesGrid")!.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == text);
+        void AssertCategoryText(string text, string details) => Assert.Contains(
+            window.FindControl<DataGrid>("ClassesGrid")!.GetVisualDescendants().OfType<TextBlock>(),
+            label => label.Text == text && Equals(ToolTip.GetTip(label), details));
     }
 
     private static void OpenScoringDialog(MainWindow window)

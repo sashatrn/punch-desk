@@ -61,6 +61,7 @@ public partial class MainWindow
             groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—")).ToArray();
         CoursesGrid.SelectedIndex = -1;
         CoursesGrid.ItemsSource = rows;
+        CoursesEmpty.IsVisible = rows.Length == 0;
         if (rows.FirstOrDefault(row => row.Course.Id == selectedCourse) is { } selection)
             CoursesGrid.SelectedItem = selection;
         UpdateCourseSelection();
@@ -76,6 +77,7 @@ public partial class MainWindow
         var rows = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method)).ToArray();
         ClassesGrid.SelectedIndex = -1;
         ClassesGrid.ItemsSource = rows;
+        ClassesEmpty.IsVisible = rows.Length == 0;
         if (rows.FirstOrDefault(row => row.Group.Id == selectedClass) is { } selection)
             ClassesGrid.SelectedItem = selection;
         UpdateClassActions();
@@ -160,26 +162,37 @@ internal sealed record CourseListRow(Course Course, string Groups)
 
 internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method)
 {
-    public string TeamCategoryText
+    public string TeamCategoryLabel
     {
         get
         {
             var category = Group.TeamCategory;
-            var savedLabel = TeamResults.CategoryLabel(category);
+            var manual = category == TeamCategory.Excluded || category != TeamCategory.Automatic &&
+                (Method == TeamScoring.None || TeamResults.CategoryMethod(category) == Method);
+            if (manual)
+                return $"{TeamResults.CategoryLabel(category)} · Вручну";
+
+            return Method == TeamScoring.None ? "Автоматично" : $"{EffectiveLabel(Method)} · Автоматично";
+        }
+    }
+
+    public string TeamCategoryDetails
+    {
+        get
+        {
+            var category = Group.TeamCategory;
+            var label = TeamCategoryLabel;
             if (category == TeamCategory.Excluded)
-                return $"{savedLabel} · Вручну";
+                return label;
 
             var savedMethod = TeamResults.CategoryMethod(category);
             if (Method == TeamScoring.None)
                 return category == TeamCategory.Automatic
-                    ? $"Автоматично · Пліч-о-пліч — {EffectiveLabel(TeamScoring.SideBySide)} · Військовий — {EffectiveLabel(TeamScoring.Military)}"
-                    : $"{TeamResults.MethodLabel(savedMethod)} · {savedLabel} · Вручну";
-            if (savedMethod == Method)
-                return $"{savedLabel} · Вручну";
+                    ? $"{label} · Пліч-о-пліч — {EffectiveLabel(TeamScoring.SideBySide)} · Військовий — {EffectiveLabel(TeamScoring.Military)}"
+                    : $"{TeamResults.MethodLabel(savedMethod)} · {label}";
 
-            var automatic = $"{EffectiveLabel(Method)} · Автоматично";
-            return category == TeamCategory.Automatic ? automatic
-                : $"{automatic} · Вручну для «{TeamResults.MethodLabel(savedMethod)}» — {savedLabel}";
+            return category == TeamCategory.Automatic || savedMethod == Method ? label
+                : $"{label} · Вручну для «{TeamResults.MethodLabel(savedMethod)}» — {TeamResults.CategoryLabel(category)}";
         }
     }
 

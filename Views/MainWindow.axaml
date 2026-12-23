@@ -59,6 +59,14 @@
     <Style Selector="GridSplitter.readout-splitter:pointerover, GridSplitter.readout-splitter:focus">
       <Setter Property="Background" Value="#D8E2DA" />
     </Style>
+    <Style Selector="TextBlock.empty-state">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="18" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,Auto,*">
@@ -368,8 +376,7 @@
                       <DataGridTextColumn ColumnKey="punch-count" Header="КП" Width="50" Binding="{Binding PunchCount, DataType=views:ReadoutListRow}" />
                     </DataGrid.Columns>
                   </DataGrid>
-                  <TextBlock x:Name="ReadoutsEmpty" Classes="muted" Text="Зчитувань ще немає."
-                             HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10" TextWrapping="Wrap" />
+                  <TextBlock x:Name="ReadoutsEmpty" Classes="muted empty-state" Text="Зчитувань ще немає." />
                 </Grid>
               </Border>
               <GridSplitter Grid.Column="1" x:Name="JournalReadoutSplitter" Classes="readout-splitter"
@@ -412,22 +419,28 @@
                          TextWrapping="Wrap" IsVisible="False" />
             </StackPanel>
             <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="ClassesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-                        SelectionChanged="ClassSelectionChanged"
-                        HeadersVisibility="Column" AutomationProperties.Name="Таблиця груп">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="Назва групи" Binding="{Binding Group.Name, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
-                  <DataGridTextColumn Header="Дистанція" Binding="{Binding Group.CourseName, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
-                  <DataGridTextColumn Header="Учасників" Binding="{Binding ParticipantCount, DataType=views:ClassListRow}" Width="105" />
-                  <DataGridTemplateColumn Header="Категорія командного заліку" SortMemberPath="TeamCategoryText" Width="2*" MinWidth="225">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate x:DataType="views:ClassListRow">
-                        <TextBlock Text="{Binding TeamCategoryText}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,4" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                </DataGrid.Columns>
-              </DataGrid>
+              <Grid>
+                <DataGrid x:Name="ClassesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          SelectionChanged="ClassSelectionChanged"
+                          HeadersVisibility="Column" AutomationProperties.Name="Таблиця груп">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="Назва групи" Binding="{Binding Group.Name, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
+                    <DataGridTextColumn Header="Дистанція" Binding="{Binding Group.CourseName, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
+                    <DataGridTextColumn Header="Учасників" Binding="{Binding ParticipantCount, DataType=views:ClassListRow}" Width="105" />
+                    <DataGridTemplateColumn Header="Категорія командного заліку" SortMemberPath="TeamCategoryLabel" Width="2*" MinWidth="225">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="views:ClassListRow">
+                          <TextBlock Text="{Binding TeamCategoryLabel}" ToolTip.Tip="{Binding TeamCategoryDetails}"
+                                     AutomationProperties.HelpText="{Binding TeamCategoryDetails}" TextWrapping="Wrap"
+                                     VerticalAlignment="Center" Margin="12,4" />
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="ClassesEmpty" Classes="muted empty-state" IsVisible="False"
+                           Text="Груп ще немає." />
+              </Grid>
             </Border>
           </Grid>
 
@@ -445,23 +458,27 @@
             <TextBlock x:Name="CourseImportFeedback" Grid.Row="1" Classes="muted" IsVisible="False"
                        TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="CoursesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-                        SelectionChanged="CourseSelectionChanged"
-                        HeadersVisibility="Column" AutomationProperties.Name="Таблиця дистанцій">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="Назва дистанції" Binding="{Binding Course.Name, DataType=views:CourseListRow}" Width="*" MinWidth="120" />
-                  <DataGridTextColumn Header="Довжина" Binding="{Binding LengthText, DataType=views:CourseListRow}"
-                                      SortMemberPath="Course.LengthMeters" Width="115" />
-                  <DataGridTextColumn Header="Кількість КП" Binding="{Binding ControlCount, DataType=views:CourseListRow}" Width="110" />
-                  <DataGridTemplateColumn Header="Групи" SortMemberPath="Groups" Width="1.2*" MinWidth="110">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate x:DataType="views:CourseListRow">
-                        <TextBlock Text="{Binding Groups}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,4" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                </DataGrid.Columns>
-              </DataGrid>
+              <Grid>
+                <DataGrid x:Name="CoursesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          SelectionChanged="CourseSelectionChanged"
+                          HeadersVisibility="Column" AutomationProperties.Name="Таблиця дистанцій">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="Назва дистанції" Binding="{Binding Course.Name, DataType=views:CourseListRow}" Width="*" MinWidth="120" />
+                    <DataGridTextColumn Header="Довжина" Binding="{Binding LengthText, DataType=views:CourseListRow}"
+                                        SortMemberPath="Course.LengthMeters" Width="115" />
+                    <DataGridTextColumn Header="Кількість КП" Binding="{Binding ControlCount, DataType=views:CourseListRow}" Width="110" />
+                    <DataGridTemplateColumn Header="Групи" SortMemberPath="Groups" Width="1.2*" MinWidth="110">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="views:CourseListRow">
+                          <TextBlock Text="{Binding Groups}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,4" />
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="CoursesEmpty" Classes="muted empty-state" IsVisible="False"
+                           Text="Додайте дистанцію або імпортуйте її з IOF XML." />
+              </Grid>
             </Border>
             <Border x:Name="CourseControlsPanel" Grid.Row="3" Classes="panel" IsVisible="False">
               <StackPanel Spacing="6">
@@ -539,13 +556,17 @@
               </StackPanel>
             </Grid>
             <Border Grid.Row="1" Classes="panel" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="ClubsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-                        SelectionChanged="ClubSelectionChanged" HeadersVisibility="Column">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="Назва клубу" Binding="{Binding Name, DataType=data:Club}" Width="*" MinWidth="130" />
-                  <DataGridTextColumn Header="Учасників" Binding="{Binding ParticipantCount, DataType=data:Club}" Width="120" />
-                </DataGrid.Columns>
-              </DataGrid>
+              <Grid>
+                <DataGrid x:Name="ClubsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          SelectionChanged="ClubSelectionChanged" HeadersVisibility="Column">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="Назва клубу" Binding="{Binding Name, DataType=data:Club}" Width="*" MinWidth="130" />
+                    <DataGridTextColumn Header="Учасників" Binding="{Binding ParticipantCount, DataType=data:Club}" Width="120" />
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="ClubsEmpty" Classes="muted empty-state" IsVisible="False"
+                           Text="Клубів ще немає. Додайте клуб тут або під час реєстрації учасника." />
+              </Grid>
             </Border>
           </Grid>
           <Grid x:Name="ControlPointsPage" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="14">
@@ -558,15 +579,19 @@
               </StackPanel>
             </Grid>
             <Border Grid.Row="1" Classes="panel" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="ControlPointsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-                        SelectionChanged="ControlPointSelectionChanged" HeadersVisibility="Column" x:CompileBindings="False">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="Назва КП" Binding="{Binding Name}" Width="*" MinWidth="100" />
-                  <DataGridTextColumn Header="Код станції" Binding="{Binding CodeText}" Width="120" />
-                  <DataGridTextColumn Header="Широта, довгота" Binding="{Binding PositionText}" Width="1.4*" MinWidth="180" />
-                  <DataGridTextColumn Header="X, Y на карті" Binding="{Binding MapPositionText}" Width="*" MinWidth="140" />
-                </DataGrid.Columns>
-              </DataGrid>
+              <Grid>
+                <DataGrid x:Name="ControlPointsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          SelectionChanged="ControlPointSelectionChanged" HeadersVisibility="Column" x:CompileBindings="False">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="Назва КП" Binding="{Binding Name}" Width="*" MinWidth="100" />
+                    <DataGridTextColumn Header="Код станції" Binding="{Binding CodeText}" Width="120" />
+                    <DataGridTextColumn Header="Широта, довгота" Binding="{Binding PositionText}" Width="1.4*" MinWidth="180" />
+                    <DataGridTextColumn Header="X, Y на карті" Binding="{Binding MapPositionText}" Width="*" MinWidth="140" />
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="ControlPointsEmpty" Classes="muted empty-state" IsVisible="False"
+                           Text="Додайте КП або імпортуйте дистанції з IOF XML." />
+              </Grid>
             </Border>
           </Grid>
         </Grid>

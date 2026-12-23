@@ -18,6 +18,7 @@ public partial class MainWindow
         var clubs = _store.GetClubs(eventId).ToArray();
         ClubsGrid.SelectedIndex = -1;
         ClubsGrid.ItemsSource = clubs;
+        ClubsEmpty.IsVisible = clubs.Length == 0;
         ClubsGrid.SelectedIndex = Array.FindIndex(clubs, club => club.Id == selectedId);
         UpdateClubActions();
     }

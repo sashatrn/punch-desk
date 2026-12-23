@@ -277,6 +277,8 @@ public sealed class ReadoutTests : IDisposable
             search.Text = "123";
             await FlushUi();
             Assert.True(Field<TextBlock>(window, "ReadoutsEmpty").IsVisible);
+            Assert.Equal("Змініть пошук або фільтри, щоб побачити потрібну зчитку.",
+                Field<TextBlock>(details, "OverallStatus").Text);
             search.Text = "8000002";
             var onlyUnlinked = Field<CheckBox>(window, "UnlinkedReadoutsOnly");
             onlyUnlinked.IsChecked = true;

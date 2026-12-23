@@ -12,6 +12,7 @@ public partial class MainWindow
     private GridLength _participantReadoutWidth = new(3, GridUnitType.Star);
     private GridLength _journalReadoutWidth = new(3, GridUnitType.Star);
     private IReadOnlyList<CardReadout> _readouts = [];
+    private bool _refreshingJournalSelection;
 
     private void SetParticipantReadoutPanelVisible(bool visible) =>
         SetReadoutPanelVisible(ParticipantReadoutLayout, ParticipantReadoutPanel, visible, ref _participantReadoutWidth);
@@ -69,24 +70,49 @@ public partial class MainWindow
             .Where(row => MatchesParticipantSearch(terms, row.Readout.ParticipantName, chip: row.ChipLabel))
             .ToArray();
 
-        ReadoutsGrid.ItemsSource = rows;
-        var selection = rows.FirstOrDefault(row => row.Readout.Id == selectedId) ?? rows.FirstOrDefault();
-        if (selection is not null)
-            ReadoutsGrid.SelectedItem = selection;
         ReadoutsEmpty.Text = _readouts.Count == 0 ? "Зчитувань ще немає." : "За цими умовами зчитувань немає.";
         ReadoutsEmpty.IsVisible = rows.Length == 0;
+        var selection = rows.FirstOrDefault(row => row.Readout.Id == selectedId) ?? rows.FirstOrDefault();
+        _refreshingJournalSelection = true;
+        try
+        {
+            ReadoutsGrid.ItemsSource = rows;
+            if (selection is not null)
+                ReadoutsGrid.SelectedItem = selection;
+            else
+                ReadoutsGrid.SelectedIndex = -1;
+        }
+        finally
+        {
+            _refreshingJournalSelection = false;
+        }
+        UpdateJournalDetails(selection);
+    }
+
+    private void ShowEmptyJournalDetails()
+    {
+        var status = _readouts.Count == 0 ? "Деталі з’являться після першої зчитки."
+            : ReadoutsEmpty.IsVisible ? "Змініть пошук або фільтри, щоб побачити потрібну зчитку."
+            : "Виберіть зчитку в журналі.";
+        JournalReadoutDetails.ShowEmpty("Зчитування чипа", status);
+        LinkReadoutPanel.IsVisible = false;
+        PrintJournalSplitsButton.IsVisible = false;
+        SwapReadoutChipsButton.IsVisible = false;
+        ChangeReadoutStateButton.IsVisible = false;
+        MoveReadoutStageButton.IsVisible = false;
     }
 
     private void JournalReadoutSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (ReadoutsGrid.SelectedItem is not ReadoutListRow row)
+        if (!_refreshingJournalSelection)
+            UpdateJournalDetails(ReadoutsGrid.SelectedItem as ReadoutListRow);
+    }
+
+    private void UpdateJournalDetails(ReadoutListRow? row)
+    {
+        if (row is null)
         {
-            JournalReadoutDetails.ShowEmpty("Зчитування чипа", "Виберіть зчитування");
-            LinkReadoutPanel.IsVisible = false;
-            PrintJournalSplitsButton.IsVisible = false;
-            SwapReadoutChipsButton.IsVisible = false;
-            ChangeReadoutStateButton.IsVisible = false;
-            MoveReadoutStageButton.IsVisible = false;
+            ShowEmptyJournalDetails();
             return;
         }
 
