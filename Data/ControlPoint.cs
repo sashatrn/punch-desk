@@ -9,6 +9,9 @@ internal sealed record MapPosition(double X, double Y, string Unit = "mm");
 internal sealed record ControlPoint(string Name, int? Code, string Kind = "Control", GeoPosition? Position = null,
     MapPosition? MapPosition = null, long Id = 0)
 {
+    internal int? AssignedPoints { get; init; }
+    internal bool IsRogaineControl { get; init; }
+    public int? Points => IsRogaineControl ? AssignedPoints ?? RogaineRules.DefaultControlPoints : null;
     public string CodeText => Code?.ToString(CultureInfo.InvariantCulture) ?? "—";
     public string PositionText => Position is { } geo
         ? FormattableString.Invariant($"{geo.Latitude:G10}, {geo.Longitude:G10}") : "—";

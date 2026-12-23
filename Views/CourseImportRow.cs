@@ -21,7 +21,7 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
     private string _importedControls = "";
 
     public CourseImportRow(IofCourse course, CourseImportTarget? target, bool repeatedName, bool hasNamesakeGroup,
-        string suggestedName)
+        string suggestedName, bool addsPoints = false)
     {
         Course = course;
         _target = target;
@@ -33,7 +33,7 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
             Detail = course.Issue;
             Options = [];
         }
-        else if (target is not null && sameControls && !updatesLength &&
+        else if (target is not null && sameControls && !updatesLength && !addsPoints &&
             !course.Points.Concat(course.OtherPoints).Any(point => point.Position is not null || point.MapPosition is not null))
         {
             Detail = "Така дистанція з цими КП уже є у змаганні.";
@@ -43,8 +43,8 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
         }
         else if (target is not null)
         {
-            Detail = sameControls ? (updatesLength
-                ? "Дистанція вже є. Щоб оновити довжину, виберіть заміну."
+            Detail = sameControls ? (addsPoints ? "Дистанція вже є. Виберіть заміну, щоб додати бали за КП."
+                : updatesLength ? "Дистанція вже є. Щоб оновити довжину, виберіть заміну."
                 : "Дистанція вже є. Для імпорту координат виберіть заміну.")
                 : $"Коди КП наявної дистанції: {target.Course.Controls}";
             Options = [Rename, Replace];
@@ -140,7 +140,8 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
         var controls = Course.Points.Select(point => new CourseControl(point.Name, resolve(point.Name)!.Value)
         {
             Position = point.Position,
-            MapPosition = point.MapPosition
+            MapPosition = point.MapPosition,
+            Points = point.Points
         }).ToArray();
         var otherPoints = Course.OtherPoints.Select(point => point.ToPoint(CourseControl.ParseCode(point.Name))).ToArray();
         return Choice.Action switch

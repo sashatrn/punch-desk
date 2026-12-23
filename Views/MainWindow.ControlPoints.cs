@@ -15,6 +15,7 @@ public partial class MainWindow
     private void RefreshControlPoints(long eventId)
     {
         var points = _store.GetControlPoints(eventId);
+        ControlPointsGrid.Columns.First(column => Equals(column.ColumnKey, "points")).IsVisible = _event?.Rogaine is not null;
         ControlPointsGrid.ItemsSource = points;
         ControlPointsEmpty.IsVisible = points.Count == 0;
     }
@@ -34,7 +35,7 @@ public partial class MainWindow
     {
         if (_event is not { } competition)
             return;
-        var dialog = new ControlPointDialog(_store, competition.Id, point);
+        var dialog = new ControlPointDialog(_store, competition.Id, point, isRogaine: competition.Rogaine is not null);
         if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
         {
             RefreshControlPoints(competition.Id);

@@ -26,14 +26,18 @@ public partial class CourseImportDialog : Window
         var targets = store.GetCourseImportTargets(competition.Id)
             .ToDictionary(item => item.Course.Name, StringComparer.OrdinalIgnoreCase);
         var existingGroups = store.GetClasses(competition.Id).Select(group => group.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var scoredCodes = _existingPoints.Where(point => point.AssignedPoints.HasValue && point.Code.HasValue)
+            .Select(point => point.Code!.Value).ToHashSet();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var reserved = targets.Keys.Concat(file.Courses.Select(course => course.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var course in file.Courses)
         {
             targets.TryGetValue(course.Name, out var target);
             var repeated = course.Issue is null && !seen.Add(course.Name);
+            var addsPoints = target is not null && competition.Rogaine is not null && course.Points.Any(point =>
+                (CourseControl.ParseCode(point.Name) ?? ExistingCode(point.Name)) is not int code || !scoredCodes.Contains(code));
             var row = new CourseImportRow(course, target, repeated, existingGroups.Contains(course.Name),
-                SuggestName(course.Name, reserved));
+                SuggestName(course.Name, reserved), addsPoints);
             row.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName == nameof(CourseImportRow.IsSelected))
@@ -79,9 +83,7 @@ public partial class CourseImportDialog : Window
         {
             if (!_mappings.TryGetValue(name, out var mapping))
             {
-                var existingCodes = _existingPoints.Where(point => point.Kind == "Control" && point.Name == name)
-                    .Select(point => point.Code).Distinct().Take(2).ToArray();
-                mapping = new ControlCodeMapping(name, existingCodes.Length == 1 ? existingCodes[0] : null);
+                mapping = new ControlCodeMapping(name, ExistingCode(name));
                 mapping.PropertyChanged += (_, _) => UpdateSummary();
                 _mappings.Add(name, mapping);
             }
@@ -96,6 +98,13 @@ public partial class CourseImportDialog : Window
         _rows.Where(row => row.IsSelected && row.CanChoose).SelectMany(row => row.Course.Points);
 
     private int? ResolveCode(string name) => CourseControl.ParseCode(name) ?? _mappings.GetValueOrDefault(name)?.Code;
+
+    private int? ExistingCode(string name)
+    {
+        var codes = _existingPoints.Where(point => point.Kind == "Control" && point.Name == name)
+            .Select(point => point.Code).Distinct().Take(2).ToArray();
+        return codes.Length == 1 ? codes[0] : null;
+    }
 
     private void ShowDuplicateCodes()
     {

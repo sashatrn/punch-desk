@@ -78,6 +78,118 @@ public sealed class CourseImportTests : IDisposable
         Assert.Empty(courses[1].Points);
     }
 
+    [AvaloniaFact]
+    public async Task ImportsRogaineScoresByStationCodeAndEditsThemOnTheControlPointsPage()
+    {
+        var store = OpenStore();
+        var id = store.AddCompetition("Рогейн", new DateOnly(2027, 4, 17), isRogaine: true);
+        store.AddCourse(id, "Попередня", "51");
+        store.UpdateControlPoint(id, Assert.Single(store.GetControlPoints(id)), 0);
+        var competition = Assert.Single(store.GetCompetitions());
+        var file = await Read(Wrap("""
+            <Course><Name>Рогейн</Name>
+              <CourseControl randomOrder="true"><Control>41</Control></CourseControl>
+              <CourseControl><Control>121</Control></CourseControl>
+              <CourseControl><Control>7</Control></CourseControl>
+              <CourseControl><Control>51</Control><Score>99</Score></CourseControl>
+              <CourseControl><Control>81</Control><Score>17</Score></CourseControl>
+            </Course>
+            <Course><Name>Інша</Name><CourseControl><Control>41T</Control></CourseControl></Course>
+            """), isRogaine: true);
+        Assert.All(file.Courses, course => Assert.Null(course.Issue));
+
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            var preview = new CourseImportDialog(store, competition, "рогейн.xml", file);
+            var pending = preview.ShowDialog<CourseImportResult?>(window);
+            var mapping = Assert.Single(preview.FindControl<ItemsControl>("CodeMappings")!.ItemsSource!.Cast<ControlCodeMapping>());
+            Assert.Equal(41, mapping.Code);
+            Click(preview, "ImportButton");
+            Assert.Equal(new CourseImportResult(2, 0), await pending);
+
+            var scores = store.GetRogainePoints(id);
+            Assert.Equal(4, scores[41]);
+            Assert.Equal(12, scores[121]);
+            Assert.Equal(0, scores[7]);
+            Assert.Equal(0, scores[51]);
+            Assert.Equal(17, scores[81]);
+
+            Click(window, "ControlPointsNav");
+            var grid = window.FindControl<DataGrid>("ControlPointsGrid")!;
+            Assert.True(Assert.Single(grid.Columns, column => Equals(column.ColumnKey, "points")).IsVisible);
+            var points = grid.ItemsSource!.Cast<ControlPoint>().ToArray();
+            grid.SelectedItem = Assert.Single(points, point => point.Name == "41T");
+            Click(window, "EditControlPointButton");
+            var editor = Assert.Single(window.OwnedWindows.OfType<ControlPointDialog>());
+            var input = editor.FindControl<TextBox>("PointsInput")!;
+            Assert.Equal("4", input.Text);
+            input.Text = "0";
+            var save = Assert.Single(editor.GetVisualDescendants().OfType<Button>(), button => button.IsDefault);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var shared = grid.ItemsSource!.Cast<ControlPoint>().Where(point => point.Code == 41).ToArray();
+            Assert.Equal(2, shared.Length);
+            Assert.All(shared, point => Assert.Equal(0, point.Points));
+
+            store.ImportCourses(id, [new CourseImportChange("Повторний імпорт", [new CourseControl("41", 41)])]);
+            Assert.Equal(0, store.GetRogainePoints(id)[41]);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static void Click(Window window, string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    [Fact]
+    public void ConflictingImportedRogainePointsRollBackTheImport()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Рогейн", new DateOnly(2027, 4, 17), isRogaine: true);
+        var error = Assert.Throws<RegistrationException>(() => store.ImportCourses(race,
+        [
+            new("Перша", [new CourseControl("41", 41) { Points = 4 }]),
+            new("Друга", [new CourseControl("41", 41) { Points = 5 }])
+        ]));
+        Assert.Contains("різні бали", error.Message);
+        Assert.Empty(store.GetCourses(race));
+        Assert.Empty(store.GetRogainePoints(race));
+    }
+
+    [Fact]
+    public void PreservesSavedRogaineScoresWhenMigratingTheImportRange()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Рогейн", new DateOnly(2027, 4, 17), isRogaine: true);
+        store.AddCourse(race, "Попередня", "51");
+        using (var connection = new SqliteConnection($"Data Source={Path.Combine(_directory.FullName, "test.db")}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                DROP TABLE rogaine_control_scores;
+                CREATE TABLE rogaine_control_scores (
+                    competition_id INTEGER NOT NULL REFERENCES rogaine_rules(competition_id) ON DELETE CASCADE,
+                    station_code INTEGER NOT NULL CHECK(station_code > 0),
+                    points INTEGER NOT NULL CHECK(points BETWEEN 0 AND 100000),
+                    PRIMARY KEY (competition_id, station_code)
+                );
+                INSERT INTO rogaine_control_scores VALUES ($event, 51, 0);
+                """;
+            command.Parameters.AddWithValue("$event", race);
+            command.ExecuteNonQuery();
+        }
+
+        store = OpenStore();
+        store.ImportCourses(race, [new CourseImportChange("Імпорт", [new("51", 51), new("2147483647", int.MaxValue)])]);
+        var scores = OpenStore().GetRogainePoints(race);
+        Assert.Equal(0, scores[51]);
+        Assert.Equal(214748364, scores[int.MaxValue]);
+    }
+
     [Theory]
     [InlineData("<CourseData", "Не вдалося прочитати XML")]
     [InlineData("<ResultList xmlns='http://www.orienteering.org/datastandard/3.0' iofVersion='3.0'/>", "CourseData")]
@@ -597,10 +709,10 @@ public sealed class CourseImportTests : IDisposable
         </CourseData>
         """;
 
-    private static async Task<IofCourseFile> Read(string xml)
+    private static async Task<IofCourseFile> Read(string xml, bool isRogaine = false)
     {
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        return await IofCourseImport.ReadAsync(input);
+        return await IofCourseImport.ReadAsync(input, isRogaine);
     }
 
     public void Dispose() => _directory.Delete(recursive: true);

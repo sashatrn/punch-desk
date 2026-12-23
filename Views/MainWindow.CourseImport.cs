@@ -34,7 +34,7 @@ public partial class MainWindow
 
                 IofCourseFile courseFile;
                 await using (var source = await file.OpenReadAsync())
-                    courseFile = await IofCourseImport.ReadAsync(source);
+                    courseFile = await IofCourseImport.ReadAsync(source, isRogaine: competition.Rogaine is not null);
 
                 if (_event?.Id != competition.Id)
                     return;

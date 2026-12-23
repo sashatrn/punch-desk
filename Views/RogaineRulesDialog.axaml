@@ -21,13 +21,6 @@
       <TextBlock Classes="muted" TextWrapping="Wrap"
                  Text="Після цієї межі учасник дискваліфікований. 0 — одразу після ліміту. Порожнє поле — без обмеження." />
     </StackPanel>
-    <TextBlock Classes="section" Text="Бали за КП" />
-    <TextBlock Classes="muted" TextWrapping="Wrap"
-               Text="Кожен код зараховується один раз. Нові КП дають 1 бал, доки ви не зміните їхню вартість." />
-    <TextBlock x:Name="EmptyControls" Classes="muted" Text="Додайте КП в розділі «Дистанції» або імпортуйте їх з IOF XML." />
-    <ScrollViewer MaxHeight="285" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel x:Name="PointInputs" Spacing="5" />
-    </ScrollViewer>
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />

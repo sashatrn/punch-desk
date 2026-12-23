@@ -6,6 +6,11 @@
     <TextBox x:Name="NameInput" Classes="form-control" AutomationProperties.Name="Назва КП" />
     <TextBlock Text="Код станції" />
     <TextBox x:Name="CodeInput" Classes="form-control" AutomationProperties.Name="Код станції" />
+    <StackPanel x:Name="PointsPanel" Spacing="5" IsVisible="False">
+      <TextBlock Text="Бали" />
+      <TextBox x:Name="PointsInput" Classes="form-control" Width="120" HorizontalAlignment="Left" AutomationProperties.Name="Бали за КП" />
+      <TextBlock Classes="muted" Text="Бали спільні для всіх КП з цим кодом станції." />
+    </StackPanel>
     <TextBlock Text="Географічні координати" />
     <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
       <TextBox x:Name="LatitudeInput" PlaceholderText="Широта" AutomationProperties.Name="Широта" />

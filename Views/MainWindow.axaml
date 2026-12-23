@@ -597,6 +597,7 @@
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="Назва КП" Binding="{Binding Name}" Width="*" MinWidth="100" />
                     <DataGridTextColumn Header="Код станції" Binding="{Binding CodeText}" Width="120" />
+                    <DataGridTextColumn ColumnKey="points" Header="Бали" Binding="{Binding Points}" Width="75" IsVisible="False" />
                     <DataGridTextColumn Header="Широта, довгота" Binding="{Binding PositionText}" Width="1.4*" MinWidth="180" />
                     <DataGridTextColumn Header="X, Y на карті" Binding="{Binding MapPositionText}" Width="*" MinWidth="140" />
                   </DataGrid.Columns>

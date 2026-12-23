@@ -16,12 +16,31 @@ public sealed partial class EventStore
             CREATE TABLE IF NOT EXISTS rogaine_control_scores (
                 competition_id INTEGER NOT NULL REFERENCES rogaine_rules(competition_id) ON DELETE CASCADE,
                 station_code INTEGER NOT NULL CHECK(station_code > 0),
-                points INTEGER NOT NULL CHECK(points BETWEEN 0 AND 100000),
+                points INTEGER NOT NULL CHECK(points BETWEEN 0 AND 2147483647),
                 PRIMARY KEY (competition_id, station_code)
             );
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
+
+        using var scoresSchema = Command(connection, "SELECT sql FROM sqlite_schema WHERE name = 'rogaine_control_scores'");
+        scoresSchema.Transaction = transaction;
+        if (scoresSchema.ExecuteScalar() is string sql && sql.Contains("points BETWEEN 0 AND 100000)", StringComparison.Ordinal))
+        {
+            using var migrate = Command(connection, """
+                CREATE TABLE upgraded_rogaine_control_scores (
+                    competition_id INTEGER NOT NULL REFERENCES rogaine_rules(competition_id) ON DELETE CASCADE,
+                    station_code INTEGER NOT NULL CHECK(station_code > 0),
+                    points INTEGER NOT NULL CHECK(points BETWEEN 0 AND 2147483647),
+                    PRIMARY KEY (competition_id, station_code)
+                );
+                INSERT INTO upgraded_rogaine_control_scores SELECT competition_id, station_code, points FROM rogaine_control_scores;
+                DROP TABLE rogaine_control_scores;
+                ALTER TABLE upgraded_rogaine_control_scores RENAME TO rogaine_control_scores;
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
 
         using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('rogaine_rules') WHERE name = 'max_overtime_minutes'");
         column.Transaction = transaction;
@@ -70,40 +89,35 @@ public sealed partial class EventStore
         return points;
     }
 
-    internal void SetRogaineSettings(long eventId, RogaineSettings settings)
+    internal void SetRogaineRules(long eventId, RogaineRules rules)
     {
-        var rules = settings.Rules;
         if (rules.LimitMinutes is < 1 or > RogaineRules.MaxLimitMinutes ||
             rules.MaxOvertimeMinutes is < 0 or > RogaineRules.MaxLimitMinutes ||
-            rules.PenaltyPerMinute is < 0 or > RogaineRules.MaxPoints ||
-            settings.PointsByCode.Values.Any(points => points is < 0 or > RogaineRules.MaxPoints))
-            throw new RegistrationException("Перевірте ліміт часу, допустиме перевищення, штраф і бали за КП.");
+            rules.PenaltyPerMinute is < 0 or > RogaineRules.MaxPoints)
+            throw new RegistrationException("Перевірте ліміт часу, допустиме перевищення і штраф.");
 
         using var connection = Open();
-        using var transaction = connection.BeginTransaction();
         using var update = Command(connection, """
             UPDATE rogaine_rules SET limit_minutes = $limit, penalty_per_minute = $penalty, max_overtime_minutes = $maximum
             WHERE competition_id = $event AND EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
             """, ("$event", eventId), ("$limit", rules.LimitMinutes), ("$penalty", rules.PenaltyPerMinute),
             ("$maximum", rules.MaxOvertimeMinutes));
-        update.Transaction = transaction;
         if (update.ExecuteNonQuery() != 1)
             throw new RegistrationException("Рогейн уже недоступний.");
-
-        var current = ReadRogainePoints(connection, transaction, eventId);
-        foreach (var (code, points) in settings.PointsByCode)
-        {
-            if (!current.ContainsKey(code))
-                throw new RegistrationException($"КП {code} вже немає у змаганні.");
-
-            using var save = Command(connection, """
-                INSERT INTO rogaine_control_scores(competition_id, station_code, points) VALUES ($event, $code, $points)
-                ON CONFLICT(competition_id, station_code) DO UPDATE SET points = excluded.points
-                """, ("$event", eventId), ("$code", code), ("$points", points));
-            save.Transaction = transaction;
-            save.ExecuteNonQuery();
-        }
-        transaction.Commit();
         NotifyResultsChanged(eventId);
+    }
+
+    private static void WriteRogainePoints(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        int code, int points, bool replace)
+    {
+        if (points < 0)
+            throw new RegistrationException($"Бали за КП {code} мають бути цілим невід’ємним числом.");
+
+        using var save = Command(connection, """
+            INSERT INTO rogaine_control_scores(competition_id, station_code, points) VALUES ($event, $code, $points)
+            ON CONFLICT(competition_id, station_code) DO UPDATE SET points = excluded.points WHERE $replace
+            """, ("$event", eventId), ("$code", code), ("$points", points), ("$replace", replace));
+        save.Transaction = transaction;
+        save.ExecuteNonQuery();
     }
 }

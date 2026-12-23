@@ -75,12 +75,17 @@ public sealed partial class EventStore
         long? stageId = null)
     {
         using var command = Command(connection, """
-            SELECT id, name, station_code, kind, latitude, longitude, map_x, map_y, map_unit
-            FROM control_points p WHERE competition_id = $event AND ($stage IS NULL
+            SELECT p.id, p.name, p.station_code, p.kind, p.latitude, p.longitude, p.map_x, p.map_y, p.map_unit,
+                scores.points, rules.competition_id IS NOT NULL AND p.kind = 'Control'
+            FROM control_points p
+            LEFT JOIN rogaine_rules rules ON rules.competition_id = p.competition_id
+            LEFT JOIN rogaine_control_scores scores ON scores.competition_id = rules.competition_id
+                AND scores.station_code = p.station_code AND p.kind = 'Control'
+            WHERE p.competition_id = $event AND ($stage IS NULL
                 OR EXISTS (SELECT 1 FROM course_points cp JOIN courses c ON c.id = cp.course_id
                            WHERE cp.point_id = p.id AND c.stage_id = $stage)
                 OR NOT EXISTS (SELECT 1 FROM course_points cp WHERE cp.point_id = p.id))
-            ORDER BY station_code IS NULL, station_code, name, id
+            ORDER BY p.station_code IS NULL, p.station_code, p.name, p.id
             """, ("$event", eventId), ("$stage", stageId));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();
@@ -88,7 +93,10 @@ public sealed partial class EventStore
         while (rows.Read())
             points.Add(new ControlPoint(rows.GetString(1), rows.IsDBNull(2) ? null : rows.GetInt32(2), rows.GetString(3),
                 rows.IsDBNull(4) ? null : new GeoPosition(rows.GetDouble(4), rows.GetDouble(5)),
-                rows.IsDBNull(6) ? null : new MapPosition(rows.GetDouble(6), rows.GetDouble(7), rows.GetString(8)), rows.GetInt64(0)));
+                rows.IsDBNull(6) ? null : new MapPosition(rows.GetDouble(6), rows.GetDouble(7), rows.GetString(8)), rows.GetInt64(0))
+            {
+                AssignedPoints = rows.IsDBNull(9) ? null : rows.GetInt32(9), IsRogaineControl = rows.GetBoolean(10)
+            });
         return points;
     }
 
@@ -110,10 +118,14 @@ public sealed partial class EventStore
         return (long?)command.ExecuteScalar() ?? throw new RegistrationException("КП немає в цьому змаганні.");
     }
 
-    internal void UpdateControlPoint(long eventId, ControlPoint point)
+    internal void UpdateControlPoint(long eventId, ControlPoint point, int? points = null)
     {
         using var connection = Open();
-        SaveControlPoint(connection, eventId, point);
+        using var transaction = connection.BeginTransaction();
+        SaveControlPoint(connection, eventId, point, transaction);
+        if (points is int score && point is { Kind: "Control", Code: int code })
+            WriteRogainePoints(connection, transaction, eventId, code, score, replace: true);
+        transaction.Commit();
         NotifyResultsChanged(eventId);
     }
 

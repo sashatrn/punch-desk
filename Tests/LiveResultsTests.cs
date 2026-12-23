@@ -391,7 +391,9 @@ public sealed class LiveResultsTests : IDisposable
         }).ToArray());
         var rules = new RogaineRules(60, 3, MaxOvertimeMinutes: 10);
         var points = new Dictionary<int, int> { [31] = 10, [42] = 20 };
-        store.SetRogaineSettings(race, new RogaineSettings(rules, points));
+        store.SetRogaineRules(race, rules);
+        foreach (var point in store.GetControlPoints(race))
+            store.UpdateControlPoint(race, point, points[point.Code!.Value]);
         store.RememberCompetition(race);
         store = new EventStore(DatabasePath);
         Assert.Equal(rules, Assert.Single(store.GetRecentCompetitions()).Rogaine);
@@ -448,7 +450,7 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal("Перевищення часу", rows[7].GetProperty("status").GetString());
         AssertPdfMatches(rows);
 
-        store.SetRogaineSettings(race, new RogaineSettings(rules with { PenaltyPerMinute = 20, MaxOvertimeMinutes = 11 }, points));
+        store.SetRogaineRules(race, rules with { PenaltyPerMinute = 20, MaxOvertimeMinutes = 11 });
         var changed = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
         Assert.Equal([30, 30, 20, 10, 0, 0, 0, null], changed.EnumerateArray().Select(row => Number(row, "net")));
         Assert.Equal(7, Number(changed[6], "place"));
@@ -461,6 +463,11 @@ public sealed class LiveResultsTests : IDisposable
         var formerLate = Assert.Single(inherited.GetProperty("rows").EnumerateArray(), row => row.GetProperty("time").GetString() == "55:01");
         Assert.Equal("OK", formerLate.GetProperty("status").GetString());
         Assert.Equal(0, Number(formerLate, "penalty"));
+
+        store.UpdateControlPoint(race, Assert.Single(store.GetControlPoints(race), point => point.Code == 42), 0);
+        var rescored = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
+        Assert.Equal(10, Number(rescored[0], "collected"));
+        Assert.Equal(10, Number(rescored[0], "net"));
 
         Assert.Equal(8, store.RollbackSimulatedReadouts(race));
         Assert.Empty((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
@@ -499,6 +506,7 @@ public sealed class LiveResultsTests : IDisposable
         var store = new EventStore(DatabasePath);
         var competition = store.AddCompetition("Рогейн", RaceDate, isRogaine: true);
         var course = store.AddCourse(competition, "Дистанція", "31 42");
+        store.UpdateControlPoint(competition, Assert.Single(store.GetControlPoints(competition), point => point.Code == 31), 15);
         store.AddClass(competition, "Відкрита", course);
         store.AddParticipants(competition, [new() { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Відкрита", Chip = "101" }]);
         var rules = Assert.Single(store.GetCompetitions()).Rogaine!;
@@ -523,9 +531,6 @@ public sealed class LiveResultsTests : IDisposable
             var maxOvertime = dialog.FindControl<TextBox>("MaxOvertime")!;
             Assert.Equal("10", maxOvertime.Text);
             maxOvertime.Text = "0";
-            var scores = dialog.FindControl<StackPanel>("PointInputs")!.Children.OfType<Grid>().ToArray();
-            Assert.Equal(2, scores.Length);
-            Assert.Single(scores[0].Children.OfType<TextBox>()).Text = "15";
             var save = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.IsDefault);
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -670,7 +675,7 @@ public sealed class LiveResultsTests : IDisposable
     {
         var store = new EventStore(DatabasePath);
         var race = store.AddCompetition("Рогейн", RaceDate, isRogaine: true);
-        store.SetRogaineSettings(race, new RogaineSettings(new RogaineRules(90, 3), new Dictionary<int, int>()));
+        store.SetRogaineRules(race, new RogaineRules(90, 3));
         using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
         {
             connection.Open();

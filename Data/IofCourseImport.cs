@@ -6,6 +6,7 @@ namespace PunchDesk.Data;
 
 internal sealed record IofControl(string Name, string Kind, GeoPosition? Position = null, MapPosition? MapPosition = null)
 {
+    internal int? Points { get; init; }
     internal ControlPoint ToPoint(int? code) => new(Name, code, Kind, Position, MapPosition);
 }
 
@@ -18,7 +19,7 @@ internal static class IofCourseImport
 {
     private static readonly XNamespace Iof = "http://www.orienteering.org/datastandard/3.0";
 
-    public static async Task<IofCourseFile> ReadAsync(Stream source)
+    public static async Task<IofCourseFile> ReadAsync(Stream source, bool isRogaine = false)
     {
         using var reader = XmlReader.Create(source, new XmlReaderSettings
         {
@@ -47,7 +48,7 @@ internal static class IofCourseImport
             var raceLabel = races.Length > 1 || raceNumber is not null ? raceNumber ?? (index + 1).ToString() : null;
             var controls = race.Elements(Iof + "Control").Select(ReadControl).ToLookup(item => item.Name, StringComparer.Ordinal);
             foreach (var course in race.Elements(Iof + "Course"))
-                courses.Add(ReadCourse(course, raceLabel, controls, courses.Count + 1));
+                courses.Add(ReadCourse(course, raceLabel, controls, courses.Count + 1, isRogaine));
         }
 
         if (courses.Count == 0)
@@ -74,7 +75,7 @@ internal static class IofCourseImport
         double.TryParse((string?)element?.Attribute(attribute), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
         && double.IsFinite(value) ? value : null;
 
-    private static IofCourse ReadCourse(XElement course, string? race, ILookup<string, IofControl> controls, int number)
+    private static IofCourse ReadCourse(XElement course, string? race, ILookup<string, IofControl> controls, int number, bool isRogaine)
     {
         var name = course.Element(Iof + "Name")?.Value.Trim();
         if (string.IsNullOrEmpty(name))
@@ -108,15 +109,24 @@ internal static class IofCourseImport
                 return Invalid("Альтернативні КП. Звірка потребує одного коду для кожної точки.");
             if (types.Length != 1 || types[0] != "Control")
                 return Invalid($"Невідомий або неоднозначний тип точки «{ids[0]}».");
-            if (((string?)point.Attribute("randomOrder"))?.Trim() is { } order && order is not ("0" or "false"))
+            if (((string?)point.Attribute("randomOrder"))?.Trim() is { } order && order is not ("0" or "false")
+                && (!isRogaine || order is not ("1" or "true")))
                 return Invalid("Дистанція містить КП з довільним порядком проходження.");
-            if (point.Element(Iof + "Score") is not null)
-                return Invalid("Дистанція містить нарахування балів за КП.");
+            int? pointsForControl = null;
+            if (point.Element(Iof + "Score") is { } score)
+            {
+                if (!isRogaine)
+                    return Invalid("Дистанція містить нарахування балів за КП.");
+                if (!int.TryParse(score.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value < 0)
+                    return Invalid($"Бали за КП «{ids[0]}» мають бути цілим невід’ємним числом.");
+                pointsForControl = value;
+            }
 
             var definitions = controls[ids[0]].Select(control => control with { Kind = "Control" }).Distinct().ToArray();
             if (definitions.Length > 1)
                 return Invalid($"КП «{ids[0]}» має кілька різних описів в одному етапі.");
-            points.Add(definitions.SingleOrDefault() ?? new IofControl(ids[0], "Control"));
+            var control = definitions.SingleOrDefault() ?? new IofControl(ids[0], "Control");
+            points.Add(control with { Points = pointsForControl });
         }
 
         return points.Count == 0 ? Invalid("Дистанція не містить жодного КП.") :

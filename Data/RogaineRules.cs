@@ -21,5 +21,3 @@ internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute 
 }
 
 internal sealed record RogaineScore(long Collected, long Penalty, long Net, TimeSpan Overdue);
-
-internal sealed record RogaineSettings(RogaineRules Rules, IReadOnlyDictionary<int, int> PointsByCode);

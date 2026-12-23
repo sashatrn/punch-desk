@@ -1,8 +1,6 @@
 using System.Globalization;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 
@@ -12,7 +10,6 @@ public partial class RogaineRulesDialog : Window
 {
     private readonly EventStore _store;
     private readonly long _eventId;
-    private readonly Dictionary<int, TextBox> _inputs = [];
 
     internal RogaineRulesDialog(EventStore store, long eventId, RogaineRules rules)
     {
@@ -22,18 +19,6 @@ public partial class RogaineRulesDialog : Window
         Limit.Text = rules.LimitMinutes.ToString(CultureInfo.InvariantCulture);
         Penalty.Text = rules.PenaltyPerMinute.ToString(CultureInfo.InvariantCulture);
         MaxOvertime.Text = rules.MaxOvertimeMinutes?.ToString(CultureInfo.InvariantCulture);
-
-        foreach (var (code, points) in store.GetRogainePoints(eventId))
-        {
-            var input = new TextBox { Text = points.ToString(CultureInfo.InvariantCulture), Classes = { "form-control" } };
-            AutomationProperties.SetName(input, $"Бали за КП {code}");
-            var label = new TextBlock { Text = $"КП {code}", VerticalAlignment = VerticalAlignment.Center };
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,120"), Children = { label, input } };
-            Grid.SetColumn(input, 1);
-            PointInputs.Children.Add(row);
-            _inputs.Add(code, input);
-        }
-        EmptyControls.IsVisible = _inputs.Count == 0;
     }
 
     private void Save(object? sender, RoutedEventArgs e)
@@ -45,9 +30,7 @@ public partial class RogaineRulesDialog : Window
                 ReadNumber(Penalty, 0, RogaineRules.MaxPoints, "Штраф"),
                 string.IsNullOrWhiteSpace(MaxOvertime.Text) ? null
                     : ReadNumber(MaxOvertime, 0, RogaineRules.MaxLimitMinutes, "Максимальне перевищення ліміту"));
-            var points = _inputs.ToDictionary(item => item.Key,
-                item => ReadNumber(item.Value, 0, RogaineRules.MaxPoints, $"Бали за КП {item.Key}"));
-            _store.SetRogaineSettings(_eventId, new RogaineSettings(rules, points));
+            _store.SetRogaineRules(_eventId, rules);
             Close(rules);
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
