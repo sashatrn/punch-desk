@@ -65,7 +65,17 @@ public sealed partial class EventStore
 
     internal IReadOnlyList<RogaineTeam> GetRogaineTeams(long eventId)
     {
-        var rows = Read("""
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        if (ReadResultsCompetition(connection, transaction, eventId)?.IsTeamRogaine != true)
+            return [];
+        return ReadRogaineTeams(connection, transaction, eventId, GetStageId(connection, transaction, eventId));
+    }
+
+    private static IReadOnlyList<RogaineTeam> ReadRogaineTeams(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, long stageId, long? teamId = null)
+    {
+        using var command = Command(connection, """
             SELECT t.id, t.number, t.name, g.id, g.name, COALESCE(c.name, '—'), p.id, p.family_name || ' ' || p.given_name
             FROM rogaine_teams t
             JOIN race_classes g ON g.id = t.class_id AND g.competition_id = t.competition_id
@@ -73,17 +83,26 @@ public sealed partial class EventStore
             LEFT JOIN courses c ON c.id = sc.course_id
             JOIN rogaine_team_members m ON m.team_id = t.id AND m.competition_id = t.competition_id
             JOIN participants p ON p.id = m.participant_id AND p.competition_id = t.competition_id
-            WHERE t.competition_id = $event
+            WHERE t.competition_id = $event AND ($team IS NULL OR t.id = $team)
             ORDER BY t.number, p.family_name COLLATE UNICODE_NOCASE, p.given_name COLLATE UNICODE_NOCASE, p.id
-            """, row => (Id: row.GetInt64(0), Number: row.GetInt32(1), Name: row.GetString(2), ClassId: row.GetInt64(3),
-                ClassName: row.GetString(4), CourseName: row.GetString(5), Member: new RogaineTeamMember(row.GetInt64(6), row.GetString(7))),
-            ("$event", eventId), StageParameter(eventId));
-        return rows.GroupBy(row => row.Id).Select(group =>
+            """, ("$event", eventId), ("$stage", stageId), ("$team", teamId));
+        command.Transaction = transaction;
+        using var rows = command.ExecuteReader();
+        var teams = new List<RogaineTeam>();
+        RogaineTeam? team = null;
+        List<RogaineTeamMember> members = [];
+        while (rows.Read())
         {
-            var first = group.First();
-            return new RogaineTeam(first.Id, first.Number, first.Name, first.ClassId, first.ClassName, first.CourseName,
-                group.Select(row => row.Member).ToArray());
-        }).ToArray();
+            var id = rows.GetInt64(0);
+            if (team?.Id != id)
+            {
+                members = [];
+                team = new RogaineTeam(id, rows.GetInt32(1), rows.GetString(2), rows.GetInt64(3), rows.GetString(4), rows.GetString(5), members);
+                teams.Add(team);
+            }
+            members.Add(new RogaineTeamMember(rows.GetInt64(6), rows.GetString(7)));
+        }
+        return teams;
     }
 
     internal long SaveRogaineTeam(long eventId, long? teamId, int number, string? name, long classId, IReadOnlyList<long> memberIds)

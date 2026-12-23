@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PunchDesk.Views.TeamRogaineDetails">
+  <Grid RowDefinitions="Auto,*" RowSpacing="10">
+    <StackPanel Spacing="5">
+      <TextBlock x:Name="TeamHeading" Classes="section" TextWrapping="Wrap" />
+      <TextBlock x:Name="TeamCaption" Classes="muted" TextWrapping="Wrap" />
+      <TextBlock x:Name="TeamProgress" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <TextBlock x:Name="TeamStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <TextBlock x:Name="TeamTiming" TextWrapping="Wrap" />
+      <TextBlock x:Name="TeamScore" TextWrapping="Wrap" />
+    </StackPanel>
+    <DataGrid x:Name="TeamControlMatrix" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+              CanUserSortColumns="False" HorizontalScrollBarVisibility="Auto"
+              AutomationProperties.Name="Звірка КП по учасниках команди" />
+  </Grid>
+</UserControl>

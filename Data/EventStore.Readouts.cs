@@ -222,7 +222,9 @@ public sealed partial class EventStore
                    (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id, r.chip_rented, r.is_deleted
             FROM card_readouts r
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
-            LEFT JOIN race_classes g ON g.id = p.class_id AND g.competition_id = r.competition_id
+            LEFT JOIN rogaine_team_members m ON m.participant_id = p.id AND m.competition_id = p.competition_id
+            LEFT JOIN rogaine_teams t ON t.id = m.team_id AND t.competition_id = m.competition_id
+            LEFT JOIN race_classes g ON g.id = COALESCE(t.class_id, p.class_id) AND g.competition_id = r.competition_id
             LEFT JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
             LEFT JOIN simulated_readouts s ON s.readout_id = r.id
             WHERE r.competition_id = $event AND r.stage_id = $stage{filter} AND ($includeDeleted OR r.is_deleted = 0)

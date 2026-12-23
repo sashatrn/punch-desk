@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -80,6 +81,184 @@ public sealed class TeamRogaineTests : IDisposable
         store.PermanentlyDeleteCompetition(race);
         Assert.Empty(store.GetTrashedCompetitions());
         Assert.Empty(store.GetRogaineTeams(race));
+    }
+
+    [Fact]
+    public void SimulationCountsSharedControlsAndUsesFinishTimesAcrossTheOvertimeBoundary()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Командний", RaceDate, CompetitionFormat.TeamRogaine);
+        var course = store.AddCourse(race, "Дистанція", "41 57 121", new CourseTimeLimit(45));
+        var group = store.AddClass(race, "Відкрита", course);
+        var ids = AddRoster(store, race, "Відкрита", 8);
+        var teams = Enumerable.Range(0, 4).Select(index => store.SaveRogaineTeam(race, null, index + 1,
+            $"Команда {index + 1}", group, ids[(index * 2)..(index * 2 + 2)])).ToArray();
+        var start = new TimeOnly(10, 0);
+        store.SetTeamRogaineStart(race, start);
+        var sharedStart = TeamRogaineResults.ResolveStart(RaceDate, start)!.Value;
+        var rules = new RogaineRules(60, 2, MaxOvertimeMinutes: 10);
+        store.SetRogaineRules(race, rules);
+        var points = new Dictionary<int, int> { [41] = 4, [57] = 5, [121] = 12 };
+        foreach (var point in store.GetControlPoints(race))
+            store.UpdateControlPoint(race, point, points[point.Code!.Value]);
+
+        var samples = ReadoutSimulation.CreateTeamSamples(store.GetRogaineTeams(race), store.GetClasses(race), store.GetCourses(race),
+            store.GetParticipants(race), sharedStart);
+        CardReadoutInput Simulate(SimulationSample sample, int sequence) => sample.CreateReadout(sharedStart.AddHours(3).AddSeconds(sequence), sequence, rules);
+        Assert.Equal(TeamRogaineStatus.WaitingForReadouts, Result(0).Status);
+        var first = Simulate(samples.Dequeue(), 0);
+        var (run, _) = store.StartReadoutSimulation(race, first);
+        var waiting = Result(0);
+        Assert.Equal(1, waiting.ReadoutCount);
+        Assert.Null(waiting.Finish);
+        Assert.Null(waiting.Score);
+        Assert.All(waiting.Controls, control => Assert.False(control.Counted));
+
+        var second = Simulate(samples.Dequeue(), 1);
+        store.AddSimulatedReadout(race, run, second);
+        var completed = Result(0);
+        Assert.Equal(TeamRogaineStatus.Ok, completed.Status);
+        Assert.Equal(second.Finish, completed.Finish);
+        Assert.Equal(TimeSpan.FromMinutes(44.5), completed.Elapsed);
+        Assert.Equal([57, 121], completed.Controls.Where(control => control.Counted).Select(control => control.Code));
+        Assert.Equal(17, completed.Score!.Net);
+
+        var sequence = 2;
+        while (samples.TryDequeue(out var sample))
+        {
+            var input = Simulate(sample, sequence++);
+            store.AddSimulatedReadout(race, run, input);
+        }
+        var boundary = Result(1);
+        Assert.Equal(TeamRogaineStatus.Ok, boundary.Status);
+        Assert.Equal(sharedStart.AddMinutes(55), boundary.Finish);
+        Assert.Equal(20, boundary.Score!.Penalty);
+        Assert.Equal(1, boundary.Score.Net);
+        Assert.Equal(sharedStart.AddMinutes(55).AddSeconds(1), Result(2).Finish);
+        Assert.Equal(TeamRogaineStatus.OverTime, Result(2).Status);
+        Assert.Null(Result(2).Score);
+        Assert.Equal(TeamRogaineStatus.MissingFinish, Result(3).Status);
+        Assert.Null(Result(3).Score);
+
+        // The card arrives last, even though its recorded finish is earlier than the other member's.
+        var corrected = first with
+        {
+            ReceivedAt = sharedStart.AddHours(4),
+            Start = null,
+            Punches = [new(41, null), new(41, null), new(121, null), new(57, sharedStart.AddSeconds(-1)), new(99, null)]
+        };
+        var correctionId = store.AddSimulatedReadout(race, run, corrected);
+        Assert.Equal(second.Finish, Result(0).Finish);
+        Assert.Equal([41, 121], Result(0).Controls.Where(control => control.Counted).Select(control => control.Code));
+        Assert.Equal(16, Result(0).Score!.Net);
+        Assert.Equal(correctionId, Result(0).Members[0].Readout!.Id);
+        store.SetReadoutDeleted(race, correctionId, deleted: true);
+        Assert.Equal(17, Result(0).Score!.Net);
+        store.SetReadoutDeleted(race, correctionId, deleted: false);
+        Assert.Equal(16, Result(0).Score!.Net);
+
+        store.SetTeamRogaineStart(race, null);
+        Assert.Equal(TeamRogaineStatus.MissingStart, Result(0).Status);
+        Assert.Null(Result(0).Score);
+        Assert.Equal(9, store.RollbackSimulatedReadouts(race));
+        Assert.Equal(0, Result(0).ReadoutCount);
+
+        TeamRogaineResult Result(int index) => store.GetTeamRogaineResult(race, teams[index])!;
+    }
+
+    [AvaloniaFact]
+    public void StartsTeamSimulationFromTheMenuWithASingleMember()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Командний", RaceDate, CompetitionFormat.TeamRogaine);
+        var group = store.AddClass(race, "Група", store.AddCourse(race, "Дистанція", "41"));
+        var team = store.SaveRogaineTeam(race, null, 1, "Соло", group, AddRoster(store, race, "Група", 1));
+        var start = new TimeOnly(9, 0);
+        store.SetTeamRogaineStart(race, start);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            if (NativeMenu.GetMenu(window) is { } menu)
+            {
+                var testing = Assert.Single(menu.Items.OfType<NativeMenuItem>(), item => item.Header == "Тестування");
+                var simulate = Assert.Single(testing.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == "Запустити симуляцію");
+                Assert.True(simulate.IsEnabled);
+                ((INativeMenuItemExporterEventsImplBridge)simulate).RaiseClicked();
+            }
+            else
+            {
+                var simulate = window.FindControl<MenuItem>("StartOrResumeSimulationMenu")!;
+                Assert.True(simulate.IsEnabled);
+                simulate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            }
+
+            Assert.NotNull(Assert.Single(store.GetReadouts(race)).SimulationRunId);
+            var result = store.GetTeamRogaineResult(race, team)!;
+            Assert.Equal(TeamRogaineResults.ResolveStart(RaceDate, start), result.Start);
+            Assert.Equal(TeamRogaineStatus.Ok, result.Status);
+            Assert.Equal(1, result.Score!.Net);
+            Assert.True(window.FindControl<TeamRogaineDetails>("JournalTeamDetails")!.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void JournalShowsAnUnreadTeamAndThenItsProgressAndControlMatrix()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Командний", RaceDate, CompetitionFormat.TeamRogaine);
+        var group = store.AddClass(race, "Група", store.AddCourse(race, "Дистанція", "41 57 121"));
+        var ids = AddRoster(store, race, "Група", 2);
+        var id = store.SaveRogaineTeam(race, null, 1, "Обрій", group, ids);
+        var time = new TimeOnly(9, 0);
+        store.SetTeamRogaineStart(race, time);
+        var start = TeamRogaineResults.ResolveStart(RaceDate, time)!.Value;
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            var details = window.FindControl<TeamRogaineDetails>("JournalTeamDetails")!;
+            Click("ReadoutsNav");
+            Assert.True(details.IsEffectivelyVisible);
+            Assert.Equal("Зчитано 0 із 2", Progress());
+
+            Click("ParticipantsNav");
+            var (run, _) = store.StartReadoutSimulation(race, new CardReadoutInput(1001, start.AddHours(1), null, start.AddMinutes(30),
+                [new(41, start.AddMinutes(10)), new(121, start.AddMinutes(20))]));
+            Click("ReadoutsNav");
+            Assert.Equal("Зчитано 1 із 2", Progress());
+            Assert.Equal("41", Matrix()[1].Control);
+            Assert.Equal(["09:10:00", "…"], Matrix()[1].Members);
+
+            Click("ParticipantsNav");
+            store.AddSimulatedReadout(race, run, new CardReadoutInput(1002, start.AddHours(2), null, start.AddMinutes(25), [new(41, null)]));
+            Click("ReadoutsNav");
+            Assert.Equal("Зчитано 2 із 2", Progress());
+            Assert.Equal("OK", details.FindControl<TextBlock>("TeamStatus")!.Text);
+            Assert.Contains("Фініш 09:30:00", details.FindControl<TextBlock>("TeamTiming")!.Text);
+            Assert.Equal("1", Matrix()[1].Credit);
+            Assert.Equal("—", Matrix()[3].Credit);
+            Assert.Equal(id, Assert.IsType<TeamJournalProgress>(window.FindControl<ComboBox>("TeamJournalPicker")!.SelectedItem).Team.Id);
+            var grid = window.FindControl<DataGrid>("ReadoutsGrid")!;
+            Assert.Contains("2 із 2", Assert.IsType<ReadoutListRow>(grid.SelectedItem).TeamProgressLabel);
+
+            window.FindControl<ToggleButton>("TeamJournalToggle")!.IsChecked = false;
+            Assert.False(details.IsVisible);
+            Assert.True(window.FindControl<ReadoutDetails>("JournalReadoutDetails")!.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        void Click(string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        string? Progress() => window.FindControl<TeamRogaineDetails>("JournalTeamDetails")!.FindControl<TextBlock>("TeamProgress")!.Text;
+        TeamMatrixRow[] Matrix() => window.FindControl<TeamRogaineDetails>("JournalTeamDetails")!
+            .FindControl<DataGrid>("TeamControlMatrix")!.ItemsSource!.Cast<TeamMatrixRow>().ToArray();
     }
 
     [AvaloniaFact]

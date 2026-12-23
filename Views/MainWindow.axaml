@@ -385,6 +385,8 @@
                               <TextBlock Text="{Binding ParticipantLabel}" TextTrimming="CharacterEllipsis" />
                               <TextBlock Text="{Binding DisqualificationLabel}" IsVisible="{Binding DisqualificationLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                          Classes="error" FontSize="12" TextWrapping="Wrap" />
+                              <TextBlock Text="{Binding TeamProgressLabel}" IsVisible="{Binding TeamProgressLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                         Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TeamProgressLabel}" />
                             </StackPanel>
                           </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -400,14 +402,29 @@
                             IsVisible="{Binding #JournalReadoutPanel.IsVisible}"
                             AutomationProperties.Name="Змінити ширину деталей журналу" />
               <Border Grid.Column="2" x:Name="JournalReadoutPanel" Classes="panel" Padding="12">
-                <Grid RowDefinitions="*,Auto,Auto" RowSpacing="10">
-                  <views:ReadoutDetails x:Name="JournalReadoutDetails" />
-                  <StackPanel Grid.Row="1" x:Name="LinkReadoutPanel" IsVisible="False" Spacing="6">
+                <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="10">
+                  <Grid x:Name="TeamJournalBar" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="False">
+                    <ComboBox x:Name="TeamJournalPicker" Classes="form-control" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="Команда в журналі" SelectionChanged="TeamJournalSelectionChanged">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="views:TeamJournalProgress">
+                          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <ToggleButton x:Name="TeamJournalToggle" Grid.Column="1" IsChecked="True" Content="Команда"
+                                  IsCheckedChanged="TeamJournalModeChanged" AutomationProperties.Name="Показувати деталі команди" />
+                  </Grid>
+                  <Grid Grid.Row="1">
+                    <views:ReadoutDetails x:Name="JournalReadoutDetails" />
+                    <views:TeamRogaineDetails x:Name="JournalTeamDetails" IsVisible="False" />
+                  </Grid>
+                  <StackPanel Grid.Row="2" x:Name="LinkReadoutPanel" IsVisible="False" Spacing="6">
                     <TextBlock x:Name="LinkReadoutHint" Classes="muted" TextWrapping="Wrap" />
                     <Button x:Name="LinkReadoutButton" Classes="primary" Content="Прив’язати зчитування" Click="LinkSelectedReadout" />
                     <Button x:Name="AddReadoutParticipantButton" Content="Створити учасника…" Click="AddReadoutParticipant" />
                   </StackPanel>
-                  <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="8">
+                  <WrapPanel Grid.Row="3" ItemSpacing="8" LineSpacing="8">
                     <Button x:Name="PrintJournalSplitsButton" IsVisible="False" Content="Друк сплітів…" Click="PrintJournalSplits" />
                     <Button x:Name="SwapReadoutChipsButton" IsVisible="False" Content="Поміняти чипи…" Click="SwapSelectedReadoutChips" />
                     <Button x:Name="ChangeReadoutStateButton" IsVisible="False" Content="Видалити зчитку…"

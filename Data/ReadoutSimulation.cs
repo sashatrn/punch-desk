@@ -2,7 +2,8 @@ using System.Globalization;
 
 namespace PunchDesk.Data;
 
-internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false, int? TimeLimitMinutes = null)
+internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false, int? TimeLimitMinutes = null,
+    DateTimeOffset? SharedStart = null, int? TeamVariation = null)
 {
     public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence, RogaineRules? rogaine = null)
     {
@@ -37,7 +38,7 @@ internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregi
 
     private CardReadoutInput CreateRogaineReadout(DateTimeOffset receivedAt, int sequence, RogaineRules rules)
     {
-        var variation = sequence % 8;
+        var variation = TeamVariation ?? sequence % 8;
         var codes = Controls.Reverse().Distinct().ToList();
         if (variation == 1 && codes.Count > 1)
             codes.RemoveAt(codes.Count - 1);
@@ -49,11 +50,12 @@ internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregi
         var maxOvertimeSeconds = (rules.MaxOvertimeMinutes ?? 1) * 60L;
         var offsetSeconds = variation switch
         {
+            1 when SharedStart.HasValue => -40,
             2 => 1, 3 => 61, 6 => maxOvertimeSeconds, 7 => maxOvertimeSeconds + 1, _ => -30
         };
         var duration = TimeSpan.FromSeconds(rules.LimitMinutes * 60L + offsetSeconds);
-        var finish = receivedAt.AddSeconds(-20);
-        var start = finish - duration;
+        var finish = SharedStart?.Add(duration) ?? receivedAt.AddSeconds(-20);
+        var start = SharedStart ?? finish - duration;
         var punches = codes.Select((code, index) => new CardPunch(code,
             start.AddTicks(duration.Ticks / (codes.Count + 1) * (index + 1)))).ToArray();
         return new CardReadoutInput(Chip, receivedAt, variation == 4 ? null : start, variation == 5 ? null : finish, punches);
@@ -64,6 +66,37 @@ internal static class ReadoutSimulation
 {
     private const int FirstUnregisteredChip = 8_900_001;
     private const int UnregisteredChipOdds = 40;
+
+    internal static Queue<SimulationSample> CreateTeamSamples(IReadOnlyList<RogaineTeam> teams, IReadOnlyList<RaceClass> groups,
+        IReadOnlyList<Course> courses, IReadOnlyList<ParticipantRow> participants, DateTimeOffset sharedStart)
+    {
+        var groupCourses = groups.ToDictionary(group => group.Id, group => group.CourseId);
+        var courseById = courses.ToDictionary(course => course.Id);
+        var chips = participants.ToDictionary(row => row.Id, row => EventStore.ParseChip(row.Chip));
+        var samples = new Queue<SimulationSample>();
+        for (var index = 0; index < teams.Count; index++)
+        {
+            var team = teams[index];
+            if (!courseById.TryGetValue(groupCourses.GetValueOrDefault(team.ClassId), out var course))
+                continue;
+
+            var codes = course.GetControlCodes();
+            var firstVariation = (index % 4) switch { 0 => 1, 1 => 6, 2 => 7, _ => 5 };
+            var variation = firstVariation;
+            foreach (var member in team.Members)
+            {
+                if (chips.GetValueOrDefault(member.ParticipantId) is not int chip)
+                    continue;
+                samples.Enqueue(new SimulationSample(chip, codes, TimeLimitMinutes: course.TimeLimitMinutes,
+                    SharedStart: sharedStart, TeamVariation: variation));
+                variation = 0;
+            }
+        }
+
+        if (samples.Count == 0)
+            throw new RegistrationException("Додайте команду з дистанцією та прив’яжіть чип хоча б одному учаснику.");
+        return samples;
+    }
 
     public static Queue<SimulationSample> CreateSamples(IReadOnlyList<Course> courses, IReadOnlyList<RaceClass> groups,
         IReadOnlyList<ParticipantRow> participants, Random random)

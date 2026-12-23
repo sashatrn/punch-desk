@@ -25,13 +25,15 @@ public partial class ReadoutDetails : UserControl
     }
 
     internal void ShowReadout(CardReadout readout, IReadOnlyList<CardPunch> punches, Course? course,
-        RogaineRules? rules = null, IReadOnlyDictionary<int, int>? pointsByCode = null)
+        RogaineRules? rules = null, IReadOnlyDictionary<int, int>? pointsByCode = null, bool teamMode = false)
     {
-        var freeOrder = rules is not null;
-        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches, rules);
+        var freeOrder = rules is not null && !teamMode;
+        var comparisonCourse = teamMode ? null : course;
+        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, comparisonCourse,
+            readout.Start, readout.Finish, punches, teamMode ? null : rules);
         var rows = assessment.Comparison;
         var issues = new List<string>();
-        if (readout.Start is null)
+        if (readout.Start is null && !teamMode)
             issues.Add("Немає старту");
         if (readout.Finish is null)
             issues.Add("Немає фінішу");
@@ -57,6 +59,7 @@ public partial class ReadoutDetails : UserControl
         var status = assessment.Status switch
         {
             ReadoutStatus.Unlinked => "Чип не прив’язано",
+            _ when teamMode => "Чип зчитано",
             ReadoutStatus.NoCourse => "Дистанцію не призначено",
             ReadoutStatus.Incomplete => "Неповна зчитка",
             ReadoutStatus.InvalidTime => "Перевірте час старту й фінішу",
@@ -65,7 +68,7 @@ public partial class ReadoutDetails : UserControl
             _ when score?.Overdue > TimeSpan.Zero => "Понад ліміт",
             _ => "Дистанцію пройдено"
         };
-        SetStatus(status, isIssue: issues.Count > 0 || course is null);
+        SetStatus(status, isIssue: issues.Count > 0 || !teamMode && course is null);
         ReadoutHeading.Text = readout.ParticipantName ?? $"Чип {readout.Chip}";
         var receivedAt = readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture);
         ReadoutCaption.Text = readout.ParticipantId.HasValue ? $"Чип {readout.Chip} · {receivedAt}" : receivedAt;
@@ -97,7 +100,7 @@ public partial class ReadoutDetails : UserControl
         ReadoutIssues.Text = string.Join(" · ", issues);
         ToolTip.SetTip(ReadoutIssues, ReadoutIssues.Text);
         ReadoutIssues.IsVisible = issues.Count > 0;
-        CourseColumn.IsVisible = freeOrder || course is not null;
+        CourseColumn.IsVisible = freeOrder || comparisonCourse is not null;
         CourseColumn.Text = freeOrder ? "КП" : "Дистанція";
         RecordedColumn.Text = freeOrder ? "Час" : "На чипі";
         StatusColumn.Text = freeOrder ? "Бали" : "Звірка";

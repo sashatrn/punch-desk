@@ -9,10 +9,11 @@ internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute 
     internal RogaineRules WithCourseLimit(int? minutes) => minutes is int limit ? this with { LimitMinutes = limit } : this;
 
     internal RogaineScore Score(TimeSpan elapsed, IReadOnlyList<PunchComparison> comparison,
-        IReadOnlyDictionary<int, int>? pointsByCode)
+        IReadOnlyDictionary<int, int>? pointsByCode) => Score(elapsed, comparison.Where(row => row.Match == PunchMatch.Matched)
+            .Sum(row => (long)(pointsByCode?.GetValueOrDefault(row.ExpectedCode!.Value, DefaultControlPoints) ?? DefaultControlPoints)));
+
+    internal RogaineScore Score(TimeSpan elapsed, long collected)
     {
-        var collected = comparison.Where(row => row.Match == PunchMatch.Matched)
-            .Sum(row => (long)(pointsByCode?.GetValueOrDefault(row.ExpectedCode!.Value, DefaultControlPoints) ?? DefaultControlPoints));
         var overdue = TimeSpan.FromTicks(Math.Max(0, elapsed.Ticks - TimeSpan.FromMinutes(LimitMinutes).Ticks));
         var (lateMinutes, remainder) = Math.DivRem(overdue.Ticks, TimeSpan.TicksPerMinute);
         var penalty = (lateMinutes + (remainder == 0 ? 0 : 1)) * PenaltyPerMinute;

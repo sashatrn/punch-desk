@@ -11,16 +11,16 @@ public partial class RogaineTeamDialog : Window
 {
     private readonly EventStore _store;
     private readonly long _eventId;
-    private readonly long? _teamId;
+    private readonly RogaineTeam? _team;
     private readonly RogaineMemberChoice[] _members;
 
     internal RogaineTeamDialog(EventStore store, long eventId, RogaineTeam? team)
     {
         _store = store;
         _eventId = eventId;
-        _teamId = team?.Id;
+        _team = team;
         var teams = store.GetRogaineTeams(eventId);
-        var unavailable = teams.Where(item => item.Id != _teamId).SelectMany(item => item.Members)
+        var unavailable = teams.Where(item => item.Id != _team?.Id).SelectMany(item => item.Members)
             .Select(member => member.ParticipantId).ToHashSet();
         var selected = team?.Members.Select(member => member.ParticipantId).ToHashSet() ?? [];
         _members = store.GetParticipants(eventId).Where(row => !unavailable.Contains(row.Id))
@@ -56,7 +56,7 @@ public partial class RogaineTeamDialog : Window
 
     private void UpdateSelection() => SelectedMemberCount.Text = $"Вибрано учасників · {_members.Count(member => member.IsSelected)}";
 
-    private void Save(object? sender, RoutedEventArgs e)
+    private async void Save(object? sender, RoutedEventArgs e)
     {
         try
         {
@@ -66,13 +66,33 @@ public partial class RogaineTeamDialog : Window
                 throw new RegistrationException("Виберіть групу команди.");
 
             var selected = _members.Where(member => member.IsSelected).Select(member => member.Id).ToArray();
-            Close(_store.SaveRogaineTeam(_eventId, _teamId, number, TeamName.Text, group.Id, selected));
+            if (selected.Length > 0 && ChangesRecordedTeam(group.Id, selected))
+            {
+                var dialog = new ReadoutConfirmationDialog("Перерахувати результат команди",
+                    "У команди вже є зчитки. Після зміни складу або групи спільні КП й результат буде перераховано.", "Зберегти зміни");
+                if (!await dialog.ShowDialog<bool>(this))
+                    return;
+            }
+            Close(_store.SaveRogaineTeam(_eventId, _team?.Id, number, TeamName.Text, group.Id, selected));
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {
             Error.Text = error.Message;
             Error.IsVisible = true;
         }
+    }
+
+    private bool ChangesRecordedTeam(long classId, long[] selected)
+    {
+        if (_team is null)
+            return false;
+
+        var before = _team.Members.Select(member => member.ParticipantId).ToHashSet();
+        if (_team.ClassId == classId && before.SetEquals(selected))
+            return false;
+
+        before.UnionWith(selected);
+        return _store.GetReadouts(_eventId).Any(readout => readout.ParticipantId is long participant && before.Contains(participant));
     }
 
     private void Cancel(object? sender, RoutedEventArgs e) => Close();

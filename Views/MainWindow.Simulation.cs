@@ -67,13 +67,15 @@ public partial class MainWindow
 
     private void StartReadoutSimulation()
     {
-        if (_event is not { IsTeamRogaine: false } competition || _simulation.HasValue)
+        if (_event is not { } competition || _simulation.HasValue)
             return;
 
         Run(() =>
         {
             var entrants = _participants.Where(participant => !_excludedFromStage.Contains(participant.Id)).ToArray();
-            var pending = ReadoutSimulation.CreateSamples(_courses, _classes, entrants, Random.Shared);
+            var pending = competition.IsTeamRogaine
+                ? CreateTeamSimulationSamples(competition, entrants)
+                : ReadoutSimulation.CreateSamples(_courses, _classes, entrants, Random.Shared);
             var total = pending.Count;
             var first = pending.Dequeue();
             var (runId, readoutId) = _store.StartReadoutSimulation(competition.Id,
@@ -86,6 +88,13 @@ public partial class MainWindow
             ShowSection(Section.Readouts);
             RefreshJournal(competition.Id, readoutId);
         });
+    }
+
+    private Queue<SimulationSample> CreateTeamSimulationSamples(Competition competition, IReadOnlyList<ParticipantRow> entrants)
+    {
+        var start = TeamRogaineResults.ResolveStart(competition.Date, _store.GetTeamRogaineStart(competition.Id))
+            ?? throw new RegistrationException("Задайте спільний старт у розділі «Команди» перед симуляцією.");
+        return ReadoutSimulation.CreateTeamSamples(_store.GetRogaineTeams(competition.Id), _classes, _courses, entrants, start);
     }
 
     private void SimulationTick(object? sender, EventArgs e)
@@ -202,7 +211,7 @@ public partial class MainWindow
         var running = _simulation.HasValue && _readoutSimulationTimer.IsEnabled;
         var paused = _simulation.HasValue && !running;
         var startOrResumeHeader = paused ? "Продовжити симуляцію" : "Запустити симуляцію";
-        var canStart = _event?.IsTeamRogaine == false && !_simulationReadoutAvailability.HasReadouts && !_simulation.HasValue;
+        var canStart = _event is not null && !_simulationReadoutAvailability.HasReadouts && !_simulation.HasValue;
         StartOrResumeSimulationMenu.Header = startOrResumeHeader;
         StartOrResumeSimulationMenu.IsEnabled = paused || canStart;
         StopSimulationMenu.IsEnabled = running;

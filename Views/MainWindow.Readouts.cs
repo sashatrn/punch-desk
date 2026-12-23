@@ -39,6 +39,7 @@ public partial class MainWindow
     private void ResetReadouts(bool hasReadouts = false, bool hasSimulatedReadouts = false)
     {
         _readouts = [];
+        ClearTeamJournal();
         _simulationReadoutAvailability = (hasReadouts, hasSimulatedReadouts);
         EndReadoutSimulation();
         ReadoutSearch.Clear();
@@ -54,7 +55,10 @@ public partial class MainWindow
         _readouts = _store.GetReadouts(eventId, includeDeleted: true);
         _simulationReadoutAvailability = (_readouts.Count > 0, _readouts.Any(readout => readout.SimulationRunId.HasValue));
         if (ReadoutsPage.IsVisible)
+        {
+            RefreshTeamJournal(eventId);
             ApplyReadoutFilters(select);
+        }
         UpdateSimulationControls();
     }
 
@@ -68,7 +72,9 @@ public partial class MainWindow
         var rows = _readouts
             .Where(readout => showDeleted || !readout.IsDeleted)
             .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
-            .Select(readout => new ReadoutListRow(readout, readout.CourseId is long id ? timeCutoffs.GetValueOrDefault(id) : null))
+            .Select(readout => new ReadoutListRow(readout,
+                _event?.IsTeamRogaine != true && readout.CourseId is long id ? timeCutoffs.GetValueOrDefault(id) : null,
+                FindJournalTeam(readout)))
             .Where(row => MatchesParticipantSearch(terms, row.Readout.ParticipantName, chip: row.ChipLabel))
             .ToArray();
 
@@ -115,10 +121,12 @@ public partial class MainWindow
         if (row is null)
         {
             ShowEmptyJournalDetails();
+            ShowTeamForJournalRow(null);
             return;
         }
 
-        DisplayReadout(JournalReadoutDetails, row.Readout);
+        if (!ShowTeamForJournalRow(row))
+            DisplayReadout(JournalReadoutDetails, row.Readout);
         PrintJournalSplitsButton.IsVisible = row.Readout is { ParticipantId: not null, IsDeleted: false };
         SwapReadoutChipsButton.IsVisible = CurrentReadoutOwner(_participants, row.Readout) is not null
             && _participants.Any(participant => participant.Id != row.Readout.ParticipantId && EventStore.ParseChip(participant.Chip).HasValue);
@@ -339,7 +347,7 @@ public partial class MainWindow
             var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
             var course = _courses.FirstOrDefault(course => course.Id == readout.CourseId);
             var points = competition.Rogaine is null ? null : _store.GetRogainePoints(competition.Id);
-            details.ShowReadout(readout, punches, course, competition.Rogaine, points);
+            details.ShowReadout(readout, punches, course, competition.Rogaine, points, teamMode: competition.IsTeamRogaine);
         }
         catch (SqliteException error)
         {
@@ -351,13 +359,15 @@ public partial class MainWindow
     private static string ParticipantName(ParticipantRow participant) => $"{participant.FamilyName} {participant.GivenName}";
 }
 
-internal sealed class ReadoutListRow(CardReadout readout, TimeSpan? timeCutoff = null)
+internal sealed class ReadoutListRow(CardReadout readout, TimeSpan? timeCutoff = null, TeamJournalProgress? team = null)
 {
     public CardReadout Readout { get; } = readout;
     public string ReceivedLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM HH:mm:ss", CultureInfo.InvariantCulture);
     public string ChipLabel => Readout.Chip.ToString(CultureInfo.InvariantCulture);
     public string SourceLabel => Readout.SimulationRunId.HasValue ? "Тестове" : "Реальне";
     public string ParticipantLabel => Readout.ParticipantName ?? "Без учасника";
+    public TeamJournalProgress? Team { get; } = team;
+    public string? TeamProgressLabel => Team?.Label;
     public string? DisqualificationLabel => Readout is { ParticipantId: not null, CourseId: not null }
         && Readout.Finish - Readout.Start > timeCutoff
         ? IndividualResultsReport.StatusLabel(ReadoutStatus.Disqualified) : null;
