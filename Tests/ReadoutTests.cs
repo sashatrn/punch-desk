@@ -287,7 +287,9 @@ public sealed class ReadoutTests : IDisposable
             Assert.True(Field<TextBlock>(window, "ReadoutsEmpty").IsVisible);
             Assert.Equal(readoutId, Assert.Single(store.GetReadouts(competition, participant.Id)).Id);
             onlyUnlinked.IsChecked = false;
-            search.Text = "коваль";
+            search.Text = "ІРИНА  коваль";
+            Assert.Equal(readoutId, Assert.IsType<ReadoutListRow>(Field<DataGrid>(window, "ReadoutsGrid").SelectedItem).Readout.Id);
+            search.Text = "коваль  00002";
             await FlushUi();
             Assert.Equal("Помилки на дистанції", Field<TextBlock>(details, "OverallStatus").Text);
             Assert.Contains("Пропущено КП 42", Field<TextBlock>(details, "ReadoutIssues").Text);

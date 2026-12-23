@@ -568,6 +568,7 @@ public sealed class RegistrationTests : IDisposable
         var race = CreateRace(store, "Тренування");
         var registered = Row("Ж21", "8123456");
         registered.FamilyName = "Коваль";
+        registered.GivenName = "Олена";
         var unassigned = Row("Ж21", "");
         unassigned.FamilyName = "Коваленко";
         store.AddParticipants(race, [registered, unassigned]);
@@ -580,6 +581,11 @@ public sealed class RegistrationTests : IDisposable
             var grid = Field<DataGrid>(window, "ParticipantsGrid");
             search.Text = "123456";
             await FlushUi();
+            Assert.Equal("Коваль", Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource)).FamilyName);
+
+            search.Text = "ОЛЕНА  коваль";
+            Assert.Equal("Коваль", Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource)).FamilyName);
+            search.Text = "8123 олена";
             Assert.Equal("Коваль", Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource)).FamilyName);
 
             search.Text = "КОВАЛ";

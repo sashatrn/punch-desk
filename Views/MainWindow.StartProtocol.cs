@@ -44,11 +44,11 @@ public partial class MainWindow
         StartProtocolGrid.CancelEdit(DataGridEditingUnit.Row);
         ShowStartTimeError(null);
 
-        var terms = StartProtocolSearch.Text?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var terms = SearchTerms(StartProtocolSearch.Text);
         var withoutTime = WithoutStartTime.IsChecked == true;
         var visible = _startProtocolEntries
             .Where(entry => (!withoutTime || !entry.Time.HasValue) &&
-                terms.All(term => entry.Participant.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                MatchesParticipantSearch(terms, entry.Participant))
             .OrderBy(entry => !entry.Time.HasValue).ThenBy(entry => entry.Time)
             .ThenBy(entry => entry.Participant, StringComparer.CurrentCultureIgnoreCase).ToArray();
         StartProtocolGrid.ItemsSource = visible;

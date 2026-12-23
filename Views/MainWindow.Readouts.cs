@@ -59,15 +59,14 @@ public partial class MainWindow
     private void ApplyReadoutFilters(long? select = null)
     {
         var selectedId = select ?? (ReadoutsGrid.SelectedItem as ReadoutListRow)?.Readout.Id;
-        var query = ReadoutSearch.Text?.Trim() ?? "";
+        var terms = SearchTerms(ReadoutSearch.Text);
         var onlyUnlinked = UnlinkedReadoutsOnly.IsChecked == true;
         var showDeleted = ShowDeletedReadouts.IsChecked == true;
         var rows = _readouts
             .Where(readout => showDeleted || !readout.IsDeleted)
             .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
             .Select(readout => new ReadoutListRow(readout))
-            .Where(row => query.Length == 0 || row.ChipLabel.Contains(query, StringComparison.Ordinal)
-                || row.Readout.ParticipantName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)
+            .Where(row => MatchesParticipantSearch(terms, row.Readout.ParticipantName, chip: row.ChipLabel))
             .ToArray();
 
         ReadoutsGrid.ItemsSource = rows;

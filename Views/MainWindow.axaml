@@ -240,7 +240,7 @@
               <Button x:Name="AddParticipantButton" Classes="primary" Content="Додати учасника" Click="CreateParticipant" />
               <Button x:Name="EditParticipantButton" Grid.Column="1" Content="Редагувати…" Click="EditParticipant" IsEnabled="False" />
               <Button x:Name="PasteButton" Grid.Column="2" Content="Вставити з Excel…" Click="PasteParticipants" />
-              <TextBox x:Name="ParticipantSearch" Grid.Column="3" Classes="form-control" PlaceholderText="Прізвище або № чипа"
+              <TextBox x:Name="ParticipantSearch" Grid.Column="3" Classes="form-control" PlaceholderText="Ім’я, прізвище або № чипа"
                        AutomationProperties.Name="Пошук учасників" />
               <CheckBox x:Name="WithoutChip" Grid.Column="4" Content="Без чипа" />
             </Grid>
@@ -319,7 +319,7 @@
               </StackPanel>
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-              <TextBox x:Name="ReadoutSearch" Classes="form-control" PlaceholderText="Прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
+              <TextBox x:Name="ReadoutSearch" Classes="form-control" PlaceholderText="Ім’я, прізвище або № чипа" AutomationProperties.Name="Пошук зчитувань" />
               <CheckBox x:Name="UnlinkedReadoutsOnly" Grid.Column="1" Content="Без учасника" />
               <CheckBox x:Name="ShowDeletedReadouts" Grid.Column="2" Content="Показувати видалені" />
             </Grid>

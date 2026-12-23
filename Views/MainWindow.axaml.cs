@@ -295,14 +295,16 @@ public partial class MainWindow : Window
 
     private void ApplyParticipantFilters(long? select = null)
     {
-        var query = ParticipantSearch.Text?.Trim() ?? "";
+        var terms = SearchTerms(ParticipantSearch.Text);
         var withoutChip = WithoutChip.IsChecked == true;
-        var visible = _participants.Where(row => MatchesParticipant(row, query, withoutChip)).ToArray();
+        var visible = _participants.Where(row =>
+            (!withoutChip || string.IsNullOrWhiteSpace(row.Chip)) &&
+            MatchesParticipantSearch(terms, row.FamilyName, row.GivenName, row.Chip)).ToArray();
         var selectedId = select ?? (ParticipantsGrid.SelectedItem as ParticipantRow)?.Id;
         ParticipantsGrid.ItemsSource = visible;
         if (visible.FirstOrDefault(participant => participant.Id == selectedId) is { } selected)
             ParticipantsGrid.SelectedItem = selected;
-        ParticipantCount.Text = query.Length > 0 || withoutChip
+        ParticipantCount.Text = terms.Length > 0 || withoutChip
             ? $"Показано {visible.Length} з {_participants.Count}" : $"Учасників: {_participants.Count}";
     }
 
@@ -329,10 +331,21 @@ public partial class MainWindow : Window
         return descending ? leftChip.HasValue.CompareTo(rightChip.HasValue) : rightChip.HasValue.CompareTo(leftChip.HasValue);
     }
 
-    private static bool MatchesParticipant(ParticipantRow row, string query, bool withoutChip) =>
-        (!withoutChip || string.IsNullOrWhiteSpace(row.Chip))
-        && (query.Length == 0 || row.FamilyName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
-            || row.Chip?.Contains(query, StringComparison.Ordinal) == true);
+    private static string[] SearchTerms(string? query) =>
+        query?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    private static bool MatchesParticipantSearch(string[] terms, string? name, string? givenName = null, string? chip = null)
+    {
+        foreach (var term in terms)
+        {
+            if (name?.Contains(term, StringComparison.OrdinalIgnoreCase) != true &&
+                givenName?.Contains(term, StringComparison.OrdinalIgnoreCase) != true &&
+                chip?.Contains(term, StringComparison.Ordinal) != true)
+                return false;
+        }
+
+        return true;
+    }
 
     private async void CreateCompetition(object? sender, RoutedEventArgs e) => await CreateCompetitionAsync();
 
