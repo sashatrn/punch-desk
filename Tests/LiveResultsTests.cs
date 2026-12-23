@@ -384,7 +384,7 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal("Понад ліміт", rows[5].GetProperty("status").GetString());
         Assert.Equal("Неповна зчитка", rows[6].GetProperty("status").GetString());
         Assert.Equal("55:01", rows[7].GetProperty("time").GetString());
-        Assert.Equal("Перевищеня часу", rows[7].GetProperty("status").GetString());
+        Assert.Equal("Перевищення часу", rows[7].GetProperty("status").GetString());
         AssertPdfMatches(rows);
 
         store.SetRogaineSettings(race, new RogaineSettings(rules with { PenaltyPerMinute = 20, MaxOvertimeMinutes = 11 }, points));
@@ -452,8 +452,8 @@ public sealed class LiveResultsTests : IDisposable
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             var journal = window.FindControl<DataGrid>("ReadoutsGrid")!;
             var details = window.FindControl<ReadoutDetails>("JournalReadoutDetails")!;
-            Assert.Equal("Перевищеня часу", Assert.IsType<ReadoutListRow>(journal.SelectedItem).DisqualificationLabel);
-            Assert.Equal("Перевищеня часу", details.FindControl<TextBlock>("OverallStatus")!.Text);
+            Assert.Equal("Перевищення часу", Assert.IsType<ReadoutListRow>(journal.SelectedItem).DisqualificationLabel);
+            Assert.Equal("Перевищення часу", details.FindControl<TextBlock>("OverallStatus")!.Text);
             Assert.Equal("1:10:01", details.FindControl<TextBlock>("ElapsedTime")!.Text);
             OpenScoringDialog(window, "Правила рогейну…");
             var dialog = Assert.Single(window.OwnedWindows.OfType<RogaineRulesDialog>());

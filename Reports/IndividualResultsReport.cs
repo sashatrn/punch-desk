@@ -59,7 +59,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
         ReadoutStatus.CourseError => "Помилки на дистанції",
         ReadoutStatus.Incomplete => "Неповна зчитка",
         ReadoutStatus.InvalidTime => "Некоректний час",
-        ReadoutStatus.Disqualified => "Перевищеня часу",
+        ReadoutStatus.Disqualified => "Перевищення часу",
         _ => "Потребує перевірки"
     };
 
