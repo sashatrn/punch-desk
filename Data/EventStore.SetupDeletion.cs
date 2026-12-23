@@ -11,13 +11,16 @@ public sealed partial class EventStore
     internal ClassRemoval GetClassRemoval(long eventId, long classId)
     {
         using var connection = Open();
-        return ReadClassRemoval(connection, null, eventId, classId);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        EnsureClassHasNoRogaineTeams(connection, transaction, eventId, classId);
+        return ReadClassRemoval(connection, transaction, eventId, classId);
     }
 
     internal void DeleteClass(long eventId, ClassRemoval expected, RaceClass? destination)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        EnsureClassHasNoRogaineTeams(connection, transaction, eventId, expected.Group.Id);
         var current = ReadClassRemoval(connection, transaction, eventId, expected.Group.Id);
         if (current != expected)
             throw new RegistrationException("Дані групи змінилися. Відкрийте видалення ще раз.");
@@ -56,6 +59,16 @@ public sealed partial class EventStore
         delete.ExecuteNonQuery();
         transaction.Commit();
         NotifyResultsChanged(eventId);
+    }
+
+    private static void EnsureClassHasNoRogaineTeams(SqliteConnection connection, SqliteTransaction transaction, long eventId, long classId)
+    {
+        using var command = Command(connection, """
+            SELECT 1 FROM rogaine_teams WHERE competition_id = $event AND class_id = $class LIMIT 1
+            """, ("$event", eventId), ("$class", classId));
+        command.Transaction = transaction;
+        if (command.ExecuteScalar() is 1L)
+            throw new RegistrationException("Перед видаленням групи призначте її командам іншу групу.");
     }
 
     internal CourseRemoval GetCourseRemoval(long eventId, long courseId)

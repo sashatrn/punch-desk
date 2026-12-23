@@ -95,7 +95,7 @@ public sealed partial class EventStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: true);
-        if (ReadResultsCompetition(connection, transaction, eventId) is not { } competition)
+        if (ReadResultsCompetition(connection, transaction, eventId) is not { IsTeamRogaine: false } competition)
             return null;
 
         var stageId = GetStageId(connection, transaction, eventId);

@@ -67,7 +67,7 @@ public partial class MainWindow
 
     private void StartReadoutSimulation()
     {
-        if (_event is not { } competition || _simulation.HasValue)
+        if (_event is not { IsTeamRogaine: false } competition || _simulation.HasValue)
             return;
 
         Run(() =>
@@ -202,7 +202,7 @@ public partial class MainWindow
         var running = _simulation.HasValue && _readoutSimulationTimer.IsEnabled;
         var paused = _simulation.HasValue && !running;
         var startOrResumeHeader = paused ? "Продовжити симуляцію" : "Запустити симуляцію";
-        var canStart = _event is not null && !_simulationReadoutAvailability.HasReadouts && !_simulation.HasValue;
+        var canStart = _event?.IsTeamRogaine == false && !_simulationReadoutAvailability.HasReadouts && !_simulation.HasValue;
         StartOrResumeSimulationMenu.Header = startOrResumeHeader;
         StartOrResumeSimulationMenu.IsEnabled = paused || canStart;
         StopSimulationMenu.IsEnabled = running;

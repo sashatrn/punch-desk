@@ -141,6 +141,13 @@
                 <TextBlock Classes="nav-label" Text="Учасники" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="TeamRogaineNav" Classes="nav" Click="ShowRogaineTeams" IsVisible="False"
+                    AutomationProperties.Name="Команди" ToolTip.Tip="Команди">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Path Classes="nav-icon" Data="M 6,8 A 2.5,2.5 0 1 1 6,3 A 2.5,2.5 0 1 1 6,8 M 1,16 V 14 C 1,9 11,9 11,14 V 16 Z M 12,3 A 2.5,2.5 0 0 1 12,8 M 13,10 C 16,10 17,12 17,14 V 16 H 14" />
+                <TextBlock Classes="nav-label" Text="Команди" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="ClubsNav" Classes="nav" Click="ShowClubs"
                     AutomationProperties.Name="Клуби" ToolTip.Tip="Клуби">
               <StackPanel Orientation="Horizontal" Spacing="10">
@@ -451,6 +458,47 @@
                 </DataGrid>
                 <TextBlock x:Name="ClassesEmpty" Classes="muted empty-state" IsVisible="False"
                            Text="Груп ще немає." />
+              </Grid>
+            </Border>
+          </Grid>
+
+          <Grid x:Name="TeamRogainePage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="heading" Text="Команди" VerticalAlignment="Center" />
+              <WrapPanel Grid.Column="1" ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
+                <Button x:Name="EditRogaineTeamButton" Content="Редагувати…" Click="EditRogaineTeam" IsEnabled="False" />
+                <Button x:Name="DeleteRogaineTeamButton" Content="Видалити…" Click="DeleteRogaineTeam" IsEnabled="False" />
+                <Button x:Name="AddRogaineTeamButton" Content="Додати команду…" Classes="primary" Click="AddRogaineTeam" />
+              </WrapPanel>
+            </Grid>
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Спільний старт" VerticalAlignment="Center" />
+              <TextBox x:Name="TeamRogaineStart" Classes="form-control" Width="125" PlaceholderText="ГГ:ХХ"
+                       AutomationProperties.Name="Спільний час старту" />
+              <Button x:Name="SaveTeamRogaineStartButton" Content="Зберегти старт" Click="SaveTeamRogaineStart" />
+              <TextBlock x:Name="TeamRogaineStartStatus" Classes="muted" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+            <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
+              <Grid>
+                <DataGrid x:Name="RogaineTeamsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          SelectionChanged="RogaineTeamSelectionChanged" HeadersVisibility="Column" AutomationProperties.Name="Таблиця команд">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="№" Binding="{Binding Number, DataType=data:RogaineTeam}" Width="60" />
+                    <DataGridTextColumn Header="Команда" Binding="{Binding Name, DataType=data:RogaineTeam}" Width="*" MinWidth="110" />
+                    <DataGridTextColumn Header="Група" Binding="{Binding ClassName, DataType=data:RogaineTeam}" Width="*" MinWidth="85" />
+                    <DataGridTextColumn Header="Дистанція" Binding="{Binding CourseName, DataType=data:RogaineTeam}" Width="*" MinWidth="85" />
+                    <DataGridTextColumn Header="Учасників" Binding="{Binding MemberCount, DataType=data:RogaineTeam}" Width="90" />
+                    <DataGridTemplateColumn Header="Склад" SortMemberPath="MemberNames" Width="2*" MinWidth="160">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="data:RogaineTeam">
+                          <TextBlock Text="{Binding MemberNames}" TextTrimming="CharacterEllipsis"
+                                     VerticalAlignment="Center" Margin="12,4" ToolTip.Tip="{Binding MemberNames}" />
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="RogaineTeamsEmpty" Classes="muted empty-state" TextWrapping="Wrap" IsHitTestVisible="False" />
               </Grid>
             </Border>
           </Grid>

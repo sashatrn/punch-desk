@@ -34,12 +34,15 @@ public partial class MainWindow
 
     private void UpdateResultsMenu(bool enabled)
     {
-        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = ResultScoringMenu.IsEnabled = enabled;
+        var standingsAvailable = enabled && _event?.IsTeamRogaine == false;
+        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = standingsAvailable;
+        ResultScoringMenu.IsEnabled = enabled;
         var scoringHeader = _event?.Rogaine is not null ? "Правила рогейну…" : "Нарахування балів…";
         ResultScoringMenu.Header = scoringHeader;
         if (_nativeResultsMenu is { } native)
         {
-            native.Open.IsEnabled = native.Export.IsEnabled = native.Scoring.IsEnabled = enabled;
+            native.Open.IsEnabled = native.Export.IsEnabled = standingsAvailable;
+            native.Scoring.IsEnabled = enabled;
             native.Scoring.Header = scoringHeader;
         }
         UpdateOverallResultsMenu(enabled);
@@ -57,7 +60,7 @@ public partial class MainWindow
 
     private Task OpenLiveResults() => ShowRegistrationDialog(async () =>
     {
-        if (_event is not { } competition)
+        if (_event is not { IsTeamRogaine: false } competition)
             return;
 
         try
@@ -97,7 +100,7 @@ public partial class MainWindow
 
     private Task SaveResultsPdf(bool overall = false) => ShowRegistrationDialog(async () =>
     {
-        if (_event is not { } competition || (overall && _stages.Count < 2))
+        if (_event is not { IsTeamRogaine: false } competition || (overall && _stages.Count < 2))
             return;
 
         var store = _store;

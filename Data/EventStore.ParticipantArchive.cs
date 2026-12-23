@@ -70,6 +70,14 @@ public sealed partial class EventStore
     private static ParticipantRemoval ReadParticipantRemoval(SqliteConnection connection, SqliteTransaction? transaction,
         long eventId, long participantId)
     {
+        using var membership = Command(connection, """
+            SELECT t.name FROM rogaine_team_members m JOIN rogaine_teams t ON t.id = m.team_id
+            WHERE m.competition_id = $event AND m.participant_id = $id
+            """, ("$event", eventId), ("$id", participantId));
+        membership.Transaction = transaction;
+        if (membership.ExecuteScalar() is string team)
+            throw new RegistrationException($"Спочатку вилучіть учасника зі складу команди «{team}».");
+
         using var command = Command(connection, """
             SELECT p.family_name || ' ' || p.given_name, p.chip,
                    (SELECT COUNT(*) FROM card_readouts r WHERE r.competition_id = $event AND r.participant_id = p.id),

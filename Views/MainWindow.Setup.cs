@@ -17,6 +17,7 @@ public partial class MainWindow
         BindEditor<ClassListRow>(ClassesGrid, row => OpenRaceClassDialog(row.Group));
         BindEditor<CourseListRow>(CoursesGrid, row => OpenCourseDialog(row.Course));
         BindEditor<Club>(ClubsGrid, EditClubAsync);
+        BindEditor<RogaineTeam>(RogaineTeamsGrid, EditRogaineTeamAsync);
         BindEditor<ControlPoint>(ControlPointsGrid, ShowControlPointDialog);
 
         static void BindEditor<TRow>(DataGrid grid, Func<TRow, Task> edit)

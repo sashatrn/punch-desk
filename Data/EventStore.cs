@@ -112,6 +112,7 @@ public sealed partial class EventStore
         InitializeStages(connection, transaction);
         InitializeOverallResults(connection, transaction);
         InitializeRogaine(connection, transaction);
+        InitializeTeamRogaine(connection, transaction);
         InitializeControlPoints(connection, transaction);
         transaction.Commit();
         UpgradeStageBindings(connection);
@@ -136,7 +137,8 @@ public sealed partial class EventStore
 
     private const string CompetitionColumns = """
         c.id, c.name, c.race_date, c.is_test, c.result_scoring, c.team_scoring,
-        rules.limit_minutes, rules.penalty_per_minute, rules.max_overtime_minutes
+        rules.limit_minutes, rules.penalty_per_minute, rules.max_overtime_minutes,
+        EXISTS (SELECT 1 FROM team_rogaine_settings team_rules WHERE team_rules.competition_id = c.id)
         """;
 
     public IReadOnlyList<Competition> GetCompetitions() => Read($"""
@@ -205,7 +207,8 @@ public sealed partial class EventStore
         IsTest = row.GetBoolean(3),
         Scoring = ReadScoring(row.GetString(4)),
         TeamScoring = ReadTeamScoring(row.GetString(5)),
-        Rogaine = row.IsDBNull(6) ? null : new RogaineRules(row.GetInt32(6), row.GetInt32(7), row.IsDBNull(8) ? null : row.GetInt32(8))
+        Rogaine = row.IsDBNull(6) ? null : new RogaineRules(row.GetInt32(6), row.GetInt32(7), row.IsDBNull(8) ? null : row.GetInt32(8)),
+        IsTeamRogaine = row.GetBoolean(9)
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
@@ -268,32 +271,32 @@ public sealed partial class EventStore
             IsChipRented = row.GetBoolean(6), ClubId = row.IsDBNull(7) ? null : row.GetInt64(7),
         }, ("$event", eventId), ("$archived", archived));
 
-    public long AddCompetition(string name, DateOnly date, bool isRogaine = false)
+    public long AddCompetition(string name, DateOnly date, bool isRogaine = false) =>
+        AddCompetition(name, date, isRogaine ? CompetitionFormat.Rogaine : CompetitionFormat.Classic);
+
+    public long AddTestCompetition(string name, DateOnly date, bool isRogaine = false) =>
+        AddCompetition(name, date, isRogaine ? CompetitionFormat.Rogaine : CompetitionFormat.Classic, isTest: true);
+
+    internal long AddCompetition(string name, DateOnly date, CompetitionFormat format, bool isTest = false)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        var eventId = InsertCompetition(connection, name, date, transaction, isRogaine: isRogaine);
-        transaction.Commit();
-        return eventId;
-    }
+        var eventId = InsertCompetition(connection, name, date, transaction, isTest, format);
+        if (isTest)
+        {
+            var courses = TestCompetitionData.Courses.ToDictionary(course => course.Name,
+                course => InsertCourse(connection, eventId, course.Name, ParseControls(course.Controls), transaction));
+            foreach (var group in TestCompetitionData.Groups)
+                InsertClass(connection, eventId, group.Name, courses[group.Course], transaction);
+            SaveParticipants(connection, transaction, eventId, TestCompetitionData.CreateParticipants(), update: false);
+        }
 
-    public long AddTestCompetition(string name, DateOnly date, bool isRogaine = false)
-    {
-        using var connection = Open();
-        using var transaction = connection.BeginTransaction();
-        var eventId = InsertCompetition(connection, name, date, transaction, isTest: true, isRogaine: isRogaine);
-        var courses = TestCompetitionData.Courses.ToDictionary(course => course.Name,
-            course => InsertCourse(connection, eventId, course.Name, ParseControls(course.Controls), transaction));
-        foreach (var group in TestCompetitionData.Groups)
-            InsertClass(connection, eventId, group.Name, courses[group.Course], transaction);
-
-        SaveParticipants(connection, transaction, eventId, TestCompetitionData.CreateParticipants(), update: false);
         transaction.Commit();
         return eventId;
     }
 
     private static long InsertCompetition(SqliteConnection connection, string name, DateOnly date,
-        SqliteTransaction transaction, bool isTest = false, bool isRogaine = false)
+        SqliteTransaction transaction, bool isTest, CompetitionFormat format)
     {
         name = Required(name, "Введіть назву змагання.");
         using var nextId = Command(connection, "UPDATE competition_id_sequence SET last_id = last_id + 1 WHERE id = 1 RETURNING last_id");
@@ -305,8 +308,10 @@ public sealed partial class EventStore
             """, ("$event", eventId), ("$name", name), ("$date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$isTest", isTest));
         command.Transaction = transaction;
         command.ExecuteNonQuery();
-        if (isRogaine)
+        if (format is CompetitionFormat.Rogaine or CompetitionFormat.TeamRogaine)
             InsertRogaineRules(connection, transaction, eventId);
+        if (format == CompetitionFormat.TeamRogaine)
+            InsertTeamRogaineSettings(connection, transaction, eventId);
         return eventId;
     }
 

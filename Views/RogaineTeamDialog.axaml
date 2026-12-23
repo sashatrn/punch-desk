@@ -1,0 +1,49 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:data="using:PunchDesk.Data" xmlns:views="using:PunchDesk.Views" x:Class="PunchDesk.Views.RogaineTeamDialog"
+        Width="590" Height="570" MinWidth="450" MinHeight="450" WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" RowSpacing="10">
+    <Grid ColumnDefinitions="110,*" ColumnSpacing="10">
+      <StackPanel Spacing="5">
+        <TextBlock Text="№ команди" />
+        <TextBox x:Name="TeamNumber" Classes="form-control" AutomationProperties.Name="Номер команди" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="5">
+        <TextBlock Text="Назва команди" />
+        <TextBox x:Name="TeamName" Classes="form-control" AutomationProperties.Name="Назва команди" />
+      </StackPanel>
+    </Grid>
+    <StackPanel Grid.Row="1" Spacing="5">
+      <TextBlock Text="Група" />
+      <ComboBox x:Name="TeamClass" Classes="form-control" HorizontalAlignment="Stretch" PlaceholderText="Виберіть групу"
+                AutomationProperties.Name="Група команди">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="data:RaceClass">
+            <TextBlock><Run Text="{Binding Name}" /><Run Text=" · " /><Run Text="{Binding CourseName}" /></TextBlock>
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </StackPanel>
+    <TextBox x:Name="MemberSearch" Grid.Row="2" Classes="form-control" PlaceholderText="Ім’я, прізвище, клуб або № чипа"
+             AutomationProperties.Name="Пошук учасників команди" />
+    <ListBox x:Name="MemberPicker" Grid.Row="3" AutomationProperties.Name="Доступні учасники">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="views:RogaineMemberChoice">
+          <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding Name}" />
+              <TextBlock Text="{Binding Details}" Classes="muted" />
+            </StackPanel>
+          </CheckBox>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock x:Name="MembersEmpty" Grid.Row="3" Text="Немає доступних учасників за цим запитом."
+               Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+    <TextBlock x:Name="SelectedMemberCount" Grid.Row="4" Classes="muted" AutomationProperties.LiveSetting="Polite" />
+    <TextBlock x:Name="Error" Grid.Row="5" Classes="error" IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button x:Name="SaveTeamButton" Content="Зберегти" Classes="primary" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </Grid>
+</Window>

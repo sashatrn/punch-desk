@@ -19,6 +19,7 @@
                 SelectedIndex="0" AutomationProperties.Name="Формат змагання">
         <ComboBoxItem Content="Індивідуальне орієнтування" />
         <ComboBoxItem Content="Рогейн" />
+        <ComboBoxItem Content="Командний рогейн" />
       </ComboBox>
     </StackPanel>
     <StackPanel Spacing="5">

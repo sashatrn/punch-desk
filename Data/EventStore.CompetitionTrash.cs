@@ -59,6 +59,7 @@ public sealed partial class EventStore
             throw new RegistrationException("Змагання вже немає в кошику.");
 
         using var delete = Command(connection, """
+            DELETE FROM team_rogaine_settings WHERE competition_id = $event;
             DELETE FROM card_readouts WHERE competition_id = $event;
             DELETE FROM participants WHERE competition_id = $event;
             DELETE FROM race_classes WHERE competition_id = $event;

@@ -5,12 +5,15 @@ using System.Text.Json;
 
 namespace PunchDesk.Data;
 
+internal enum CompetitionFormat { Classic, Rogaine, TeamRogaine }
+
 public sealed record Competition(long Id, string Name, DateOnly Date)
 {
     public bool IsTest { get; init; }
     public ResultScoring Scoring { get; init; }
     public TeamScoring TeamScoring { get; init; }
     internal RogaineRules? Rogaine { get; init; }
+    internal bool IsTeamRogaine { get; init; }
     public string DisplayName => IsTest ? $"{Name} (тестове)" : Name;
     public string DisplayDate => Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
 }

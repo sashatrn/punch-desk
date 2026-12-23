@@ -63,9 +63,14 @@ public partial class CompetitionDialog : Window
         {
             var name = NameInput.Text ?? "";
             var raceDate = DateOnly.FromDateTime(date);
-            var isRogaine = CompetitionFormat.SelectedIndex == 1;
+            var format = CompetitionFormat.SelectedIndex switch
+            {
+                1 => Data.CompetitionFormat.Rogaine,
+                2 => Data.CompetitionFormat.TeamRogaine,
+                _ => Data.CompetitionFormat.Classic
+            };
             Close(_competitionId is long race ? _store.AddStage(race, name, raceDate).Id
-                : _isTest ? _store.AddTestCompetition(name, raceDate, isRogaine) : _store.AddCompetition(name, raceDate, isRogaine));
+                : _store.AddCompetition(name, raceDate, format, _isTest));
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)
         {
