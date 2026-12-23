@@ -14,6 +14,13 @@
     </Grid>
     <TextBlock Classes="muted" TextWrapping="Wrap"
                Text="Штраф за кожну розпочату хвилину понад ліміт. Підсумок не нижче нуля. За рівності балів порівнюється час, округлений до секунд." />
+    <StackPanel Spacing="5">
+      <TextBlock Text="Максимальне перевищення ліміту, хв" />
+      <TextBox x:Name="MaxOvertime" Classes="form-control" Width="160" HorizontalAlignment="Left" PlaceholderText="Без обмеження"
+               AutomationProperties.Name="Максимальне перевищення ліміту, хв" />
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="Після цієї межі учасник дискваліфікований. 0 — одразу після ліміту. Порожнє поле — без обмеження." />
+    </StackPanel>
     <TextBlock Classes="section" Text="Бали за КП" />
     <TextBlock Classes="muted" TextWrapping="Wrap"
                Text="Кожен код зараховується один раз. Нові КП дають 1 бал, доки ви не зміните їхню вартість." />

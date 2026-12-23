@@ -79,8 +79,7 @@ internal static class IndividualResults
     private static IndividualResult Evaluate(ResultReadout readout, int? pointsForUnplaced, RogaineRules? rogaine,
         IReadOnlyDictionary<int, int>? pointsByCode)
     {
-        var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches,
-            freeOrder: rogaine is not null);
+        var assessment = ReadoutAssessment.Evaluate(true, readout.Course, readout.Start, readout.Finish, readout.Punches, rogaine);
         return new IndividualResult(readout.Name, readout.Club, assessment.Status, assessment.Elapsed, Points: pointsForUnplaced)
         {
             ParticipantId = readout.ParticipantId,

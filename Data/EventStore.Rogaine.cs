@@ -10,7 +10,8 @@ public sealed partial class EventStore
             CREATE TABLE IF NOT EXISTS rogaine_rules (
                 competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
                 limit_minutes INTEGER NOT NULL CHECK(limit_minutes BETWEEN 1 AND 10080),
-                penalty_per_minute INTEGER NOT NULL CHECK(penalty_per_minute BETWEEN 0 AND 100000)
+                penalty_per_minute INTEGER NOT NULL CHECK(penalty_per_minute BETWEEN 0 AND 100000),
+                max_overtime_minutes INTEGER CHECK(max_overtime_minutes BETWEEN 0 AND 10080)
             );
             CREATE TABLE IF NOT EXISTS rogaine_control_scores (
                 competition_id INTEGER NOT NULL REFERENCES rogaine_rules(competition_id) ON DELETE CASCADE,
@@ -21,14 +22,27 @@ public sealed partial class EventStore
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
+
+        using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('rogaine_rules') WHERE name = 'max_overtime_minutes'");
+        column.Transaction = transaction;
+        if (column.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, """
+                ALTER TABLE rogaine_rules ADD COLUMN max_overtime_minutes INTEGER CHECK(max_overtime_minutes BETWEEN 0 AND 10080)
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
     }
 
     private static void InsertRogaineRules(SqliteConnection connection, SqliteTransaction transaction, long eventId)
     {
         var defaults = new RogaineRules();
         using var command = Command(connection, """
-            INSERT INTO rogaine_rules(competition_id, limit_minutes, penalty_per_minute) VALUES ($event, $limit, $penalty)
-            """, ("$event", eventId), ("$limit", defaults.LimitMinutes), ("$penalty", defaults.PenaltyPerMinute));
+            INSERT INTO rogaine_rules(competition_id, limit_minutes, penalty_per_minute, max_overtime_minutes)
+            VALUES ($event, $limit, $penalty, $maximum)
+            """, ("$event", eventId), ("$limit", defaults.LimitMinutes), ("$penalty", defaults.PenaltyPerMinute),
+            ("$maximum", defaults.MaxOvertimeMinutes));
         command.Transaction = transaction;
         command.ExecuteNonQuery();
     }
@@ -60,16 +74,18 @@ public sealed partial class EventStore
     {
         var rules = settings.Rules;
         if (rules.LimitMinutes is < 1 or > RogaineRules.MaxLimitMinutes ||
+            rules.MaxOvertimeMinutes is < 0 or > RogaineRules.MaxLimitMinutes ||
             rules.PenaltyPerMinute is < 0 or > RogaineRules.MaxPoints ||
             settings.PointsByCode.Values.Any(points => points is < 0 or > RogaineRules.MaxPoints))
-            throw new RegistrationException("Перевірте ліміт часу, штраф і бали за КП.");
+            throw new RegistrationException("Перевірте ліміт часу, допустиме перевищення, штраф і бали за КП.");
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var update = Command(connection, """
-            UPDATE rogaine_rules SET limit_minutes = $limit, penalty_per_minute = $penalty
+            UPDATE rogaine_rules SET limit_minutes = $limit, penalty_per_minute = $penalty, max_overtime_minutes = $maximum
             WHERE competition_id = $event AND EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
-            """, ("$event", eventId), ("$limit", rules.LimitMinutes), ("$penalty", rules.PenaltyPerMinute));
+            """, ("$event", eventId), ("$limit", rules.LimitMinutes), ("$penalty", rules.PenaltyPerMinute),
+            ("$maximum", rules.MaxOvertimeMinutes));
         update.Transaction = transaction;
         if (update.ExecuteNonQuery() != 1)
             throw new RegistrationException("Рогейн уже недоступний.");

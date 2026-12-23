@@ -133,7 +133,10 @@ public sealed partial class EventStore
         }
     }
 
-    private const string CompetitionColumns = "c.id, c.name, c.race_date, c.is_test, c.result_scoring, c.team_scoring, rules.limit_minutes, rules.penalty_per_minute";
+    private const string CompetitionColumns = """
+        c.id, c.name, c.race_date, c.is_test, c.result_scoring, c.team_scoring,
+        rules.limit_minutes, rules.penalty_per_minute, rules.max_overtime_minutes
+        """;
 
     public IReadOnlyList<Competition> GetCompetitions() => Read($"""
         SELECT {CompetitionColumns} FROM competitions c LEFT JOIN rogaine_rules rules ON rules.competition_id = c.id
@@ -201,7 +204,7 @@ public sealed partial class EventStore
         IsTest = row.GetBoolean(3),
         Scoring = ReadScoring(row.GetString(4)),
         TeamScoring = ReadTeamScoring(row.GetString(5)),
-        Rogaine = row.IsDBNull(6) ? null : new RogaineRules(row.GetInt32(6), row.GetInt32(7))
+        Rogaine = row.IsDBNull(6) ? null : new RogaineRules(row.GetInt32(6), row.GetInt32(7), row.IsDBNull(8) ? null : row.GetInt32(8))
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(

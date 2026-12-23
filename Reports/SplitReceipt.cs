@@ -41,7 +41,7 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
         IReadOnlyList<ControlPoint>? controlPoints = null)
     {
         var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches,
-            freeOrder: competition.Rogaine is not null);
+            competition.Rogaine);
         var positions = (controlPoints ?? []).Where(point => point.Kind == "Control" && point.Code.HasValue)
             .GroupBy(point => point.Code!.Value)
             .ToDictionary(group => group.Key, group =>
@@ -80,6 +80,7 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
             ReadoutStatus.NoCourse => "Дистанцію не призначено",
             ReadoutStatus.Incomplete => "Неповна зчитка",
             ReadoutStatus.InvalidTime => "Некоректний час",
+            ReadoutStatus.Disqualified => IndividualResultsReport.StatusLabel(assessment.Status),
             _ => "Помилки на дистанції"
         };
         return new SplitReceipt(competition.DisplayName, readout.ParticipantName ?? $"Чип {readout.Chip}",

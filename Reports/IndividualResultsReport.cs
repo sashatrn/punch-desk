@@ -28,10 +28,14 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
     {
         ShowTeamResults = snapshot.Competition.Rogaine is null && snapshot.Competition.TeamScoring != TeamScoring.None,
         TeamGroups = snapshot.Competition.Rogaine is null ? TeamResults.Build(snapshot) : [],
-        RogaineRules = snapshot.Competition.Rogaine is { } rules
-            ? $"Рогейн · Ліміт {rules.LimitMinutes} хв · Штраф {rules.PenaltyPerMinute} за кожну розпочату хвилину понад ліміт"
-            : null
+        RogaineRules = snapshot.Competition.Rogaine is { } rules ? FormatRogaineRules(rules) : null
     };
+
+    private static string FormatRogaineRules(RogaineRules rules)
+    {
+        var description = $"Рогейн · Ліміт {rules.LimitMinutes} хв · Штраф {rules.PenaltyPerMinute} за кожну розпочату хвилину понад ліміт";
+        return rules.MaxOvertimeMinutes is int maximum ? $"{description} · Допустиме перевищення {maximum} хв" : description;
+    }
 
     private static Row FormatRow(IndividualResult result) => new(result.Place, result.Name, result.Club, result.Points,
         FormatDuration(result.Elapsed),
@@ -49,6 +53,7 @@ internal sealed record IndividualResultsReport(string Title, string Date, bool S
         ReadoutStatus.CourseError => "Помилки на дистанції",
         ReadoutStatus.Incomplete => "Неповна зчитка",
         ReadoutStatus.InvalidTime => "Некоректний час",
+        ReadoutStatus.Disqualified => "Дискваліфіковано",
         _ => "Потребує перевірки"
     };
 

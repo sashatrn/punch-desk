@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
@@ -63,10 +64,11 @@ public partial class MainWindow
         var terms = SearchTerms(ReadoutSearch.Text);
         var onlyUnlinked = UnlinkedReadoutsOnly.IsChecked == true;
         var showDeleted = ShowDeletedReadouts.IsChecked == true;
+        var rules = _event?.Rogaine;
         var rows = _readouts
             .Where(readout => showDeleted || !readout.IsDeleted)
             .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
-            .Select(readout => new ReadoutListRow(readout))
+            .Select(readout => new ReadoutListRow(readout, rules))
             .Where(row => MatchesParticipantSearch(terms, row.Readout.ParticipantName, chip: row.ChipLabel))
             .ToArray();
 
@@ -349,13 +351,16 @@ public partial class MainWindow
     private static string ParticipantName(ParticipantRow participant) => $"{participant.FamilyName} {participant.GivenName}";
 }
 
-internal sealed class ReadoutListRow(CardReadout readout)
+internal sealed class ReadoutListRow(CardReadout readout, RogaineRules? rules = null)
 {
     public CardReadout Readout { get; } = readout;
     public string ReceivedLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM HH:mm:ss", CultureInfo.InvariantCulture);
     public string ChipLabel => Readout.Chip.ToString(CultureInfo.InvariantCulture);
     public string SourceLabel => Readout.SimulationRunId.HasValue ? "Тестове" : "Реальне";
     public string ParticipantLabel => Readout.ParticipantName ?? "Без учасника";
+    public string? DisqualificationLabel => Readout is { ParticipantId: not null, CourseId: not null }
+        && rules?.ExceedsMaxOvertime(Readout.Finish - Readout.Start) == true
+        ? IndividualResultsReport.StatusLabel(ReadoutStatus.Disqualified) : null;
     public string ClassLabel => Readout.ClassName ?? "—";
     public int PunchCount => Readout.PunchCount;
     public string HistoryLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)

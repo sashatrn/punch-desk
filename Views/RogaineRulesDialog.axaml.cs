@@ -21,6 +21,7 @@ public partial class RogaineRulesDialog : Window
         InitializeComponent();
         Limit.Text = rules.LimitMinutes.ToString(CultureInfo.InvariantCulture);
         Penalty.Text = rules.PenaltyPerMinute.ToString(CultureInfo.InvariantCulture);
+        MaxOvertime.Text = rules.MaxOvertimeMinutes?.ToString(CultureInfo.InvariantCulture);
 
         foreach (var (code, points) in store.GetRogainePoints(eventId))
         {
@@ -41,7 +42,9 @@ public partial class RogaineRulesDialog : Window
         {
             var rules = new RogaineRules(
                 ReadNumber(Limit, 1, RogaineRules.MaxLimitMinutes, "Ліміт часу"),
-                ReadNumber(Penalty, 0, RogaineRules.MaxPoints, "Штраф"));
+                ReadNumber(Penalty, 0, RogaineRules.MaxPoints, "Штраф"),
+                string.IsNullOrWhiteSpace(MaxOvertime.Text) ? null
+                    : ReadNumber(MaxOvertime, 0, RogaineRules.MaxLimitMinutes, "Максимальне перевищення ліміту"));
             var points = _inputs.ToDictionary(item => item.Key,
                 item => ReadNumber(item.Value, 0, RogaineRules.MaxPoints, $"Бали за КП {item.Key}"));
             _store.SetRogaineSettings(_eventId, new RogaineSettings(rules, points));

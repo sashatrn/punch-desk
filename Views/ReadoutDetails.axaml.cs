@@ -28,7 +28,7 @@ public partial class ReadoutDetails : UserControl
         RogaineRules? rules = null, IReadOnlyDictionary<int, int>? pointsByCode = null)
     {
         var freeOrder = rules is not null;
-        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches, freeOrder);
+        var assessment = ReadoutAssessment.Evaluate(readout.ParticipantId.HasValue, course, readout.Start, readout.Finish, punches, rules);
         var rows = assessment.Comparison;
         var issues = new List<string>();
         if (readout.Start is null)
@@ -49,6 +49,8 @@ public partial class ReadoutDetails : UserControl
             issues.Add($"Пропущено КП {string.Join(", ", missing)}");
         if (outOfOrder.Length > 0)
             issues.Add($"Поза порядком КП {string.Join(", ", outOfOrder)}");
+        if (assessment.Status == ReadoutStatus.Disqualified)
+            issues.Add($"Допустиме перевищення ліміту — {rules!.MaxOvertimeMinutes} хв");
 
         var status = assessment.Status switch
         {
@@ -57,6 +59,7 @@ public partial class ReadoutDetails : UserControl
             ReadoutStatus.Incomplete => "Неповна зчитка",
             ReadoutStatus.InvalidTime => "Перевірте час старту й фінішу",
             ReadoutStatus.CourseError => "Помилки на дистанції",
+            ReadoutStatus.Disqualified => IndividualResultsReport.StatusLabel(assessment.Status),
             _ when score?.Overdue > TimeSpan.Zero => "Понад ліміт",
             _ => "Дистанцію пройдено"
         };

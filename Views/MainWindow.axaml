@@ -371,7 +371,17 @@
                           </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                       </DataGridTemplateColumn>
-                      <DataGridTextColumn ColumnKey="participant" Header="Учасник" Width="136" MinWidth="124" Binding="{Binding ParticipantLabel, DataType=views:ReadoutListRow}" />
+                      <DataGridTemplateColumn ColumnKey="participant" Header="Учасник" Width="136" MinWidth="124">
+                        <DataGridTemplateColumn.CellTemplate>
+                          <DataTemplate x:DataType="views:ReadoutListRow">
+                            <StackPanel Margin="4,2" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding ParticipantLabel}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding DisqualificationLabel}" IsVisible="{Binding DisqualificationLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                         Classes="error" FontSize="12" TextWrapping="Wrap" />
+                            </StackPanel>
+                          </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                      </DataGridTemplateColumn>
                       <DataGridTextColumn ColumnKey="group" Header="Група" Width="92" Binding="{Binding ClassLabel, DataType=views:ReadoutListRow}" />
                       <DataGridTextColumn ColumnKey="punch-count" Header="КП" Width="50" Binding="{Binding PunchCount, DataType=views:ReadoutListRow}" />
                     </DataGrid.Columns>

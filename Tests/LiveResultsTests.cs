@@ -324,11 +324,11 @@ public sealed class LiveResultsTests : IDisposable
         var race = store.AddCompetition("Тестовий рогейн", RaceDate, isRogaine: true);
         var course = store.AddCourse(race, "КП рогейну", "31 42");
         store.AddClass(race, "Відкрита", course);
-        store.AddParticipants(race, Enumerable.Range(101, 6).Select(chip => new ParticipantRow
+        store.AddParticipants(race, Enumerable.Range(101, 8).Select(chip => new ParticipantRow
         {
             FamilyName = $"Учасник {chip}", GivenName = "Тест", Chip = chip.ToString(), ClassName = "Відкрита"
         }).ToArray());
-        var rules = new RogaineRules(60, 3);
+        var rules = new RogaineRules(60, 3, MaxOvertimeMinutes: 10);
         var points = new Dictionary<int, int> { [31] = 10, [42] = 20 };
         store.SetRogaineSettings(race, new RogaineSettings(rules, points));
         store.RememberCompetition(race);
@@ -350,6 +350,7 @@ public sealed class LiveResultsTests : IDisposable
         var empty = await NextStandings(updates);
         Assert.Empty(empty.GetProperty("groups").EnumerateArray());
         Assert.Contains("Ліміт 60 хв", empty.GetProperty("rogaineRules").GetString());
+        Assert.Contains("Допустиме перевищення 10 хв", empty.GetProperty("rogaineRules").GetString());
 
         var full = Simulate(101, 0);
         Assert.Equal([42, 31], full.Punches.Select(punch => punch.Code));
@@ -362,27 +363,33 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal([42, 31, 42], repeated.Punches.Select(punch => punch.Code));
         var unexpected = Simulate(104, 3);
         Assert.Equal(3, unexpected.Punches.Count);
-        foreach (var input in new[] { Simulate(102, 1), repeated, unexpected, Simulate(105, 4), Simulate(106, 6) })
+        foreach (var input in new[] { Simulate(102, 1), repeated, unexpected, Simulate(105, 4), Simulate(106, 8), Simulate(107, 6), Simulate(108, 7) })
         {
             store.AddSimulatedReadout(race, run, input);
             live = await NextStandings(updates);
         }
 
         var rows = live.GetProperty("groups")[0].GetProperty("rows");
-        Assert.Equal([1, 1, 3, 4, 5, null], rows.EnumerateArray().Select(row => Number(row, "place")));
-        Assert.Equal([30, 30, 30, 30, 20, null], rows.EnumerateArray().Select(row => Number(row, "collected")));
-        Assert.Equal([0, 0, 3, 6, 0, null], rows.EnumerateArray().Select(row => Number(row, "penalty")));
-        Assert.Equal([30, 30, 27, 24, 20, null], rows.EnumerateArray().Select(row => Number(row, "net")));
+        Assert.Equal([1, 1, 3, 4, 5, 6, null, null], rows.EnumerateArray().Select(row => Number(row, "place")));
+        Assert.Equal([30, 30, 30, 30, 20, 30, null, null], rows.EnumerateArray().Select(row => Number(row, "collected")));
+        Assert.Equal([0, 0, 3, 6, 0, 30, null, null], rows.EnumerateArray().Select(row => Number(row, "penalty")));
+        Assert.Equal([30, 30, 27, 24, 20, 0, null, null], rows.EnumerateArray().Select(row => Number(row, "net")));
         Assert.Equal("OK", rows[4].GetProperty("status").GetString());
-        Assert.Equal("Неповна зчитка", rows[5].GetProperty("status").GetString());
+        Assert.Equal("1:10:00", rows[5].GetProperty("time").GetString());
+        Assert.Equal("Понад ліміт", rows[5].GetProperty("status").GetString());
+        Assert.Equal("Неповна зчитка", rows[6].GetProperty("status").GetString());
+        Assert.Equal("1:10:01", rows[7].GetProperty("time").GetString());
+        Assert.Equal("Дискваліфіковано", rows[7].GetProperty("status").GetString());
         AssertPdfMatches(rows);
 
-        store.SetRogaineSettings(race, new RogaineSettings(rules with { PenaltyPerMinute = 20 }, points));
+        store.SetRogaineSettings(race, new RogaineSettings(rules with { PenaltyPerMinute = 20, MaxOvertimeMinutes = 11 }, points));
         var changed = (await NextStandings(updates)).GetProperty("groups")[0].GetProperty("rows");
-        Assert.Equal([30, 30, 20, 10, 0, null], changed.EnumerateArray().Select(row => Number(row, "net")));
+        Assert.Equal([30, 30, 20, 10, 0, 0, 0, null], changed.EnumerateArray().Select(row => Number(row, "net")));
+        Assert.Equal(7, Number(changed[6], "place"));
+        Assert.Equal("1:10:01", changed[6].GetProperty("time").GetString());
         AssertPdfMatches(changed);
 
-        Assert.Equal(6, store.RollbackSimulatedReadouts(race));
+        Assert.Equal(8, store.RollbackSimulatedReadouts(race));
         Assert.Empty((await NextStandings(updates)).GetProperty("groups").EnumerateArray());
 
         CardReadoutInput Simulate(int chip, int sequence) => new SimulationSample(chip, [31, 42])
@@ -415,26 +422,42 @@ public sealed class LiveResultsTests : IDisposable
     {
         var store = new EventStore(DatabasePath);
         var competition = store.AddCompetition("Рогейн", RaceDate, isRogaine: true);
-        store.AddCourse(competition, "Дистанція", "31 42");
+        var course = store.AddCourse(competition, "Дистанція", "31 42");
+        store.AddClass(competition, "Відкрита", course);
+        store.AddParticipants(competition, [new() { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Відкрита", Chip = "101" }]);
+        var rules = Assert.Single(store.GetCompetitions()).Rogaine!;
+        store.StartReadoutSimulation(competition, new SimulationSample(101, [31, 42]).CreateReadout(Start, 7, rules));
         var window = new MainWindow(store);
         window.Show();
         try
         {
             Assert.Equal("Правила рогейну…", window.FindControl<MenuItem>("ResultScoringMenu")!.Header);
             Assert.False(window.FindControl<MenuItem>("AddStageMenu")!.IsEnabled);
+            window.FindControl<Button>("ReadoutsNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var journal = window.FindControl<DataGrid>("ReadoutsGrid")!;
+            var details = window.FindControl<ReadoutDetails>("JournalReadoutDetails")!;
+            Assert.Equal("Дискваліфіковано", Assert.IsType<ReadoutListRow>(journal.SelectedItem).DisqualificationLabel);
+            Assert.Equal("Дискваліфіковано", details.FindControl<TextBlock>("OverallStatus")!.Text);
+            Assert.Equal("1:10:01", details.FindControl<TextBlock>("ElapsedTime")!.Text);
             OpenScoringDialog(window, "Правила рогейну…");
             var dialog = Assert.Single(window.OwnedWindows.OfType<RogaineRulesDialog>());
             dialog.FindControl<TextBox>("Limit")!.Text = "90";
             dialog.FindControl<TextBox>("Penalty")!.Text = "2";
+            var maxOvertime = dialog.FindControl<TextBox>("MaxOvertime")!;
+            Assert.Equal("10", maxOvertime.Text);
+            maxOvertime.Text = "0";
             var scores = dialog.FindControl<StackPanel>("PointInputs")!.Children.OfType<Grid>().ToArray();
             Assert.Equal(2, scores.Length);
             Assert.Single(scores[0].Children.OfType<TextBox>()).Text = "15";
             var save = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.IsDefault);
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Assert.Equal(new RogaineRules(90, 2), Assert.Single(store.GetCompetitions()).Rogaine);
+            Assert.Equal(new RogaineRules(90, 2, MaxOvertimeMinutes: 0), Assert.Single(store.GetCompetitions()).Rogaine);
             Assert.Equal(15, store.GetRogainePoints(competition)[31]);
             Assert.Equal(1, store.GetRogainePoints(competition)[42]);
+            Assert.Null(Assert.IsType<ReadoutListRow>(journal.SelectedItem).DisqualificationLabel);
+            Assert.Equal("Дистанцію пройдено", details.FindControl<TextBlock>("OverallStatus")!.Text);
         }
         finally
         {
@@ -456,6 +479,42 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal(1, score.Collected);
         Assert.Equal(expectedPenalty, score.Penalty);
         Assert.Equal(expectedPenalty == 0 ? 1 : 0, score.Net);
+    }
+
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(0, 1, true)]
+    [InlineData(10, 600000, false)]
+    [InlineData(10, 600001, true)]
+    [InlineData(null, 600001, false)]
+    public void RogaineChecksDisqualificationBeforeRoundingTheTime(int? maximum, int lateMilliseconds, bool disqualified)
+    {
+        var rules = new RogaineRules(MaxOvertimeMinutes: maximum);
+        var finish = Start.AddHours(1).AddMilliseconds(lateMilliseconds);
+        var course = new Course(1, "КП", "31 42");
+        Assert.Equal(disqualified ? ReadoutStatus.Disqualified : ReadoutStatus.Ok,
+            ReadoutAssessment.Evaluate(true, course, Start, finish, [], rules).Status);
+        Assert.Equal(ReadoutStatus.Incomplete, ReadoutAssessment.Evaluate(true, course, null, finish, [], rules).Status);
+    }
+
+    [Fact]
+    public void RogaineMigratesExistingRulesWithoutApplyingAnOvertimeCapRetroactively()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = store.AddCompetition("Рогейн", RaceDate, isRogaine: true);
+        store.SetRogaineSettings(race, new RogaineSettings(new RogaineRules(90, 3), new Dictionary<int, int>()));
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE rogaine_rules DROP COLUMN max_overtime_minutes";
+            command.ExecuteNonQuery();
+        }
+
+        store = new EventStore(DatabasePath);
+        Assert.Equal(new RogaineRules(90, 3, MaxOvertimeMinutes: null), Assert.Single(store.GetCompetitions()).Rogaine);
+        var second = store.AddCompetition("Новий рогейн", RaceDate, isRogaine: true);
+        Assert.Equal(10, store.GetCompetitions().Single(item => item.Id == second).Rogaine!.MaxOvertimeMinutes);
     }
 
     [Fact]

@@ -33,7 +33,7 @@ internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregi
 
     private CardReadoutInput CreateRogaineReadout(DateTimeOffset receivedAt, int sequence, RogaineRules rules)
     {
-        var variation = sequence % 6;
+        var variation = sequence % 8;
         var codes = Controls.Reverse().Distinct().ToList();
         if (variation == 1 && codes.Count > 1)
             codes.RemoveAt(codes.Count - 1);
@@ -42,7 +42,11 @@ internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregi
         if (variation == 3)
             codes.Add(Enumerable.Range(31, Controls.Length + 1).First(code => !Controls.Contains(code)));
 
-        var offsetSeconds = variation switch { 2 => 1, 3 => 61, _ => -30 };
+        var maxOvertimeSeconds = (rules.MaxOvertimeMinutes ?? 1) * 60L;
+        var offsetSeconds = variation switch
+        {
+            2 => 1, 3 => 61, 6 => maxOvertimeSeconds, 7 => maxOvertimeSeconds + 1, _ => -30
+        };
         var duration = TimeSpan.FromSeconds(rules.LimitMinutes * 60L + offsetSeconds);
         var finish = receivedAt.AddSeconds(-20);
         var start = finish - duration;
