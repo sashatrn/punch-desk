@@ -1,0 +1,36 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:PunchDesk.Views"
+        x:Class="PunchDesk.Views.OverallResultsDialog" Title="Підсумок багатоденки" Width="560"
+        SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="22" Spacing="12">
+    <StackPanel Spacing="6">
+      <TextBlock Classes="section" Text="Розрахунок підсумку" />
+      <ComboBox x:Name="Method" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Метод підсумку" />
+      <TextBlock x:Name="MethodDescription" Classes="muted" TextWrapping="Wrap" />
+    </StackPanel>
+    <StackPanel Spacing="6">
+      <TextBlock Classes="section" Text="Етапи в підсумку" />
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="Підсумок позначається попереднім, поки хоча б один вибраний етап не завершено." />
+      <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="StageChoices">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="views:OverallStageChoice">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,6,0">
+                <CheckBox Content="{Binding Label}" IsChecked="{Binding Included, Mode=TwoWay}" IsCheckedChanged="StageSelectionChanged" />
+                <CheckBox Grid.Column="1" Content="Завершено" IsChecked="{Binding Finished, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding CompletionLabel}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </StackPanel>
+    <TextBlock x:Name="SelectionError" Text="Виберіть хоча б один етап для підсумку." Classes="error"
+               TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button Classes="primary" Content="Зберегти" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </StackPanel>
+</Window>

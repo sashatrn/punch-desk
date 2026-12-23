@@ -93,71 +93,76 @@ public sealed partial class EventStore
 
     private ResultSnapshot? GetResults(long eventId, long? participantId)
     {
-        Competition competition;
-        var readouts = new List<ResultReadout>();
-        using (var connection = Open())
-        using (var transaction = connection.BeginTransaction(deferred: true))
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        if (ReadResultsCompetition(connection, transaction, eventId) is not { } competition)
+            return null;
+
+        var stageId = GetStageId(connection, transaction, eventId);
+        using (var stage = Command(connection, """
+            SELECT id, competition_id, stage_number, name, race_date FROM competition_stages
+            WHERE id = $stage AND (SELECT COUNT(*) FROM competition_stages WHERE competition_id = $event) > 1
+            """, ("$stage", stageId), ("$event", eventId)))
         {
-            using (var query = Command(connection,
-                       "SELECT id, name, race_date, is_test, result_scoring, team_scoring FROM competitions WHERE id = $event AND is_trashed = 0",
-                       ("$event", eventId)))
+            stage.Transaction = transaction;
+            using var row = stage.ExecuteReader();
+            if (row.Read())
+                competition = ReadStage(row).ReportCompetition(competition);
+        }
+
+        return ReadStageResults(connection, transaction, competition, stageId, participantId);
+    }
+
+    private static Competition? ReadResultsCompetition(SqliteConnection connection, SqliteTransaction transaction, long eventId)
+    {
+        using var query = Command(connection,
+            "SELECT id, name, race_date, is_test, result_scoring, team_scoring FROM competitions WHERE id = $event AND is_trashed = 0",
+            ("$event", eventId));
+        query.Transaction = transaction;
+        using var reader = query.ExecuteReader();
+        return reader.Read() ? ReadCompetition(reader) : null;
+    }
+
+    private static ResultSnapshot ReadStageResults(SqliteConnection connection, SqliteTransaction transaction,
+        Competition competition, long stageId, long? participantId = null)
+    {
+        var readouts = new List<ResultReadout>();
+        using var command = Command(connection, """
+            WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
+            SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
+                   g.id, g.name, c.id, c.name, c.controls, c.control_names, c.length_meters, r.start_at, r.finish_at,
+                   s.readout_id IS NOT NULL, punch.code, punch.punched_at, g.team_category
+            FROM card_readouts r
+            JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
+            JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
+            JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
+            JOIN event_courses c ON c.id = sc.course_id AND c.competition_id = g.competition_id
+            LEFT JOIN simulated_readouts s ON s.readout_id = r.id
+            LEFT JOIN card_punches punch ON punch.readout_id = r.id
+            WHERE r.competition_id = $event AND r.stage_id = $stage AND r.is_deleted = 0 AND p.is_archived = 0
+                AND NOT EXISTS (SELECT 1 FROM stage_participant_exclusions e WHERE e.stage_id = $stage AND e.participant_id = p.id)
+                AND ($participant IS NULL OR g.id = (
+                    SELECT class_id FROM participants WHERE competition_id = $event AND id = $participant AND is_archived = 0
+                ))
+            ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
+            """, ("$event", competition.Id), ("$participant", participantId), ("$stage", stageId));
+        command.Transaction = transaction;
+        using var rows = command.ExecuteReader();
+        ResultReadout? readout = null;
+        while (rows.Read())
+        {
+            var id = rows.GetInt64(0);
+            if (readout?.Id != id)
             {
-                query.Transaction = transaction;
-                using var reader = query.ExecuteReader();
-                if (!reader.Read())
-                    return null;
-                competition = ReadCompetition(reader);
+                var course = ReadCourse(rows, 6);
+                readout = new ResultReadout(id, rows.GetInt64(1), rows.GetString(2), rows.GetString(3),
+                    rows.GetInt64(4), rows.GetString(5), course, ReadTimestamp(rows, 11), ReadTimestamp(rows, 12),
+                    rows.GetBoolean(13), []) { TeamCategory = (TeamCategory)rows.GetInt32(16) };
+                readouts.Add(readout);
             }
 
-            var stageId = GetStageId(connection, transaction, eventId);
-            using (var stage = Command(connection, """
-                SELECT id, competition_id, stage_number, name, race_date FROM competition_stages
-                WHERE id = $stage AND (SELECT COUNT(*) FROM competition_stages WHERE competition_id = $event) > 1
-                """, ("$stage", stageId), ("$event", eventId)))
-            {
-                stage.Transaction = transaction;
-                using var row = stage.ExecuteReader();
-                if (row.Read())
-                    competition = ReadStage(row).ReportCompetition(competition);
-            }
-
-            using var command = Command(connection, """
-                WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
-                SELECT r.id, p.id, p.family_name || ' ' || p.given_name, p.club,
-                       g.id, g.name, c.id, c.name, c.controls, c.control_names, c.length_meters, r.start_at, r.finish_at,
-                       s.readout_id IS NOT NULL, punch.code, punch.punched_at, g.team_category
-                FROM card_readouts r
-                JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
-                JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
-                JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
-                JOIN event_courses c ON c.id = sc.course_id AND c.competition_id = g.competition_id
-                LEFT JOIN simulated_readouts s ON s.readout_id = r.id
-                LEFT JOIN card_punches punch ON punch.readout_id = r.id
-                WHERE r.competition_id = $event AND r.stage_id = $stage AND r.is_deleted = 0 AND p.is_archived = 0
-                    AND NOT EXISTS (SELECT 1 FROM stage_participant_exclusions e WHERE e.stage_id = $stage AND e.participant_id = p.id)
-                    AND ($participant IS NULL OR g.id = (
-                        SELECT class_id FROM participants WHERE competition_id = $event AND id = $participant AND is_archived = 0
-                    ))
-                ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
-                """, ("$event", eventId), ("$participant", participantId), ("$stage", stageId));
-            command.Transaction = transaction;
-            using var rows = command.ExecuteReader();
-            ResultReadout? readout = null;
-            while (rows.Read())
-            {
-                var id = rows.GetInt64(0);
-                if (readout?.Id != id)
-                {
-                    var course = ReadCourse(rows, 6);
-                    readout = new ResultReadout(id, rows.GetInt64(1), rows.GetString(2), rows.GetString(3),
-                        rows.GetInt64(4), rows.GetString(5), course, ReadTimestamp(rows, 11), ReadTimestamp(rows, 12),
-                        rows.GetBoolean(13), []) { TeamCategory = (TeamCategory)rows.GetInt32(16) };
-                    readouts.Add(readout);
-                }
-
-                if (!rows.IsDBNull(14))
-                    readout.Punches.Add(new CardPunch(rows.GetInt32(14), ReadTimestamp(rows, 15)));
-            }
+            if (!rows.IsDBNull(14))
+                readout.Punches.Add(new CardPunch(rows.GetInt32(14), ReadTimestamp(rows, 15)));
         }
 
         return IndividualResults.Build(competition, readouts);

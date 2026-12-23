@@ -72,6 +72,7 @@ public partial class MainWindow
         StagePicker.SelectedItem = stage;
         StagePicker.IsVisible = stages.Count > 1;
         StageParticipation.IsVisible = stages.Count > 1;
+        UpdateOverallResultsMenu(stage is not null);
         UpdateStageParticipation();
         _updatingStagePicker = false;
     }

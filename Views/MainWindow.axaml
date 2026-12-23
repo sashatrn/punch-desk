@@ -95,6 +95,8 @@
           <MenuItem x:Name="OpenLiveResultsMenu" Header="Відкрити живі результати" Click="ShowLiveResults" />
           <MenuItem x:Name="ExportResultsPdfMenu" Header="Експортувати PDF…" Click="ExportResultsPdf" />
           <MenuItem x:Name="ResultScoringMenu" Header="Нарахування балів…" Click="ChangeResultScoring" />
+          <MenuItem x:Name="OverallResultsMenu" Header="Налаштувати підсумок…" Click="ChangeOverallResults" />
+          <MenuItem x:Name="ExportOverallPdfMenu" Header="Експортувати підсумок PDF…" Click="ExportOverallPdf" />
         </MenuItem>
         <MenuItem Header="Тестування" SubmenuOpened="TestingMenuOpened">
           <MenuItem x:Name="StartOrResumeSimulationMenu" Header="Запустити симуляцію" Click="StartOrResumeSimulation" IsEnabled="False" />

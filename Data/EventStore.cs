@@ -108,6 +108,7 @@ public sealed partial class EventStore
         InitializeCompetitionTrash(connection, transaction);
         InitializeCourseLength(connection, transaction);
         InitializeStages(connection, transaction);
+        InitializeOverallResults(connection, transaction);
         InitializeControlPoints(connection, transaction);
         transaction.Commit();
         UpgradeStageBindings(connection);
@@ -452,8 +453,7 @@ public sealed partial class EventStore
         using var transaction = connection.BeginTransaction();
         SaveParticipants(connection, transaction, eventId, rows, update);
         transaction.Commit();
-        if (update)
-            NotifyResultsChanged(eventId);
+        NotifyResultsChanged(eventId);
     }
 
     private static void SaveParticipants(SqliteConnection connection, SqliteTransaction transaction,

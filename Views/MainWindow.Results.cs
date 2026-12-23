@@ -11,7 +11,7 @@ public partial class MainWindow
 {
     private LiveResultsServer? _resultsServer;
     private bool _resultsWindowClosed;
-    private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Scoring)? _nativeResultsMenu;
+    private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Scoring, NativeMenuItem Overall, NativeMenuItem ExportOverall)? _nativeResultsMenu;
 
     private NativeMenuItem CreateNativeResultsMenu()
     {
@@ -21,10 +21,14 @@ public partial class MainWindow
         open.Click += async (_, _) => await OpenLiveResults();
         export.Click += async (_, _) => await SaveResultsPdf();
         scoring.Click += async (_, _) => await EditResultScoring();
-        _nativeResultsMenu = (open, export, scoring);
+        var overall = new NativeMenuItem("Налаштувати підсумок…");
+        var exportOverall = new NativeMenuItem("Експортувати підсумок PDF…");
+        overall.Click += async (_, _) => await EditOverallResults();
+        exportOverall.Click += async (_, _) => await SaveResultsPdf(overall: true);
+        _nativeResultsMenu = (open, export, scoring, overall, exportOverall);
         return new NativeMenuItem("Результати")
         {
-            Menu = new NativeMenu { open, export, scoring }
+            Menu = new NativeMenu { open, export, scoring, overall, exportOverall }
         };
     }
 
@@ -33,6 +37,15 @@ public partial class MainWindow
         OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = ResultScoringMenu.IsEnabled = enabled;
         if (_nativeResultsMenu is { } native)
             native.Open.IsEnabled = native.Export.IsEnabled = native.Scoring.IsEnabled = enabled;
+        UpdateOverallResultsMenu(enabled);
+    }
+
+    private void UpdateOverallResultsMenu(bool enabled)
+    {
+        var show = enabled && _stages.Count > 1;
+        OverallResultsMenu.IsVisible = ExportOverallPdfMenu.IsVisible = show;
+        if (_nativeResultsMenu is { } native)
+            native.Overall.IsVisible = native.ExportOverall.IsVisible = show;
     }
 
     private async void ShowLiveResults(object? sender, RoutedEventArgs e) => await OpenLiveResults();
@@ -75,9 +88,11 @@ public partial class MainWindow
 
     private async void ExportResultsPdf(object? sender, RoutedEventArgs e) => await SaveResultsPdf();
 
-    private Task SaveResultsPdf() => ShowRegistrationDialog(async () =>
+    private async void ExportOverallPdf(object? sender, RoutedEventArgs e) => await SaveResultsPdf(overall: true);
+
+    private Task SaveResultsPdf(bool overall = false) => ShowRegistrationDialog(async () =>
     {
-        if (_event is not { } competition)
+        if (_event is not { } competition || (overall && _stages.Count < 2))
             return;
 
         var store = _store;
@@ -85,8 +100,8 @@ public partial class MainWindow
         {
             using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Зберегти результати в PDF",
-                SuggestedFileName = $"Результати {StageDateFileLabel(competition)}.pdf",
+                Title = overall ? "Зберегти підсумок у PDF" : "Зберегти результати в PDF",
+                SuggestedFileName = overall ? $"Підсумок {competition.Date:yyyy-MM-dd}.pdf" : $"Результати {StageDateFileLabel(competition)}.pdf",
                 DefaultExtension = "pdf",
                 FileTypeChoices =
                 [
@@ -103,6 +118,13 @@ public partial class MainWindow
 
             var pdf = await Task.Run(() =>
             {
+                if (overall)
+                {
+                    var summary = store.GetOverallResults(competition.Id)
+                        ?? throw new RegistrationException("Підсумок багатоденки недоступний.");
+                    return OverallResultsPdf.Create(OverallResultsReport.From(summary));
+                }
+
                 var snapshot = store.GetResults(competition.Id)
                     ?? throw new RegistrationException("Змагання вже немає в базі.");
                 return ResultsPdf.Create(IndividualResultsReport.From(snapshot));
@@ -117,6 +139,19 @@ public partial class MainWindow
         {
             ShowError($"Не вдалося зберегти PDF. {error.Message}");
         }
+    });
+
+    private async void ChangeOverallResults(object? sender, RoutedEventArgs e) => await EditOverallResults();
+
+    private Task EditOverallResults() => ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition || _stages.Count < 2)
+            return;
+
+        var settings = _rootStore.GetOverallResultsSettings(competition.Id);
+        var dialog = new OverallResultsDialog(settings);
+        if (await dialog.ShowDialog<OverallResultsSettings?>(this) is { } updated && _event?.Id == competition.Id)
+            _rootStore.SetOverallResultsSettings(competition.Id, updated);
     });
 
     private async void ChangeResultScoring(object? sender, RoutedEventArgs e) => await EditResultScoring();

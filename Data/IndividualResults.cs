@@ -24,6 +24,12 @@ internal sealed record IndividualResult(string Name, string Club, ReadoutStatus 
 
 internal static class IndividualResults
 {
+    internal static long RoundSeconds(TimeSpan duration)
+    {
+        var (seconds, remainder) = Math.DivRem(duration.Ticks, TimeSpan.TicksPerSecond);
+        return remainder >= TimeSpan.TicksPerSecond / 2 ? seconds + 1 : seconds;
+    }
+
     public static ResultSnapshot Build(Competition competition, IReadOnlyList<ResultReadout> newestFirst)
     {
         var pointsForUnplaced = competition.Scoring is ResultScoring.SideBySide or ResultScoring.Military ? (int?)0 : null;

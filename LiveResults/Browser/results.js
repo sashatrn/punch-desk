@@ -1,4 +1,6 @@
 // Adapted from iof-reports src/templates/viewer.njk and individual-view.njk. See /assets/iof-reports.LICENSE.
+const stageTabs = document.getElementById("stage-tabs");
+const overallStatus = document.getElementById("overall-status");
 const groups = document.getElementById("groups");
 const connection = document.getElementById("connection");
 const updatedAt = document.getElementById("updated-at");
@@ -23,7 +25,9 @@ function makeCell(tag, value, className) {
   return cell;
 }
 
-function buildTable(group, showPoints) {
+function buildTable(group, snapshot) {
+  const { showPoints, stages, totalLabel } = snapshot;
+  const overall = Boolean(stages);
   const section = document.createElement("section");
   section.className = "class-block";
   const heading = document.createElement("h2");
@@ -34,8 +38,12 @@ function buildTable(group, showPoints) {
   const table = document.createElement("table");
   table.setAttribute("aria-label", group.name);
   const header = table.createTHead().insertRow();
-  const headings = ["Місце", "Учасник", "Клуб", "Час", "Відставання"];
-  if (showPoints) headings.push("Бали");
+  const headings = ["Місце", "Учасник", "Клуб"];
+  if (overall) headings.push(...stages, totalLabel);
+  else {
+    headings.push("Час", "Відставання");
+    if (showPoints) headings.push("Бали");
+  }
   headings.push("Статус");
   for (const label of headings) header.append(makeCell("th", label));
 
@@ -45,11 +53,18 @@ function buildTable(group, showPoints) {
     row.append(
       makeCell("td", result.place, "numeric"),
       makeCell("td", result.name),
-      makeCell("td", result.club || "—"),
-      makeCell("td", result.time, "numeric"),
-      makeCell("td", result.behind, "numeric")
+      makeCell("td", result.club || "—")
     );
-    if (showPoints) row.append(makeCell("td", result.points, "numeric"));
+    if (overall) {
+      for (const stage of result.stageResults) {
+        const text = [stage.value, stage.status].filter(value => value !== null).join(" · ");
+        row.append(makeCell("td", text, stage.status ? "result-issue" : "numeric"));
+      }
+      row.append(makeCell("td", result.total, "numeric"));
+    } else {
+      row.append(makeCell("td", result.time, "numeric"), makeCell("td", result.behind, "numeric"));
+      if (showPoints) row.append(makeCell("td", result.points, "numeric"));
+    }
     row.append(makeCell("td", result.status, result.place === null ? "result-issue" : ""));
   }
 
@@ -58,14 +73,37 @@ function buildTable(group, showPoints) {
   return section;
 }
 
+function renderNavigation(tabs) {
+  // Preserve focus when SSE updates the standings without changing the stage list.
+  const links = [...stageTabs.children];
+  if (links.length === tabs.length && tabs.every((tab, i) =>
+    links[i].getAttribute("href") === tab.url && links[i].textContent === tab.name &&
+    links[i].hasAttribute("aria-current") === tab.current)) return;
+
+  stageTabs.replaceChildren(...tabs.map(tab => {
+    const link = document.createElement("a");
+    link.href = tab.url;
+    link.textContent = tab.name;
+    if (tab.current) link.setAttribute("aria-current", "page");
+    return link;
+  }));
+  stageTabs.hidden = tabs.length === 0;
+}
+
 function render(snapshot) {
   const scrollTop = window.scrollY;
   document.title = `${snapshot.title} · Живі результати`;
   document.getElementById("event-name").textContent = snapshot.title;
-  document.getElementById("event-date").textContent = snapshot.date;
+  document.getElementById("event-date").textContent = snapshot.date ?? "";
   document.getElementById("simulation").hidden = !snapshot.simulated;
   updatedAt.textContent = `Оновлено о ${clock.format(new Date())}`;
-  groups.replaceChildren(...snapshot.groups.map(group => buildTable(group, snapshot.showPoints)));
+  renderNavigation(snapshot.navigation ?? []);
+  overallStatus.hidden = !snapshot.stages;
+  if (snapshot.stages) {
+    const status = snapshot.provisional ? "Попередній підсумок" : "Підсумок";
+    overallStatus.textContent = `${status} · ${snapshot.method}`;
+  }
+  groups.replaceChildren(...snapshot.groups.map(group => buildTable(group, snapshot)));
   renderTeams(snapshot);
   window.scrollTo(0, scrollTop);
 }
@@ -190,6 +228,8 @@ updates.onmessage = ({ data }) => {
 };
 function clearStandings(message) {
   lastSnapshot = undefined;
+  renderNavigation([]);
+  overallStatus.hidden = true;
   groups.replaceChildren();
   teamGroups.replaceChildren();
   teamResults.hidden = teamToggle.hidden = true;
