@@ -38,6 +38,7 @@ public sealed class ClubTests : IDisposable
                 DROP INDEX participants_by_club;
                 ALTER TABLE participants DROP COLUMN club_id;
                 DROP TABLE clubs;
+                DROP TABLE club_id_sequence;
                 ALTER TABLE participants ADD COLUMN club TEXT NOT NULL DEFAULT '';
                 UPDATE participants SET club = CASE family_name
                     WHEN 'Коваль' THEN char(9) || 'Лісова варта' || char(160)
@@ -207,6 +208,136 @@ public sealed class ClubTests : IDisposable
             Click(participantDialog, "SaveParticipantButton");
             await FlushUi();
             Assert.Null(store.GetParticipants(competition)[1].ClubId);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void ClubDeletionUpdatesActiveAndArchivedParticipantsAndPreservesTheirReadouts()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateRace(store, "Дводенка");
+        var active = Row("Коваль", "101");
+        var archived = Row("Лис", "102");
+        active.Club = archived.Club = "Компас";
+        store.AddParticipants(competition, [active, archived]);
+        var start = new DateTimeOffset(2027, 4, 17, 10, 0, 0, TimeSpan.Zero);
+        var activeReadout = store.AddReadout(competition, Readout(101, start));
+        var archivedReadout = store.AddReadout(competition, Readout(102, start));
+        var archivedId = store.GetParticipants(competition)[1].Id;
+        store.RemoveParticipant(competition, store.GetParticipantRemoval(competition, archivedId));
+        var source = Assert.Single(store.GetClubs(competition));
+        var destinationId = store.SaveClub(competition, null, "Меридіан");
+        var destination = Assert.Single(store.GetClubs(competition), club => club.Id == destinationId);
+        var preview = store.GetClubRemoval(competition, source.Id);
+        Assert.Equal(1, preview.Club.ParticipantCount);
+        Assert.Equal(1, preview.ArchivedParticipants);
+
+        var snapshots = new List<string>();
+        store.ResultsChanged += eventId =>
+            snapshots.Add(Assert.Single(Assert.Single(store.GetResults(eventId)!.Groups).Rows).Club);
+
+        store.DeleteClub(competition, preview, destination);
+        Assert.Equal(destinationId, Assert.Single(store.GetParticipants(competition)).ClubId);
+        Assert.Equal(destinationId, Assert.Single(store.GetArchivedParticipants(competition)).ClubId);
+        Assert.Equal("Меридіан", Assert.Single(store.GetStartProtocol(competition).Entries).Club);
+        Assert.Equal([activeReadout, archivedReadout], store.GetReadouts(competition).Select(readout => readout.Id).Order());
+
+        store.DeleteClub(competition, store.GetClubRemoval(competition, destinationId), destination: null);
+        Assert.Empty(store.GetClubs(competition));
+        Assert.Null(Assert.Single(store.GetArchivedParticipants(competition)).ClubId);
+        Assert.Null(Assert.Single(store.GetParticipants(competition)).ClubId);
+        Assert.Equal(["Меридіан", ""], snapshots);
+        Assert.Equal([activeReadout, archivedReadout], store.GetReadouts(competition).Select(readout => readout.Id).Order());
+    }
+
+    [Fact]
+    public void DeletionRechecksChoicesAndRetiredClubIdsCannotBeReassigned()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateRace(store, "Дводенка");
+        var other = CreateRace(store, "Інший старт");
+        var otherId = store.SaveClub(other, null, "Стежка");
+        var clubId = store.SaveClub(competition, null, "Компас");
+        var beforeRegistration = store.GetClubRemoval(competition, clubId);
+        var participant = Row("Коваль", "101");
+        participant.ClubId = clubId;
+        store.AddParticipants(competition, [participant]);
+
+        Assert.Throws<RegistrationException>(() => store.DeleteClub(competition, beforeRegistration, destination: null));
+        var current = store.GetClubRemoval(competition, clubId);
+        var outside = Assert.Single(store.GetClubs(other));
+        Assert.Throws<RegistrationException>(() => store.DeleteClub(competition, current, outside));
+        Assert.Throws<RegistrationException>(() => store.DeleteClub(competition, current, current.Club));
+        Assert.Equal(clubId, Assert.Single(store.GetParticipants(competition)).ClubId);
+        Assert.Equal(otherId, Assert.Single(store.GetClubs(other)).Id);
+
+        store.DeleteClub(competition, current, destination: null);
+        store = new EventStore(DatabasePath);
+        var excelRow = Row("Лис", "102");
+        excelRow.Club = "Меридіан";
+        store.AddParticipants(competition, [excelRow]);
+        Assert.NotEqual(clubId, Assert.Single(store.GetClubs(competition)).Id);
+        var stale = Row("Кравчук", "103");
+        stale.ClubId = clubId;
+        Assert.Throws<RegistrationException>(() => store.AddParticipants(competition, [stale]));
+        Assert.Equal(2, store.GetParticipants(competition).Count);
+    }
+
+    [AvaloniaFact]
+    public async Task ClubDirectoryRequiresConfirmationAndOffersTransferOrLeavingParticipantsWithoutAClub()
+    {
+        var store = new EventStore(DatabasePath);
+        var competition = CreateRace(store, "Дводенка");
+        var member = Row("Коваль", "101");
+        member.Club = "Компас";
+        store.AddParticipants(competition, [member]);
+        var emptyId = store.SaveClub(competition, null, "Обрій");
+        var targetId = store.SaveClub(competition, null, "Меридіан");
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Click(window, "ClubsNav");
+            var grid = Field<DataGrid>(window, "ClubsGrid");
+            grid.SelectedItem = store.GetClubs(competition).Single(club => club.Id == emptyId);
+            Click(window, "DeleteClubButton");
+            var confirmation = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            Assert.False(Field<ComboBox>(confirmation, "Destination").IsVisible);
+            Click(confirmation, "CancelButton");
+            await FlushUi();
+            Assert.Equal(3, store.GetClubs(competition).Count);
+
+            Click(window, "DeleteClubButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>()), "ConfirmButton");
+            await FlushUi();
+            Assert.Equal(2, store.GetClubs(competition).Count);
+
+            grid.SelectedItem = store.GetClubs(competition).Single(club => club.Name == "Компас");
+            Click(window, "DeleteClubButton");
+            confirmation = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            var destination = Field<ComboBox>(confirmation, "Destination");
+            Assert.False(Field<Button>(confirmation, "ConfirmButton").IsEnabled);
+            Assert.Equal(["Залишити без клубу", "Перенести до «Меридіан»"], destination.Items.Cast<string>());
+            destination.SelectedIndex = 1;
+            Click(confirmation, "ConfirmButton");
+            await FlushUi();
+            Assert.Equal(targetId, Assert.Single(store.GetParticipants(competition)).ClubId);
+            Assert.Equal(1, Assert.IsType<Club>(grid.SelectedItem).ParticipantCount);
+
+            Click(window, "DeleteClubButton");
+            confirmation = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            destination = Field<ComboBox>(confirmation, "Destination");
+            Assert.Equal("Залишити без клубу", Assert.Single(destination.Items));
+            destination.SelectedIndex = 0;
+            Click(confirmation, "ConfirmButton");
+            await FlushUi();
+            Assert.Empty(store.GetClubs(competition));
+            Assert.Null(Assert.Single(store.GetParticipants(competition)).ClubId);
+            Assert.False(Field<Button>(window, "DeleteClubButton").IsEnabled);
         }
         finally
         {
