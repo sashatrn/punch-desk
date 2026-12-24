@@ -38,7 +38,7 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
             context.Response.Headers.XContentTypeOptions = "nosniff";
             context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
             context.Response.Headers.ContentSecurityPolicy =
-                "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+                "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
             await next(context);
         });
         app.MapGet("/results/{eventId:long}/", IResult (long eventId) =>
@@ -47,6 +47,9 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
             GetStandings(store, eventId) is { } standings ? Results.Json(standings) : Results.NotFound());
         app.MapGet("/results/{eventId:long}/events", (HttpContext context, long eventId) =>
             SendStandings(context, store, eventId, () => GetStandings(store, eventId), app.Lifetime.ApplicationStopping));
+        app.MapGet("/results/{eventId:long}/logos/{side}.png", IResult (long eventId, string side) =>
+            (side is "left" or "right") && store.GetPdfLogo(eventId, side == "right") is { } logo
+                ? Results.Bytes(logo, "image/png") : Results.NotFound());
         app.MapGet("/results/{eventId:long}/stages/{stageId:long}/", IResult (long eventId, long stageId) =>
             StageStore(eventId, stageId) is not null ? BrowserAsset("results.html", "text/html") : Results.NotFound());
         app.MapGet("/results/{eventId:long}/stages/{stageId:long}/standings", IResult (long eventId, long stageId) =>
@@ -139,14 +142,24 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
     private static StageResultsReport? GetStandings(EventStore store, long eventId, long? stageId = null) =>
         StageResultsReport.Load(store, eventId) is { } standings ? standings with
         {
-            Navigation = GetNavigation(store, eventId, stageId)
+            Navigation = GetNavigation(store, eventId, stageId),
+            Logos = LogoLinks(store, eventId)
         } : null;
 
     private static OverallResultsReport? GetOverallStandings(EventStore store, long eventId) =>
         store.GetOverallResults(eventId) is { } snapshot ? OverallResultsReport.From(snapshot) with
         {
-            Navigation = GetNavigation(store, eventId, summary: true)
+            Navigation = GetNavigation(store, eventId, summary: true),
+            Logos = LogoLinks(store, eventId)
         } : null;
+
+    private static ResultsLogos? LogoLinks(EventStore store, long eventId)
+    {
+        var (revision, left, right) = store.GetPdfLogoInfo(eventId);
+        return left || right ? new ResultsLogos(left ? Logo("left") : null, right ? Logo("right") : null) : null;
+
+        string Logo(string side) => FormattableString.Invariant($"/results/{eventId}/logos/{side}.png?v={revision}");
+    }
 
     private static IReadOnlyList<ResultsTab> GetNavigation(EventStore store, long eventId, long? stageId = null, bool summary = false)
     {

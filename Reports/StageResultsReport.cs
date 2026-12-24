@@ -20,6 +20,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
     }
 
     public IReadOnlyList<ResultsTab> Navigation { get; init; } = [];
+    public ResultsLogos? Logos { get; init; }
     public bool ShowTeamResults { get; init; }
     public IReadOnlyList<TeamResultGroup> TeamGroups { get; init; } = [];
     public string? RogaineRules { get; init; }

@@ -1,6 +1,9 @@
 // Adapted from iof-reports src/templates/viewer.njk and individual-view.njk. See /assets/iof-reports.LICENSE.
 const stageTabs = document.getElementById("stage-tabs");
 const overallStatus = document.getElementById("overall-status");
+const eventHeader = document.getElementById("event-header");
+const leftLogo = document.getElementById("event-logo-left");
+const rightLogo = document.getElementById("event-logo-right");
 const groups = document.getElementById("groups");
 const connection = document.getElementById("connection");
 const updatedAt = document.getElementById("updated-at");
@@ -110,12 +113,21 @@ function restoreTableScroll(container, positions) {
   }
 }
 
+function setLogo(image, url) {
+  if (url && image.getAttribute("src") !== url) image.setAttribute("src", url);
+  if (!url) image.removeAttribute("src");
+  image.hidden = !url;
+}
+
 function render(snapshot) {
   const scrollTop = window.scrollY;
   const individualScroll = tableScrollPositions(groups);
   const teamScroll = tableScrollPositions(teamGroups);
   document.title = `${snapshot.title} · Живі результати`;
   document.getElementById("event-name").textContent = snapshot.title;
+  setLogo(leftLogo, snapshot.logos?.left);
+  setLogo(rightLogo, snapshot.logos?.right);
+  eventHeader.classList.toggle("has-logos", !leftLogo.hidden || !rightLogo.hidden);
   document.getElementById("event-date").textContent = snapshot.date ?? "";
   document.getElementById("simulation").hidden = !snapshot.simulated;
   updatedAt.textContent = `Оновлено о ${clock.format(new Date())}`;

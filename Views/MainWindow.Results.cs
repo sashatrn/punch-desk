@@ -10,6 +10,7 @@ namespace PunchDesk.Views;
 public partial class MainWindow
 {
     private LiveResultsServer? _resultsServer;
+    private NativeMenuItem? _nativePdfAppearance;
     private bool _resultsWindowClosed;
     private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Scoring, NativeMenuItem Overall, NativeMenuItem ExportOverall)? _nativeResultsMenu;
 
@@ -102,6 +103,14 @@ public partial class MainWindow
 
     private async void ExportOverallPdf(object? sender, RoutedEventArgs e) => await SaveResultsPdf(overall: true);
 
+    private async void ShowPdfAppearance(object? sender, RoutedEventArgs e) => await EditPdfAppearance();
+
+    private Task EditPdfAppearance() => ShowRegistrationDialog(async () =>
+    {
+        if (_event is { } competition)
+            await new PdfAppearanceDialog(_store, competition.Id, PdfPreviewDirectory).ShowDialog(this);
+    });
+
     private Task SaveResultsPdf(bool overall = false) => ShowRegistrationDialog(async () =>
     {
         if (_event is not { } competition || (overall && _stages.Count < 2))
@@ -130,16 +139,17 @@ public partial class MainWindow
 
             var pdf = await Task.Run(() =>
             {
+                var appearance = store.GetPdfAppearance(competition.Id);
                 if (overall)
                 {
                     var summary = store.GetOverallResults(competition.Id)
                         ?? throw new RegistrationException("Підсумок багатоденки недоступний.");
-                    return OverallResultsPdf.Create(OverallResultsReport.From(summary));
+                    return OverallResultsPdf.Create(OverallResultsReport.From(summary), appearance);
                 }
 
                 var report = StageResultsReport.Load(store, competition.Id)
                     ?? throw new RegistrationException("Змагання вже немає в базі.");
-                return ResultsPdf.Create(report);
+                return ResultsPdf.Create(report, appearance);
             });
 
             await using var output = await file.OpenWriteAsync();

@@ -84,6 +84,12 @@ public sealed partial class EventStore
                 competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
                 opened_order INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS pdf_appearance (
+                competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
+                left_logo BLOB, right_logo BLOB,
+                chief_judge TEXT NOT NULL, secretary TEXT NOT NULL,
+                logo_revision INTEGER NOT NULL DEFAULT 1
+            );
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();

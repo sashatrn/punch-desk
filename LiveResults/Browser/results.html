@@ -18,14 +18,18 @@
     </div>
   </div>
   <main class="page">
-    <header class="top-content">
-      <h1 id="event-name">Живі результати</h1>
-      <div class="header-row">
-        <span id="event-date"></span>
-        <span id="updated-at"></span>
+    <header id="event-header" class="top-content">
+      <img id="event-logo-left" class="event-logo left" alt="Лівий логотип змагання" hidden>
+      <div class="event-heading">
+        <h1 id="event-name">Живі результати</h1>
+        <div class="header-row">
+          <span id="event-date"></span>
+          <span id="updated-at"></span>
+        </div>
+        <p id="overall-status" hidden></p>
+        <p id="simulation" hidden>Протокол містить тестові зчитування.</p>
       </div>
-      <p id="overall-status" hidden></p>
-      <p id="simulation" hidden>Протокол містить тестові зчитування.</p>
+      <img id="event-logo-right" class="event-logo right" alt="Правий логотип змагання" hidden>
     </header>
     <nav id="stage-tabs" class="stage-tabs" aria-label="Етапи та підсумок" hidden></nav>
     <p id="connection" role="status">Завантаження результатів…</p>

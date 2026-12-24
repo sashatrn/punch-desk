@@ -11,7 +11,7 @@ namespace PunchDesk.Views;
 public partial class MainWindow
 {
     private IReadOnlyList<StartProtocolEntry> _startProtocolEntries = [];
-    private DirectoryInfo? _startPdfPreviews;
+    private DirectoryInfo? _pdfPreviews;
 
     private void ShowStartProtocol(object? sender, RoutedEventArgs args)
     {
@@ -131,7 +131,8 @@ public partial class MainWindow
         if (protocol.Entries.Count == 0)
             return;
 
-        await new StartProtocolExportDialog(StageReport(competition), protocol, StartPdfPreviewDirectory, StageDateFileLabel(competition)).ShowDialog(this);
+        var appearance = _store.GetPdfAppearance(competition.Id);
+        await new StartProtocolExportDialog(StageReport(competition), protocol, PdfPreviewDirectory, StageDateFileLabel(competition), appearance).ShowDialog(this);
     });
 
     private async void ExportStartProtocolXml(object? sender, RoutedEventArgs args) => await ShowRegistrationDialog(async () =>
@@ -175,12 +176,12 @@ public partial class MainWindow
         }
     });
 
-    private DirectoryInfo StartPdfPreviewDirectory()
+    private DirectoryInfo PdfPreviewDirectory()
     {
-        if (_startPdfPreviews is null)
+        if (_pdfPreviews is null)
         {
-            var directory = Directory.CreateTempSubdirectory("punchdesk-start-pdf-");
-            _startPdfPreviews = directory;
+            var directory = Directory.CreateTempSubdirectory("punchdesk-pdf-");
+            _pdfPreviews = directory;
             Closed += (_, _) =>
             {
                 try { directory.Delete(recursive: true); }
@@ -188,7 +189,7 @@ public partial class MainWindow
             };
         }
 
-        return _startPdfPreviews;
+        return _pdfPreviews;
     }
 
     private Task OpenStartDraw(bool automatic) => ShowRegistrationDialog(async () =>

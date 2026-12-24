@@ -78,6 +78,7 @@
           <MenuItem x:Name="OpenCompetitionMenu" Header="Відкрити інше…" Click="ChooseCompetition" />
           <MenuItem x:Name="CloseCompetitionMenu" Header="Закрити змагання" Click="CloseCompetition" />
           <MenuItem x:Name="AddStageMenu" Header="Додати етап…" Click="AddStage" />
+          <MenuItem x:Name="PdfAppearanceMenu" Header="Оформлення PDF…" Click="ShowPdfAppearance" />
           <Separator />
           <MenuItem x:Name="TrashCompetitionMenu" Header="Видалити поточне змагання…" Click="TrashCompetition" />
           <MenuItem x:Name="CompetitionTrashMenu" Header="Кошик змагань…" Click="OpenCompetitionTrash" />

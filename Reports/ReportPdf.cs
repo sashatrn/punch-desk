@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using MigraDoc.DocumentObjectModel;
+using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
+using PunchDesk.Data;
 
 namespace PunchDesk.Reports;
 
@@ -83,6 +85,76 @@ internal static class ReportPdf
         }
 
         paragraph.AddText(value[cursor..]);
+    }
+
+    internal static (DocumentElements Text, Unit Width) ProtocolHeading(Section section, Unit width, PdfAppearance? appearance)
+    {
+        if (appearance is null || (appearance.LeftLogo is null && appearance.RightLogo is null))
+            return (section.Elements, width);
+
+        var table = section.AddTable();
+        table.Rows.LeftIndent = Unit.Zero;
+        table.LeftPadding = table.RightPadding = Unit.Zero;
+        table.AddColumn(Unit.FromMillimeter(32));
+        var center = table.AddColumn(Unit.FromPoint(width.Point - Unit.FromMillimeter(64).Point));
+        table.AddColumn(Unit.FromMillimeter(32));
+        var row = table.AddRow();
+        row.BottomPadding = Unit.FromMillimeter(3);
+        foreach (var cell in row.Cells.OfType<Cell>())
+            cell.VerticalAlignment = VerticalAlignment.Center;
+
+        AddLogo(row.Cells[0], appearance.LeftLogo, ParagraphAlignment.Left);
+        AddLogo(row.Cells[2], appearance.RightLogo, ParagraphAlignment.Right);
+        return (row.Cells[1].Elements, center.Width);
+
+        static void AddLogo(Cell cell, byte[]? logo, ParagraphAlignment alignment)
+        {
+            if (logo is null)
+                return;
+
+            using var stream = new MemoryStream(logo);
+            using var size = XImage.FromStream(stream);
+            var scale = Math.Min(29d / size.PixelWidth, 20d / size.PixelHeight);
+            var paragraph = cell.AddParagraph();
+            paragraph.Format.Alignment = alignment;
+            var image = paragraph.AddImage("base64:" + Convert.ToBase64String(logo));
+            image.Width = Unit.FromMillimeter(size.PixelWidth * scale);
+            image.Height = Unit.FromMillimeter(size.PixelHeight * scale);
+        }
+    }
+
+    internal static void AddOfficials(Section section, PdfAppearance? appearance, XGraphics measure)
+    {
+        if (appearance is null || (string.IsNullOrWhiteSpace(appearance.ChiefJudge) && string.IsNullOrWhiteSpace(appearance.Secretary)))
+            return;
+
+        var table = section.AddTable();
+        table.Rows.LeftIndent = Unit.Zero;
+        table.LeftPadding = Unit.Zero;
+        table.RightPadding = Unit.FromMillimeter(12);
+        if (!string.IsNullOrWhiteSpace(appearance.ChiefJudge))
+            table.AddColumn(Unit.FromMillimeter(85));
+        if (!string.IsNullOrWhiteSpace(appearance.Secretary))
+            table.AddColumn(Unit.FromMillimeter(85));
+
+        var row = table.AddRow();
+        row.TopPadding = Unit.FromMillimeter(7);
+        var index = 0;
+        AddOfficial("Головний суддя", appearance.ChiefJudge);
+        AddOfficial("Секретар", appearance.Secretary);
+
+        void AddOfficial(string role, string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return;
+
+            var cell = row.Cells[index++];
+            cell.AddParagraph(role).Format.Font.Bold = true;
+            AddWrappedText(cell.AddParagraph(), name, Unit.FromMillimeter(73).Point, measure, new XFont(FontFamily, 10));
+            var signature = cell.AddParagraph("\u00a0");
+            signature.Format.RightIndent = Unit.FromMillimeter(32);
+            signature.Format.Borders.Bottom.Width = Unit.FromPoint(0.5);
+        }
     }
 
     private sealed class ReportFontResolver : IFontResolver

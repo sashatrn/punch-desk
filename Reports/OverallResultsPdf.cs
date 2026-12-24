@@ -1,6 +1,7 @@
 using System.Globalization;
 using MigraDoc.DocumentObjectModel;
 using PdfSharp.Drawing;
+using PunchDesk.Data;
 using static PunchDesk.Reports.ReportPdf;
 
 namespace PunchDesk.Reports;
@@ -9,9 +10,9 @@ internal static class OverallResultsPdf
 {
     private const int BodySize = 8;
 
-    public static byte[] Create(OverallResultsReport report) => Render(CreateDocument(report));
+    public static byte[] Create(OverallResultsReport report, PdfAppearance? appearance = null) => Render(CreateDocument(report, appearance));
 
-    internal static Document CreateDocument(OverallResultsReport report)
+    internal static Document CreateDocument(OverallResultsReport report, PdfAppearance? appearance = null)
     {
         var status = report.Provisional ? "Попередній підсумок" : "Підсумок";
         var document = ReportPdf.CreateDocument(report.Title, status);
@@ -19,15 +20,16 @@ internal static class OverallResultsPdf
         section.PageSetup.Orientation = Orientation.Landscape;
 
         using var measure = XGraphics.CreateMeasureContext(new XSize(842, 595), XGraphicsUnit.Point, XPageDirection.Downwards);
-        var title = section.AddParagraph();
+        var (heading, headingWidth) = ProtocolHeading(section, Unit.FromMillimeter(267), appearance);
+        var title = heading.AddParagraph();
         title.Format.Font.Size = Unit.FromPoint(14);
         title.Format.Font.Bold = true;
         title.Format.Alignment = ParagraphAlignment.Center;
         title.Format.KeepWithNext = true;
         title.Format.SpaceAfter = Unit.FromMillimeter(2);
-        AddWrappedText(title, report.Title, Unit.FromMillimeter(267).Point, measure, new XFont(FontFamily, 14, XFontStyleEx.Bold));
+        AddWrappedText(title, report.Title, headingWidth.Point, measure, new XFont(FontFamily, 14, XFontStyleEx.Bold));
 
-        var subtitle = section.AddParagraph($"{status} · {report.Method}");
+        var subtitle = heading.AddParagraph($"{status} · {report.Method}");
         subtitle.Format.Alignment = ParagraphAlignment.Center;
         subtitle.Format.KeepWithNext = true;
         subtitle.Format.SpaceAfter = Unit.FromMillimeter(3);
@@ -49,6 +51,7 @@ internal static class OverallResultsPdf
                 AddGroup(group, stageIndexes);
         }
 
+        AddOfficials(section, appearance, measure);
         return document;
 
         void AddGroup(OverallResultsReport.Group group, int[] stageIndexes)

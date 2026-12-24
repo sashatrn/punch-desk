@@ -13,32 +13,33 @@ internal static class ResultsPdf
     private const int BodySize = 8;
     private const int MembersPerRow = 12;
 
-    public static byte[] Create(StageResultsReport report) => Render(CreateDocument(report));
+    public static byte[] Create(StageResultsReport report, PdfAppearance? appearance = null) => Render(CreateDocument(report, appearance));
 
     // A4 layout from iof-reports src/templates/individual-pdf.njk and base-pdf.njk.
     // See LiveResults/Browser/iof-reports.LICENSE.
-    internal static Document CreateDocument(StageResultsReport report)
+    internal static Document CreateDocument(StageResultsReport report, PdfAppearance? appearance = null)
     {
         var subtitleText = report.IsTeamRogaine ? "Результати командного рогейну" : "Індивідуальні результати";
         var document = ReportPdf.CreateDocument(report.Title, subtitleText);
         var section = document.Sections[0];
 
         using var measure = XGraphics.CreateMeasureContext(new XSize(595, 842), XGraphicsUnit.Point, XPageDirection.Downwards);
-        var title = section.AddParagraph();
+        var (heading, headingWidth) = ProtocolHeading(section, ContentWidth, appearance);
+        var title = heading.AddParagraph();
         title.Format.Font.Size = Unit.FromPoint(14);
         title.Format.Font.Bold = true;
         title.Format.Alignment = ParagraphAlignment.Center;
         title.Format.KeepWithNext = true;
         title.Format.SpaceAfter = Unit.FromMillimeter(2);
-        AddWrappedText(title, report.Title, ContentWidth.Point, measure, new XFont(FontFamily, 14, XFontStyleEx.Bold));
+        AddWrappedText(title, report.Title, headingWidth.Point, measure, new XFont(FontFamily, 14, XFontStyleEx.Bold));
 
-        var subtitle = section.AddParagraph(subtitleText);
+        var subtitle = heading.AddParagraph(subtitleText);
         subtitle.Format.Font.Size = Unit.FromPoint(12);
         subtitle.Format.Font.Bold = true;
         subtitle.Format.Alignment = ParagraphAlignment.Center;
         subtitle.Format.KeepWithNext = true;
 
-        var date = section.AddParagraph(report.Date);
+        var date = heading.AddParagraph(report.Date);
         date.Format.Alignment = ParagraphAlignment.Center;
         date.Format.SpaceBefore = Unit.FromMillimeter(2);
         date.Format.KeepWithNext = true;
@@ -70,6 +71,7 @@ internal static class ResultsPdf
         if (report.ShowTeamResults)
             AddTeamStandings(section, report.TeamGroups, measure, rowFont);
 
+        AddOfficials(section, appearance, measure);
         return document;
     }
 

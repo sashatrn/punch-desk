@@ -96,6 +96,8 @@ public partial class MainWindow : Window
         var close = new NativeMenuItem("Закрити змагання");
         var addStage = new NativeMenuItem("Додати етап…");
         _nativeAddStage = addStage;
+        var pdfAppearance = new NativeMenuItem("Оформлення PDF…");
+        _nativePdfAppearance = pdfAppearance;
         var remove = new NativeMenuItem("Видалити поточне змагання…");
         var trash = new NativeMenuItem("Кошик змагань…");
         var recent = new NativeMenuItem("Недавні");
@@ -104,6 +106,7 @@ public partial class MainWindow : Window
         open.Click += async (_, _) => await ChooseCompetitionAsync();
         close.Click += (_, _) => CloseCurrentCompetition();
         addStage.Click += async (_, _) => await AddStageAsync();
+        pdfAppearance.Click += async (_, _) => await EditPdfAppearance();
         remove.Click += async (_, _) => await TrashCurrentCompetition();
         trash.Click += async (_, _) => await ShowCompetitionTrash();
 
@@ -113,7 +116,8 @@ public partial class MainWindow : Window
             {
                 Menu = new NativeMenu
                 {
-                    create, createTest, open, close, addStage, new NativeMenuItemSeparator(), remove, trash, new NativeMenuItemSeparator(), recent
+                    create, createTest, open, close, addStage, pdfAppearance,
+                    new NativeMenuItemSeparator(), remove, trash, new NativeMenuItemSeparator(), recent
                 }
             },
             CreateNativeResultsMenu(),
@@ -126,6 +130,9 @@ public partial class MainWindow : Window
     {
         var hasCompetitions = _store.GetCompetitions().Count > 0;
         var hasOpenCompetition = _event is not null;
+        PdfAppearanceMenu.IsEnabled = hasOpenCompetition;
+        if (_nativePdfAppearance is { } pdfAppearance)
+            pdfAppearance.IsEnabled = hasOpenCompetition;
         var canAddStage = hasOpenCompetition && _event?.Rogaine is null;
         AddStageMenu.IsEnabled = canAddStage;
         if (_nativeAddStage is { } addStage)

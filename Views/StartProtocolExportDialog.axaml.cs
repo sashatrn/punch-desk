@@ -12,17 +12,20 @@ public partial class StartProtocolExportDialog : Window
     private readonly StartProtocol _protocol;
     private readonly Func<DirectoryInfo> _previewRoot;
     private readonly string _dateFileLabel;
+    private readonly PdfAppearance? _appearance;
     private readonly Dictionary<StartProtocolFormat, byte[]> _pdfs = [];
     private readonly Dictionary<StartProtocolFormat, string> _previewPaths = [];
     private DirectoryInfo? _previewFolder;
     private bool _busy;
 
-    internal StartProtocolExportDialog(Competition competition, StartProtocol protocol, Func<DirectoryInfo> previewRoot, string? dateFileLabel = null)
+    internal StartProtocolExportDialog(Competition competition, StartProtocol protocol, Func<DirectoryInfo> previewRoot,
+        string? dateFileLabel = null, PdfAppearance? appearance = null)
     {
         _competition = competition;
         _protocol = protocol;
         _previewRoot = previewRoot;
         _dateFileLabel = dateFileLabel ?? $"{competition.Date:yyyy-MM-dd}";
+        _appearance = appearance;
         InitializeComponent();
 
         Summary.Text = $"Учасників: {protocol.Entries.Count} · Без стартового часу: {protocol.Entries.Count(entry => !entry.Time.HasValue)}";
@@ -125,7 +128,7 @@ public partial class StartProtocolExportDialog : Window
     private async Task<byte[]> GetPdf(StartProtocolFormat format)
     {
         if (!_pdfs.TryGetValue(format, out var pdf))
-            _pdfs[format] = pdf = await Task.Run(() => StartProtocolPdf.Create(_competition, _protocol, format));
+            _pdfs[format] = pdf = await Task.Run(() => StartProtocolPdf.Create(_competition, _protocol, format, _appearance));
         return pdf;
     }
 

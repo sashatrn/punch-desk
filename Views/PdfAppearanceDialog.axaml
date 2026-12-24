@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.PdfAppearanceDialog" Title="Оформлення PDF"
+        Width="560" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
+  <StackPanel x:Name="Form" Margin="22" Spacing="14">
+    <TextBlock Classes="heading" Text="Оформлення PDF" />
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="Лівий логотип" />
+        <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" Height="88" Padding="8">
+          <Image x:Name="LeftLogo" Stretch="Uniform" />
+        </Border>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="Вибрати…" Click="ChooseLogo" AutomationProperties.Name="Вибрати лівий логотип" />
+          <Button x:Name="RemoveLeft" Content="Прибрати" Click="RemoveLogo" AutomationProperties.Name="Прибрати лівий логотип" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="6">
+        <TextBlock Classes="section" Text="Правий логотип" />
+        <Border Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" Height="88" Padding="8">
+          <Image x:Name="RightLogo" Stretch="Uniform" />
+        </Border>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Content="Вибрати…" Click="ChooseLogo" CommandParameter="right" AutomationProperties.Name="Вибрати правий логотип" />
+          <Button x:Name="RemoveRight" Content="Прибрати" Click="RemoveLogo" CommandParameter="right"
+                  AutomationProperties.Name="Прибрати правий логотип" />
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+      <StackPanel Spacing="6">
+        <TextBlock Text="Головний суддя" />
+        <TextBox x:Name="ChiefJudge" Classes="form-control" MaxLength="120" AutomationProperties.Name="Головний суддя" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="6">
+        <TextBlock Text="Секретар" />
+        <TextBox x:Name="Secretary" Classes="form-control" MaxLength="120" AutomationProperties.Name="Секретар" />
+      </StackPanel>
+    </Grid>
+    <TextBlock x:Name="Error" Classes="error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <Button x:Name="PreviewButton" Content="Переглянути PDF…" Click="Preview" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+        <Button x:Name="SaveButton" Classes="primary" Content="Зберегти" IsDefault="True" Click="Save" />
+      </StackPanel>
+    </Grid>
+  </StackPanel>
+</Window>

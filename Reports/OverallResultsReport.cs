@@ -4,6 +4,7 @@ using PunchDesk.Data;
 namespace PunchDesk.Reports;
 
 internal sealed record ResultsTab(string Name, string Url, bool Current);
+internal sealed record ResultsLogos(string? Left, string? Right);
 
 internal sealed record OverallResultsReport(string Title, bool Simulated, bool Provisional, string Method,
     string TotalLabel, IReadOnlyList<string> Stages, IReadOnlyList<OverallResultsReport.Group> Groups)
@@ -13,6 +14,7 @@ internal sealed record OverallResultsReport(string Title, bool Simulated, bool P
     internal sealed record Cell(string? Value, string? Status);
 
     public IReadOnlyList<ResultsTab> Navigation { get; init; } = [];
+    public ResultsLogos? Logos { get; init; }
 
     internal static string MethodLabel(ResultScoring scoring) => scoring switch
     {

@@ -27,19 +27,22 @@ internal static class StartProtocolPdf
         _ => throw new ArgumentOutOfRangeException(nameof(format))
     };
 
-    internal static byte[] Create(Competition competition, StartProtocol protocol, StartProtocolFormat format) =>
-        Render(CreateDocument(competition, protocol, format));
+    internal static byte[] Create(Competition competition, StartProtocol protocol, StartProtocolFormat format, PdfAppearance? appearance = null) =>
+        Render(CreateDocument(competition, protocol, format, appearance));
 
-    internal static Document CreateDocument(Competition competition, StartProtocol protocol, StartProtocolFormat format)
+    internal static Document CreateDocument(Competition competition, StartProtocol protocol, StartProtocolFormat format,
+        PdfAppearance? appearance = null)
     {
         var document = ReportPdf.CreateDocument(competition.DisplayName, $"Стартовий протокол - {Label(format).ToLower(Ukrainian)}");
         var section = document.Sections[0];
         using var measure = XGraphics.CreateMeasureContext(new XSize(595, 842), XGraphicsUnit.Point, XPageDirection.Downwards);
         var showStartNumbers = !competition.IsTeamRogaine && protocol.Entries.Any(entry => entry.StartNumber.HasValue);
-        var layout = new Layout(section, format, measure, competition, document.Info.Subject, showStartNumbers);
+        var layout = new Layout(section, format, measure, competition, document.Info.Subject, showStartNumbers, appearance);
+        var headingElements = section.Elements.Count;
         if (protocol.Entries.Count == 0)
         {
             section.AddParagraph("Учасників ще немає.");
+            AddOfficials(section, appearance, measure);
             return document;
         }
 
@@ -65,21 +68,22 @@ internal static class StartProtocolPdf
                 foreach (var club in protocol.Entries.GroupBy(entry => entry.Club.Trim(), Names)
                     .OrderBy(group => group.Key.Length == 0).ThenBy(group => group.Key, Names))
                     layout.AddTable(club.Key.Length == 0 ? "Без клубу" : club.Key, null, Sort(club));
-                KeepClubsTogether(section);
+                KeepClubsTogether(section, headingElements);
                 break;
         }
 
+        AddOfficials(section, appearance, measure);
         return document;
     }
 
-    private static void KeepClubsTogether(Section source)
+    private static void KeepClubsTogether(Section source, int headingElements)
     {
-        var clubs = source.Elements.OfType<Table>().ToArray();
+        var clubs = source.Elements.Skip(headingElements).OfType<Table>().ToArray();
         // Use the actual title on page one. Other clubs can move to a fresh page.
         var measurement = ReportPdf.CreateDocument("", "");
         var section = measurement.Sections[0];
-        foreach (var heading in source.Elements.TakeWhile(element => element is Paragraph).Cast<Paragraph>())
-            section.Add(heading.Clone());
+        foreach (var heading in source.Elements.Take(headingElements))
+            section.Elements.Add((DocumentObject)heading.Clone());
         for (var index = 0; index < clubs.Length; index++)
         {
             if (index > 0)
@@ -95,7 +99,7 @@ internal static class StartProtocolPdf
         var pageCount = renderer.FormattedDocument!.PageCount;
         for (var page = 1; page <= pageCount; page++)
         {
-            foreach (var index in renderer.GetDocumentObjectsFromPage(page).OfType<Table>().Select(table => (int)table.Tag!).Distinct())
+            foreach (var index in renderer.GetDocumentObjectsFromPage(page).OfType<Table>().Select(table => table.Tag).OfType<int>().Distinct())
                 pageCounts[index]++;
         }
         for (var index = 0; index < clubs.Length; index++)
@@ -141,25 +145,26 @@ internal static class StartProtocolPdf
         private readonly XFont _heading = new(FontFamily, 11, XFontStyleEx.Bold);
 
         internal Layout(Section section, StartProtocolFormat format, XGraphics measure, Competition competition, string subtitle,
-            bool showStartNumbers)
+            bool showStartNumbers, PdfAppearance? appearance)
         {
             _section = section;
             _format = format;
             _showStartNumbers = showStartNumbers;
             _measure = measure;
-            var title = section.AddParagraph();
+            var (heading, headingWidth) = ProtocolHeading(section, ContentWidth, appearance);
+            var title = heading.AddParagraph();
             title.Format.Font.Size = Unit.FromPoint(14);
             title.Format.Font.Bold = true;
             title.Format.Alignment = ParagraphAlignment.Center;
             title.Format.KeepWithNext = true;
             title.Format.SpaceAfter = Unit.FromMillimeter(2);
-            AddWrappedText(title, competition.DisplayName, ContentWidth.Point, measure, new XFont(FontFamily, 14, XFontStyleEx.Bold));
+            AddWrappedText(title, competition.DisplayName, headingWidth.Point, measure, new XFont(FontFamily, 14, XFontStyleEx.Bold));
 
-            var type = section.AddParagraph(subtitle);
+            var type = heading.AddParagraph(subtitle);
             type.Format.Alignment = ParagraphAlignment.Center;
             type.Format.Font.Bold = true;
             type.Format.KeepWithNext = true;
-            var date = section.AddParagraph(competition.Date.ToString("dd.MM.yyyy", Ukrainian));
+            var date = heading.AddParagraph(competition.Date.ToString("dd.MM.yyyy", Ukrainian));
             date.Format.Alignment = ParagraphAlignment.Center;
             date.Format.KeepWithNext = true;
             date.Format.SpaceAfter = Unit.FromMillimeter(3);
