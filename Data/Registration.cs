@@ -77,6 +77,7 @@ public sealed record RaceClass(long Id, string Name, long CourseId, string Cours
 public sealed class ParticipantRow : INotifyPropertyChanged
 {
     private string _error = "";
+    private string _teamImportStatus = "";
     private string? _club = "";
     private bool _isChipRented = true;
 
@@ -98,6 +99,20 @@ public sealed class ParticipantRow : INotifyPropertyChanged
         }
     }
     public string? Chip { get; set; } = "";
+    public string? ImportTeamName { get; set; }
+    public string TeamImportStatus
+    {
+        get => _teamImportStatus;
+        internal set
+        {
+            if (_teamImportStatus == value)
+                return;
+
+            _teamImportStatus = value;
+            NotifyPropertyChanged();
+        }
+    }
+
     public bool IsChipRented
     {
         get => _isChipRented;

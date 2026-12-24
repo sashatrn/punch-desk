@@ -10,21 +10,38 @@ public partial class ImportDialog : Window
     private readonly EventStore _store;
     private readonly long _eventId;
     private readonly ClipboardTable _table;
+    private readonly bool _isTeamRogaine;
     private readonly ComboBox[] _mapping;
+    private RogaineTeamImportPreview? _teamPreview;
     private List<ParticipantRow> _rows = [];
     private int[]? _previewMapping;
     private bool _previewHasHeader;
     private bool _settingColumns;
 
-    internal ImportDialog(EventStore store, long eventId, ClipboardTable table)
+    internal ImportDialog(EventStore store, Competition competition, ClipboardTable table)
     {
         _store = store;
-        _eventId = eventId;
+        _eventId = competition.Id;
         _table = table;
+        _isTeamRogaine = competition.IsTeamRogaine;
         InitializeComponent();
-        GridColumnLayout.Attach(this, Preview, store, "excel-preview");
-        _mapping = [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource];
-        HasHeader.IsChecked = table.HasHeader;
+        var clubColumn = Preview.Columns.Single(column => Equals(column.ColumnKey, "club"));
+        TeamSourcePanel.IsVisible = _isTeamRogaine;
+        if (_isTeamRogaine)
+        {
+            Width = 1180;
+            clubColumn.Header = ClubLabel.Text = "Клуб";
+        }
+        else
+        {
+            MappingPanel.ColumnDefinitions.RemoveAt(ClipboardTable.TeamField);
+            Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "team")));
+        }
+
+        GridColumnLayout.Attach(this, Preview, store, _isTeamRogaine ? "excel-team-preview" : "excel-preview");
+        _mapping = _isTeamRogaine ? [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, TeamSource]
+            : [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource];
+        HasHeader.IsChecked = table.HasHeaders(_isTeamRogaine);
         HasHeader.IsCheckedChanged += (_, _) => LoadColumns();
         foreach (var selector in _mapping)
             selector.SelectionChanged += (_, _) => RebuildPreview();
@@ -40,7 +57,7 @@ public partial class ImportDialog : Window
         for (var field = 0; field < _mapping.Length; field++)
         {
             _mapping[field].ItemsSource = options;
-            _mapping[field].SelectedIndex = _table.DefaultColumn(field, header) + 1;
+            _mapping[field].SelectedIndex = _table.DefaultColumn(field, header, _isTeamRogaine) + 1;
         }
 
         _settingColumns = false;
@@ -74,6 +91,8 @@ public partial class ImportDialog : Window
                     current.Club = old.Club;
                 if (mapping[4] == previousMapping[4])
                     current.Chip = old.Chip;
+                if (_isTeamRogaine && mapping[ClipboardTable.TeamField] == previousMapping[ClipboardTable.TeamField])
+                    current.ImportTeamName = old.ImportTeamName;
                 current.IsChipRented = old.IsChipRented;
             }
         }
@@ -95,17 +114,27 @@ public partial class ImportDialog : Window
 
     private void ValidatePreview()
     {
+        _teamPreview = null;
         try
         {
-            _store.ValidateParticipants(_eventId, _rows);
+            if (_isTeamRogaine)
+                _teamPreview = _store.PreviewRogaineTeamImport(_eventId, _rows);
+            else
+                _store.ValidateParticipants(_eventId, _rows);
             var mapping = GetMapping();
             var duplicated = mapping.Where(index => index >= 0).GroupBy(index => index).Any(group => group.Count() > 1);
             var errorCount = _rows.Count(row => row.Error.Length > 0);
             Summary.Text = $"Рядків: {_rows.Count} · З помилками: {errorCount}";
+            if (_teamPreview is { } teams)
+            {
+                var targets = teams.Targets.OfType<RogaineTeamImportTarget>().Distinct().ToArray();
+                Summary.Text += $" · Нові команди: {targets.Count(target => target.TeamId is null)}"
+                    + $" · Наявні команди: {targets.Count(target => target.TeamId is not null)} · Без команди: {teams.WithoutTeam}";
+            }
             Error.Text = duplicated ? "Один стовпець можна призначити лише одному полю." : "";
             ImportButton.IsEnabled = _rows.Count > 0 && errorCount == 0 && !duplicated;
         }
-        catch (SqliteException error)
+        catch (Exception error) when (error is RegistrationException or SqliteException)
         {
             Error.Text = error.Message;
             ImportButton.IsEnabled = false;
@@ -117,13 +146,17 @@ public partial class ImportDialog : Window
         if (!Preview.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true))
             return;
 
-        ValidatePreview();
+        if (!_isTeamRogaine)
+            ValidatePreview();
         if (!ImportButton.IsEnabled)
             return;
 
         try
         {
-            _store.AddParticipants(_eventId, _rows);
+            if (_teamPreview is { } teams)
+                _store.ImportRogaineTeamParticipants(_eventId, _rows, teams);
+            else
+                _store.AddParticipants(_eventId, _rows);
             Close(true);
         }
         catch (Exception error) when (error is RegistrationException or SqliteException)

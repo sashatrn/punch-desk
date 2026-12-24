@@ -128,6 +128,20 @@ public sealed partial class EventStore
         }
 
         ValidateRogaineTeamMembers(connection, transaction, eventId, teamId, memberIds);
+        var id = WriteRogaineTeam(connection, transaction, eventId, teamId, number, name, classId);
+        using var clear = Command(connection, "DELETE FROM rogaine_team_members WHERE competition_id = $event AND team_id = $team",
+            ("$event", eventId), ("$team", id));
+        clear.Transaction = transaction;
+        clear.ExecuteNonQuery();
+        AddRogaineTeamMembers(connection, transaction, eventId, id, memberIds);
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+        return id;
+    }
+
+    private static long WriteRogaineTeam(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        long? teamId, int number, string name, long classId)
+    {
         using var save = Command(connection, teamId is null ? """
             INSERT INTO rogaine_teams(competition_id, number, name, class_id) VALUES ($event, $number, $name, $class) RETURNING id
             """ : """
@@ -135,23 +149,22 @@ public sealed partial class EventStore
             WHERE competition_id = $event AND id = $team RETURNING id
             """, ("$event", eventId), ("$team", teamId), ("$number", number), ("$name", name), ("$class", classId));
         save.Transaction = transaction;
-        long id;
         try
         {
-            id = (long?)save.ExecuteScalar() ?? throw new RegistrationException("Команди вже немає в цьому змаганні.");
+            return (long?)save.ExecuteScalar() ?? throw new RegistrationException("Команди вже немає в цьому змаганні.");
         }
         catch (SqliteException error) when (error.SqliteExtendedErrorCode == UniqueConstraint)
         {
             throw new RegistrationException($"Команда з номером {number} уже є.");
         }
+    }
 
-        using var clear = Command(connection, "DELETE FROM rogaine_team_members WHERE competition_id = $event AND team_id = $team",
-            ("$event", eventId), ("$team", id));
-        clear.Transaction = transaction;
-        clear.ExecuteNonQuery();
+    private static void AddRogaineTeamMembers(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        long teamId, IEnumerable<long> memberIds)
+    {
         using var add = Command(connection, """
             INSERT INTO rogaine_team_members(competition_id, team_id, participant_id) VALUES ($event, $team, $participant)
-            """, ("$event", eventId), ("$team", id));
+            """, ("$event", eventId), ("$team", teamId));
         add.Transaction = transaction;
         var participant = add.Parameters.Add("$participant", SqliteType.Integer);
         foreach (var memberId in memberIds)
@@ -159,9 +172,6 @@ public sealed partial class EventStore
             participant.Value = memberId;
             add.ExecuteNonQuery();
         }
-        transaction.Commit();
-        NotifyResultsChanged(eventId);
-        return id;
     }
 
     private static void ValidateRogaineTeamMembers(SqliteConnection connection, SqliteTransaction transaction, long eventId,

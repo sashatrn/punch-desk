@@ -493,27 +493,29 @@ public sealed partial class EventStore
         NotifyResultsChanged(eventId);
     }
 
-    private static void SaveParticipants(SqliteConnection connection, SqliteTransaction transaction,
-        long eventId, IReadOnlyList<ParticipantRow> rows, bool update)
+    private static long[] SaveParticipants(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, IReadOnlyList<ParticipantRow> rows, bool update, IReadOnlyDictionary<string, long>? classes = null)
     {
         if (rows.Count == 0)
             throw new RegistrationException("Додайте хоча б одного учасника.");
 
-        var classes = ValidateRows(connection, transaction, eventId, rows);
+        classes ??= ValidateRows(connection, transaction, eventId, rows);
         if (rows.Any(row => row.Error.Length > 0))
             throw new RegistrationException(rows.Count == 1 ? rows[0].Error : "Виправте помилки перед збереженням.");
 
-        foreach (var row in rows)
+        var ids = new long[rows.Count];
+        for (var index = 0; index < rows.Count; index++)
         {
+            var row = rows[index];
             var sql = update
                 ? """
                   UPDATE participants SET class_id = $class, family_name = $family,
                       given_name = $given, club_id = $club, chip = $chip, chip_rented = $rented
-                  WHERE competition_id = $event AND id = $id AND is_archived = 0
+                  WHERE competition_id = $event AND id = $id AND is_archived = 0 RETURNING id
                   """
                 : """
                   INSERT INTO participants(competition_id, class_id, family_name, given_name, club_id, chip, chip_rented)
-                  VALUES ($event, $class, $family, $given, $club, $chip, $rented)
+                  VALUES ($event, $class, $family, $given, $club, $chip, $rented) RETURNING id
                   """;
             using var command = Command(connection, sql,
                 ("$event", eventId), ("$class", classes[Clean(row.ClassName)]),
@@ -522,9 +524,9 @@ public sealed partial class EventStore
             command.Transaction = transaction;
             if (update)
                 command.Parameters.AddWithValue("$id", row.Id);
-            if (command.ExecuteNonQuery() != 1)
-                throw new RegistrationException("Учасника вже немає в цьому змаганні.");
+            ids[index] = (long?)command.ExecuteScalar() ?? throw new RegistrationException("Учасника вже немає в цьому змаганні.");
         }
+        return ids;
     }
 
     private static Dictionary<string, long> ValidateRows(SqliteConnection connection, SqliteTransaction transaction,

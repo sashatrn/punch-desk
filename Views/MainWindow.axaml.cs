@@ -430,8 +430,8 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(text))
                 throw new RegistrationException("У буфері обміну немає тексту. Скопіюйте клітинки з Excel або Google Sheets.");
 
-            var dialog = new ImportDialog(_store, race.Id, ClipboardTable.Parse(text));
-            if (await dialog.ShowDialog<bool>(this))
+            var dialog = new ImportDialog(_store, race, ClipboardTable.Parse(text));
+            if (await dialog.ShowDialog<bool>(this) && _event?.Id == race.Id)
                 RefreshParticipants(race.Id);
         });
     }

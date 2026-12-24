@@ -4,6 +4,8 @@ namespace PunchDesk.Data;
 
 internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
 {
+    internal const int TeamField = 5;
+    private static readonly string[] TeamHeaders = ["команда", "назва команди", "team", "team name"];
     private static readonly string[][] HeaderNames =
     [
         ["прізвище", "surname", "last name", "family name"],
@@ -14,7 +16,10 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
     ];
 
     public int Width => rows.Max(row => row.Length);
-    public bool HasHeader => HeaderNames.Count(names => rows[0].Any(cell => Matches(names, cell))) >= 2;
+    public bool HasHeader => HasHeaders(includeTeam: false);
+
+    internal bool HasHeaders(bool includeTeam) => Enumerable.Range(0, includeTeam ? TeamField + 1 : TeamField)
+        .Count(field => DefaultColumn(field, hasHeader: true, includeTeam) >= 0) >= 2;
 
     public static ClipboardTable Parse(string text)
     {
@@ -50,15 +55,22 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
         return string.IsNullOrEmpty(example) ? $"Стовпець {index + 1}" : $"{index + 1} · {example}";
     }
 
-    public int DefaultColumn(int field, bool hasHeader) => hasHeader
-        ? Array.FindIndex(rows[0], text => Matches(HeaderNames[field], text))
-        : field < Width ? field : -1;
+    public int DefaultColumn(int field, bool hasHeader, bool includeTeam = false)
+    {
+        if (!hasHeader)
+            return field < TeamField && field < Width ? field : -1;
+        if (field == TeamField)
+            return Array.FindIndex(rows[0], text => Matches(TeamHeaders, text));
+        return Array.FindIndex(rows[0], text => Matches(HeaderNames[field], text) &&
+            !(includeTeam && field == 3 && Matches(TeamHeaders, text)));
+    }
 
     public List<ParticipantRow> CreateRows(IReadOnlyList<int> mapping, bool hasHeader) =>
         rows.Skip(hasHeader ? 1 : 0).Select(row => new ParticipantRow
         {
             FamilyName = Cell(row, mapping[0]), GivenName = Cell(row, mapping[1]),
-            ClassName = Cell(row, mapping[2]), Club = Cell(row, mapping[3]), Chip = Cell(row, mapping[4])
+            ClassName = Cell(row, mapping[2]), Club = Cell(row, mapping[3]), Chip = Cell(row, mapping[4]),
+            ImportTeamName = mapping.Count > TeamField ? Cell(row, mapping[TeamField]) : null
         }).ToList();
 
     private static string Cell(string[] row, int column) =>

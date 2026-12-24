@@ -6,7 +6,7 @@
       <TextBlock Classes="heading" Text="Вставлення учасників" />
       <CheckBox x:Name="HasHeader" Content="Перший рядок містить заголовки" />
     </StackPanel>
-    <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="10">
+    <Grid x:Name="MappingPanel" Grid.Row="1" ColumnDefinitions="*,*,*,*,*,*" ColumnSpacing="10">
       <StackPanel Spacing="4">
         <TextBlock Text="Прізвище" /><ComboBox x:Name="FamilySource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець прізвища" />
       </StackPanel>
@@ -17,10 +17,13 @@
         <TextBlock Text="Група" /><ComboBox x:Name="ClassSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець групи" />
       </StackPanel>
       <StackPanel Grid.Column="3" Spacing="4">
-        <TextBlock Text="Клуб / команда" /><ComboBox x:Name="ClubSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець клубу" />
+        <TextBlock x:Name="ClubLabel" Text="Клуб / команда" /><ComboBox x:Name="ClubSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець клубу" />
       </StackPanel>
       <StackPanel Grid.Column="4" Spacing="4">
         <TextBlock Text="№ чипа" /><ComboBox x:Name="ChipSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець номера чипа" />
+      </StackPanel>
+      <StackPanel x:Name="TeamSourcePanel" Grid.Column="5" Spacing="4">
+        <TextBlock Text="Команда" /><ComboBox x:Name="TeamSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець команди" />
       </StackPanel>
     </Grid>
     <Border Grid.Row="2" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
@@ -42,10 +45,16 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
+          <DataGridTextColumn ColumnKey="team" Header="Команда" Width="140" Binding="{Binding ImportTeamName, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTemplateColumn ColumnKey="validation" Header="Перевірка" Width="265" IsReadOnly="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="data:ParticipantRow">
-                <TextBlock Classes="error" Text="{Binding Error}" VerticalAlignment="Center" Margin="8,4" />
+                <StackPanel VerticalAlignment="Center" Margin="8,4">
+                  <TextBlock Classes="error" Text="{Binding Error}" TextWrapping="Wrap"
+                             IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <TextBlock Classes="muted" Text="{Binding TeamImportStatus}" TextWrapping="Wrap"
+                             IsVisible="{Binding TeamImportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
