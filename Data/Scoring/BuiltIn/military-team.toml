@@ -1,0 +1,23 @@
+schema_version = 1
+id = "military-team"
+name = "Військовий"
+type = "team"
+description = "Сума всіх зарахованих індивідуальних балів. За рівності балів місця визначаються за назвою клубу."
+
+tie_break = "club_name"
+include_zero_points = true
+fallback_category = "overall"
+
+[[categories]]
+id = "academies"
+name = "ВВНЗ"
+match_contains = "ВВНЗ"
+
+[[categories]]
+id = "armed-forces"
+name = "ЗСУ"
+match_contains = "ЗСУ"
+
+[[categories]]
+id = "overall"
+name = "Загальний залік"

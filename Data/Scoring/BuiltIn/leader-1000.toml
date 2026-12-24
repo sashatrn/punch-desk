@@ -1,0 +1,8 @@
+schema_version = 1
+id = "leader-1000"
+name = "1000 балів лідеру"
+type = "individual"
+description = "1000 × час лідера групи / час учасника, з округленням до цілого. Бали отримують учасники зі статусом OK."
+
+[points]
+formula = "Round(1000 * [leader_time] / [time], 0)"

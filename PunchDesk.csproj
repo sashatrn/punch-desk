@@ -12,6 +12,7 @@
     <AvaloniaResource Include="Assets/AppIcon.png" />
     <EmbeddedResource Include="LiveResults/Browser/*" />
     <EmbeddedResource Include="Reports/Fonts/LiberationSans-*.ttf" />
+    <EmbeddedResource Include="Data/Scoring/BuiltIn/*.toml" />
     <EmbeddedResource Include="Audio/return-rented-card.wav" />
     <None Update="Reports/Fonts/LICENSE" Link="LiberationSans-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -20,6 +21,7 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+    <PackageReference Include="NCalc.Core" Version="7.7.0" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <PackageReference Include="ProDataGrid" Version="12.2.0.1" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
@@ -27,6 +29,7 @@
     <PackageReference Include="System.IO.Ports" Version="10.0.16" />
     <!-- Use a patched version of PDFsharp's transitive PKCS dependency. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageReference Include="Tomlyn" Version="2.11.6" />
     <Compile Remove="Tests/**/*.cs" />
     <InternalsVisibleTo Include="PunchDesk.Tests" />
   </ItemGroup>

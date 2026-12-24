@@ -1,0 +1,20 @@
+schema_version = 1
+id = "side-by-side-team"
+name = "Пліч-о-пліч"
+type = "team"
+description = "До 6 найкращих результатів у 5–9 класах і до 4 у 9–12 класах. Підсумовуються індивідуальні бали. За рівності балів порівнюються зараховані місця."
+
+tie_break = "best_places"
+include_zero_points = false
+
+[[categories]]
+id = "junior"
+name = "5–9 класи"
+take = 6
+match_regex = '^(?:(?:Ч|Ж|Х|Д|M|W|Mix|Мікс(?:и)?)\s*)?(?:5\s*[-–]\s*6|7\s*[-–]\s*8|9|5\s*[-–]\s*9)(?:\s*клас(?:и|ів)?)?$'
+
+[[categories]]
+id = "senior"
+name = "9–12 класи"
+take = 4
+match_regex = '^(?:(?:Ч|Ж|Х|Д|M|W|Mix|Мікс(?:и)?)\s*)?(?:9\s*[-–]\s*10|11\s*[-–]\s*12|9\s*[-–]\s*12)(?:\s*клас(?:и|ів)?)?$'

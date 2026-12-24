@@ -35,7 +35,8 @@ internal static class IndividualResults
     public static ResultSnapshot Build(Competition competition, IReadOnlyList<ResultReadout> newestFirst,
         IReadOnlyDictionary<int, int>? rogainePoints = null)
     {
-        var pointsForUnplaced = competition.Scoring is ResultScoring.SideBySide or ResultScoring.Military ? (int?)0 : null;
+        var pointsRule = BuiltInScoringRules.Individual(competition.Scoring)?.Individual;
+        var pointsForUnplaced = pointsRule?.Unplaced;
         var groups = newestFirst.GroupBy(readout => readout.ClassId).Select(group =>
         {
             var results = group.GroupBy(readout => readout.ParticipantId)
@@ -63,7 +64,7 @@ internal static class IndividualResults
                 results[index] = competition.Rogaine is not null ? result with { Place = place } : result with
                 {
                     Place = place, Behind = elapsed - leader!.Value,
-                    Points = CalculatePoints(competition.Scoring, place, leader.Value, elapsed)
+                    Points = pointsRule?.Score(place, leader.Value, elapsed)
                 };
             }
 
@@ -93,24 +94,8 @@ internal static class IndividualResults
         };
     }
 
-    private static int? CalculatePoints(ResultScoring scoring, int place, TimeSpan leader, TimeSpan elapsed) => scoring switch
-    {
-        ResultScoring.ThousandPoints => (int)Math.Round(1000m * leader.Ticks / elapsed.Ticks, MidpointRounding.AwayFromZero),
-        ResultScoring.SideBySide or ResultScoring.Military => PointsFromPlace(scoring, place),
-        _ => null
-    };
-
-    internal static int PointsFromPlace(ResultScoring scoring, int? place) => (scoring, place) switch
-    {
-        (_, null) => 0,
-        (ResultScoring.SideBySide, int position) => position switch
-        {
-            1 => 100, 2 => 95, 3 => 90, 4 => 85, _ => Math.Max(1, 89 - position)
-        },
-        (ResultScoring.Military, int position) => position switch
-        {
-            1 => 45, 2 => 42, 3 => 40, 4 => 38, _ => Math.Max(1, 41 - position)
-        },
-        _ => throw new ArgumentOutOfRangeException(nameof(scoring))
-    };
+    internal static int PointsFromPlace(ResultScoring scoring, int? place) => place is not int position ? 0 : scoring is ResultScoring.SideBySide or ResultScoring.Military
+        ? BuiltInScoringRules.Individual(scoring)?.Individual?.Score(position, TimeSpan.Zero, TimeSpan.Zero)
+            ?? throw new ArgumentOutOfRangeException(nameof(scoring))
+        : throw new ArgumentOutOfRangeException(nameof(scoring));
 }

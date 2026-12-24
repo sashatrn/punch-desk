@@ -1,0 +1,10 @@
+schema_version = 1
+id = "military-individual"
+name = "Військовий"
+type = "individual"
+description = "Перші п’ять місць дають 45, 42, 40, 38 і 36 балів. Далі на бал менше за кожне місце, мінімум 1. Незарахований результат дає 0 балів."
+
+[points]
+by_place = [45, 42, 40, 38]
+otherwise = "Max(1, 41 - [place])"
+unplaced = 0
