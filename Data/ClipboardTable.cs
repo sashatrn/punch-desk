@@ -7,6 +7,8 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
     internal const int RentalField = 5;
     internal const int TeamField = 6;
     internal const int TeamNumberField = 7;
+    internal const int StartNumberField = 8;
+    internal const int FieldCount = StartNumberField + 1;
     internal const string TeamNumberHeader = "№ команди";
     private static readonly string[] TeamHeaders = ["команда", "назва команди", "team", "team name"];
     private static readonly string[][] HeaderNames =
@@ -18,13 +20,14 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
         ["чип", "чіп", "№ чипа", "номер чипа", "номер чіпа", "si", "si-card", "si card", "chip", "card", "card number"],
         ["оренда", "орендований чип", "орендований чіп", "rental", "rented", "rented chip"],
         TeamHeaders,
-        [TeamNumberHeader, "номер команди", "team number", "team no", "team no."]
+        [TeamNumberHeader, "номер команди", "team number", "team no", "team no."],
+        ["№", "стартовий номер", "№ учасника", "номер учасника", "bib", "bib number", "start number"]
     ];
 
     public int Width => rows.Max(row => row.Length);
     public bool HasHeader => HasHeaders(includeTeam: false);
 
-    internal bool HasHeaders(bool includeTeam) => Enumerable.Range(0, includeTeam ? HeaderNames.Length : TeamField)
+    internal bool HasHeaders(bool includeTeam) => Enumerable.Range(0, FieldCount)
         .Count(field => DefaultColumn(field, hasHeader: true, includeTeam) >= 0) >= 2;
 
     public static ClipboardTable Parse(string text)
@@ -63,6 +66,8 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
 
     public int DefaultColumn(int field, bool hasHeader, bool includeTeam = false)
     {
+        if ((includeTeam && field == StartNumberField) || (!includeTeam && field is TeamField or TeamNumberField))
+            return -1;
         if (!hasHeader)
             return field < RentalField && field < Width ? field : -1;
         return Array.FindIndex(rows[0], text => Matches(HeaderNames[field], text) &&
@@ -80,7 +85,8 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
                 IsChipRented = rental != "0",
                 InvalidRentalValue = rental is not ("" or "0" or "1"),
                 ImportTeamName = mapping.Count > TeamField ? Cell(row, mapping[TeamField]) : null,
-                ImportTeamNumber = mapping.Count > TeamNumberField ? Cell(row, mapping[TeamNumberField]) : null
+                ImportTeamNumber = mapping.Count > TeamNumberField ? Cell(row, mapping[TeamNumberField]) : null,
+                StartNumber = mapping.Count > StartNumberField ? Cell(row, mapping[StartNumberField]) : ""
             };
         }).ToList();
 

@@ -28,6 +28,9 @@
       <StackPanel x:Name="TeamSourcePanel" Grid.Column="6" Spacing="4">
         <TextBlock Text="Команда" /><ComboBox x:Name="TeamSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець команди" />
       </StackPanel>
+      <StackPanel x:Name="StartNumberSourcePanel" Grid.Column="6" Spacing="4">
+        <TextBlock Text="№ учасника" /><ComboBox x:Name="StartNumberSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець стартового номера" />
+      </StackPanel>
       <StackPanel x:Name="TeamNumberSourcePanel" Grid.Column="7" Spacing="4">
         <TextBlock Text="№ команди" /><ComboBox x:Name="TeamNumberSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець номера команди" />
       </StackPanel>
@@ -39,6 +42,7 @@
         <DataGrid.Columns>
           <DataGridTextColumn ColumnKey="family-name" Header="Прізвище" Width="150" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="given-name" Header="Ім’я" Width="130" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTextColumn ColumnKey="start-number" Header="№" Width="78" Binding="{Binding StartNumber, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="group" Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="club" Header="Клуб / команда" Width="160" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="100" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />

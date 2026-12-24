@@ -508,7 +508,7 @@ public sealed partial class EventStore
         if (rows.Count == 0)
             throw new RegistrationException("Додайте хоча б одного учасника.");
 
-        classIds ??= ValidateRows(connection, transaction, eventId, rows);
+        classIds ??= ValidateRows(connection, transaction, eventId, rows, editingParticipantId: update ? rows[0].Id : 0);
         if (rows.Any(row => row.Error.Length > 0))
             throw new RegistrationException(rows.Count == 1 ? rows[0].Error : "Виправте помилки перед збереженням.");
 
@@ -556,7 +556,7 @@ public sealed partial class EventStore
 
     private static long[] ValidateRows(SqliteConnection connection, SqliteTransaction transaction, long eventId,
         IReadOnlyList<ParticipantRow> rows, IReadOnlyDictionary<string, long>? classes = null,
-        IReadOnlyList<long?>? teamClasses = null)
+        IReadOnlyList<long?>? teamClasses = null, long editingParticipantId = 0)
     {
         classes ??= ReadParticipantClasses(connection, transaction, eventId);
         var classIds = new long[rows.Count];
@@ -575,6 +575,11 @@ public sealed partial class EventStore
             .GroupBy(chip => chip).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
         var teamCompetition = rows.Any(row => !string.IsNullOrWhiteSpace(row.StartNumber)) &&
             ReadResultsCompetition(connection, transaction, eventId)?.IsTeamRogaine == true;
+        var startNumbers = rows.Select(row => ParsePositiveNumber(row.StartNumber)).ToArray();
+        var duplicateStartNumbers = startNumbers.OfType<int>().GroupBy(number => number)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
+        var usedStartNumbers = !teamCompetition && startNumbers.Any(number => number.HasValue)
+            ? ReadUsedStartNumbers(connection, transaction, eventId, editingParticipantId) : [];
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
@@ -592,8 +597,12 @@ public sealed partial class EventStore
             {
                 if (teamCompetition)
                     errors.Add("У командному рогейні номер призначається команді");
-                else if (ParsePositiveNumber(row.StartNumber) is null)
+                else if (startNumbers[index] is not int startNumber)
                     errors.Add("Стартовий номер має бути цілим додатним числом");
+                else if (duplicateStartNumbers.Contains(startNumber))
+                    errors.Add($"Стартовий номер {startNumber} повторюється у вставлених рядках");
+                else if (usedStartNumbers.Contains(startNumber))
+                    errors.Add($"Стартовий номер {startNumber} уже призначено іншому учаснику");
             }
 
             var chip = ParseChip(row.Chip);
@@ -611,6 +620,21 @@ public sealed partial class EventStore
         }
 
         return classIds;
+    }
+
+    private static HashSet<int> ReadUsedStartNumbers(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId, long editingParticipantId)
+    {
+        using var query = Command(connection, """
+            SELECT start_number FROM participants
+            WHERE competition_id = $event AND id <> $participant AND start_number IS NOT NULL
+            """, ("$event", eventId), ("$participant", editingParticipantId));
+        query.Transaction = transaction;
+        using var reader = query.ExecuteReader();
+        var numbers = new HashSet<int>();
+        while (reader.Read())
+            numbers.Add(reader.GetInt32(0));
+        return numbers;
     }
 
     internal static int? ParseChip(string? value) => ParsePositiveNumber(value);

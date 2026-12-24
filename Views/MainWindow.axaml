@@ -284,7 +284,8 @@
                     <DataGridTextColumn ColumnKey="given-name" Header="Ім’я" Width="160"
                                         SortMemberPath="GivenName" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
                     <DataGridTextColumn ColumnKey="start-number" Header="№" Width="78" IsVisible="False"
-                                        SortMemberPath="StartNumber" Binding="{Binding StartNumber, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                                        SortMemberPath="StartNumber" Binding="{Binding StartNumber, DataType=data:ParticipantRow, Mode=TwoWay}"
+                                        ClipboardContentBinding="{Binding StartNumber, DataType=data:ParticipantRow, Mode=OneWay}" />
                     <DataGridTextColumn ColumnKey="group" Header="Група" Width="90"
                                         SortMemberPath="ClassName" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}"
                                         ClipboardContentBinding="{Binding ClipboardClassName, DataType=data:ParticipantRow, Mode=OneWay}" />

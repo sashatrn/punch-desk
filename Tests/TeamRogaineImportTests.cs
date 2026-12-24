@@ -163,6 +163,7 @@ public sealed class TeamRogaineImportTests : IDisposable
             Assert.Null(participants[1].TeamLabel);
             var unassigned = await CopyParticipant(participants[1]);
             var table = await CopyParticipant(participants[0]);
+            Assert.Equal(-1, table.DefaultColumn(ClipboardTable.StartNumberField, hasHeader: true));
             var mapping = Enumerable.Range(0, ClipboardTable.TeamNumberField + 1)
                 .Select(field => table.DefaultColumn(field, hasHeader: true, includeTeam: true)).ToArray();
             Assert.All(mapping, column => Assert.True(column >= 0));
@@ -174,12 +175,19 @@ public sealed class TeamRogaineImportTests : IDisposable
             Assert.Equal("27", row.ImportTeamNumber);
             Assert.Equal("Відкрита", row.ClassName);
 
+            var clipboard = window.Clipboard!;
+            var lines = (await clipboard.TryGetTextAsync())!.TrimEnd('\r', '\n').Split('\n');
+            await clipboard.SetTextAsync($"{lines[0].TrimEnd('\r')}\t№\n{lines[1]}\t100");
             Click(window, "PasteButton");
             await Flush();
             var dialog = Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
             Assert.Equal(mapping[ClipboardTable.TeamNumberField] + 1, dialog.FindControl<ComboBox>("TeamNumberSource")!.SelectedIndex);
             var preview = dialog.FindControl<DataGrid>("Preview")!;
-            Assert.Equal("До наявної команди № 27", Assert.Single(preview.ItemsSource!.Cast<ParticipantRow>()).TeamImportStatus);
+            Assert.False(dialog.FindControl<StackPanel>("StartNumberSourcePanel")!.IsVisible);
+            Assert.DoesNotContain(preview.Columns, column => Equals(column.ColumnKey, "start-number"));
+            var imported = Assert.Single(preview.ItemsSource!.Cast<ParticipantRow>());
+            Assert.Equal("До наявної команди № 27", imported.TeamImportStatus);
+            Assert.Empty(imported.StartNumber!);
 
             async Task<ClipboardTable> CopyParticipant(ParticipantRow participant)
             {

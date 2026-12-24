@@ -314,6 +314,31 @@ public sealed class RegistrationTests : IDisposable
         }
     }
 
+    [Fact]
+    public void StartNumbersAreUniqueAcrossGroupsWithinACompetition()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Перший старт");
+        store.AddClass(race, "Ч21", Assert.Single(store.GetCourses(race)).Id);
+        var otherRace = CreateRace(store, "Другий старт");
+        var row = Row("Ж21", "");
+        row.StartNumber = "25";
+        store.AddParticipants(race, [row]);
+        store.AddParticipants(otherRace, [row]);
+
+        var other = Row("Ч21", "");
+        other.StartNumber = "025";
+        Assert.Contains("25 уже призначено", Assert.Throws<RegistrationException>(() => store.AddParticipants(race, [other])).Message);
+        other.StartNumber = "26";
+        store.AddParticipants(race, [other]);
+
+        var existing = Assert.Single(store.GetParticipants(race), participant => participant.ClassName == "Ж21");
+        store.UpdateParticipant(race, existing);
+        existing.StartNumber = "26";
+        Assert.Contains("26 уже призначено", Assert.Throws<RegistrationException>(() => store.UpdateParticipant(race, existing)).Message);
+        Assert.Equal("25", Assert.Single(store.GetParticipants(race), participant => participant.Id == existing.Id).StartNumber);
+    }
+
     [AvaloniaFact]
     public async Task CalendarSelectionReplacesAnInvalidTypedCompetitionDate()
     {
@@ -394,7 +419,7 @@ public sealed class RegistrationTests : IDisposable
             var dialog = Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
             var preview = Field<DataGrid>(dialog, "Preview");
             preview.SelectedIndex = 0;
-            preview.CurrentColumn = preview.Columns[2];
+            preview.CurrentColumn = Column(preview, "group");
             Assert.True(preview.BeginEdit());
             await FlushUi();
             Assert.Single(preview.GetVisualDescendants().OfType<TextBox>()).Text = "Ж21";
@@ -1372,6 +1397,75 @@ public sealed class RegistrationTests : IDisposable
         ClickField(window, "PasteButton");
         await FlushUi();
         return Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
+    }
+
+    [AvaloniaFact]
+    public async Task IndividualStartNumbersRoundTripThroughExcelAndFlagConflictsInPreview()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Змагання");
+        var registered = Row("Ж21", "");
+        registered.StartNumber = "19";
+        store.AddParticipants(race, [registered]);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            var clipboard = window.Clipboard!;
+            await clipboard.SetTextAsync("№\tПрізвище\tІм’я\tГрупа\tКлуб\n" +
+                "25\tКоваль\tОлена\tЖ21\tКомпас\n025\tЛис\tІрина\tЖ21\tКомпас\n" +
+                "\tСавчук\tСофія\tЖ21\tКомпас\n19\tТкаченко\tМарія\tЖ21\tКомпас");
+            ClickField(window, "PasteButton");
+            await FlushUi();
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
+            var preview = Field<DataGrid>(dialog, "Preview");
+            var rows = preview.ItemsSource!.Cast<ParticipantRow>().ToArray();
+            Assert.Equal(1, Field<ComboBox>(dialog, "StartNumberSource").SelectedIndex);
+            Assert.All(rows.Take(2), row => Assert.Contains("повторюється", row.Error));
+            Assert.Empty(rows[2].Error);
+            Assert.Contains("уже призначено", rows[3].Error);
+            Assert.False(Field<Button>(dialog, "ImportButton").IsEnabled);
+
+            await EditNumber(1, "26");
+            await EditNumber(3, "27");
+            Field<ComboBox>(dialog, "ClubSource").SelectedIndex = 0;
+            Assert.True(Field<Button>(dialog, "ImportButton").IsEnabled);
+            ClickField(dialog, "ImportButton");
+            await FlushUi();
+            Assert.Empty(window.OwnedWindows);
+            var saved = store.GetParticipants(race);
+            Assert.Equal("25", Assert.Single(saved, row => row.FamilyName == "Коваль").StartNumber);
+            Assert.Equal("27", Assert.Single(saved, row => row.FamilyName == "Ткаченко").StartNumber);
+
+            var grid = Field<DataGrid>(window, "ParticipantsGrid");
+            foreach (var (surname, expected) in new[] { ("Лис", "26"), ("Савчук", "") })
+            {
+                grid.SelectedItem = Assert.Single(grid.ItemsSource!.Cast<ParticipantRow>(), row => row.FamilyName == surname);
+                await clipboard.SetTextAsync("");
+                Assert.True(grid.Focus());
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+                await FlushUi();
+                var table = ClipboardTable.Parse(Assert.IsType<string>(await clipboard.TryGetTextAsync()));
+                var mapping = Enumerable.Range(0, ClipboardTable.FieldCount)
+                    .Select(field => table.DefaultColumn(field, hasHeader: true)).ToArray();
+                Assert.True(mapping[ClipboardTable.StartNumberField] >= 0);
+                Assert.Equal(expected, Assert.Single(table.CreateRows(mapping, hasHeader: true)).StartNumber);
+            }
+
+            async Task EditNumber(int rowIndex, string number)
+            {
+                preview.SelectedIndex = rowIndex;
+                preview.CurrentColumn = Column(preview, "start-number");
+                Assert.True(preview.BeginEdit());
+                await FlushUi();
+                Assert.Single(preview.GetVisualDescendants().OfType<TextBox>()).Text = number;
+                Assert.True(preview.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true));
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static DataGridColumn Column(DataGrid grid, string key) =>

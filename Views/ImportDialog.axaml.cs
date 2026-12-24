@@ -11,7 +11,7 @@ public partial class ImportDialog : Window
     private readonly long _eventId;
     private readonly ClipboardTable _table;
     private readonly bool _isTeamRogaine;
-    private readonly ComboBox[] _mapping;
+    private readonly (int Field, ComboBox Selector)[] _mapping;
     private RogaineTeamImportPreview? _teamPreview;
     private List<ParticipantRow> _rows = [];
     private int[]? _previewMapping;
@@ -28,25 +28,29 @@ public partial class ImportDialog : Window
         var clubColumn = Preview.Columns.Single(column => Equals(column.ColumnKey, "club"));
         TeamSourcePanel.IsVisible = _isTeamRogaine;
         TeamNumberSourcePanel.IsVisible = _isTeamRogaine;
+        StartNumberSourcePanel.IsVisible = !_isTeamRogaine;
         if (_isTeamRogaine)
         {
             Width = 1180;
             clubColumn.Header = ClubLabel.Text = "Клуб";
+            Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "start-number")));
         }
         else
         {
             MappingPanel.ColumnDefinitions.RemoveAt(ClipboardTable.TeamNumberField);
-            MappingPanel.ColumnDefinitions.RemoveAt(ClipboardTable.TeamField);
             Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "team")));
             Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "team-number")));
         }
 
         GridColumnLayout.Attach(this, Preview, store, _isTeamRogaine ? "excel-team-preview" : "excel-preview");
-        _mapping = _isTeamRogaine ? [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, RentalSource, TeamSource, TeamNumberSource]
-            : [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, RentalSource];
+        _mapping = [(0, FamilySource), (1, GivenSource), (2, ClassSource), (3, ClubSource), (4, ChipSource),
+            (ClipboardTable.RentalField, RentalSource),
+            .._isTeamRogaine
+                ? new[] { (ClipboardTable.TeamField, TeamSource), (ClipboardTable.TeamNumberField, TeamNumberSource) }
+                : new[] { (ClipboardTable.StartNumberField, StartNumberSource) }];
         HasHeader.IsChecked = table.HasHeaders(_isTeamRogaine);
         HasHeader.IsCheckedChanged += (_, _) => LoadColumns();
-        foreach (var selector in _mapping)
+        foreach (var (_, selector) in _mapping)
             selector.SelectionChanged += (_, _) => RebuildPreview();
         LoadColumns();
     }
@@ -57,10 +61,10 @@ public partial class ImportDialog : Window
         var header = HasHeader.IsChecked == true;
         var options = new[] { "Пропустити" }.Concat(Enumerable.Range(0, _table.Width)
             .Select(index => _table.ColumnLabel(index, header))).ToArray();
-        for (var field = 0; field < _mapping.Length; field++)
+        foreach (var (field, selector) in _mapping)
         {
-            _mapping[field].ItemsSource = options;
-            _mapping[field].SelectedIndex = _table.DefaultColumn(field, header, _isTeamRogaine) + 1;
+            selector.ItemsSource = options;
+            selector.SelectedIndex = _table.DefaultColumn(field, header, _isTeamRogaine) + 1;
         }
 
         _settingColumns = false;
@@ -94,6 +98,8 @@ public partial class ImportDialog : Window
                     current.Club = old.Club;
                 if (mapping[4] == previousMapping[4])
                     current.Chip = old.Chip;
+                if (!_isTeamRogaine && mapping[ClipboardTable.StartNumberField] == previousMapping[ClipboardTable.StartNumberField])
+                    current.StartNumber = old.StartNumber;
                 if (_isTeamRogaine && mapping[ClipboardTable.TeamField] == previousMapping[ClipboardTable.TeamField])
                     current.ImportTeamName = old.ImportTeamName;
                 if (_isTeamRogaine && mapping[ClipboardTable.TeamNumberField] == previousMapping[ClipboardTable.TeamNumberField])
@@ -113,7 +119,14 @@ public partial class ImportDialog : Window
         ValidatePreview();
     }
 
-    private int[] GetMapping() => _mapping.Select(selector => selector.SelectedIndex - 1).ToArray();
+    private int[] GetMapping()
+    {
+        var mapping = new int[ClipboardTable.FieldCount];
+        Array.Fill(mapping, -1);
+        foreach (var (field, selector) in _mapping)
+            mapping[field] = selector.SelectedIndex - 1;
+        return mapping;
+    }
 
     private void PreviewEdited(object? sender, DataGridCellEditEndedEventArgs e)
     {
