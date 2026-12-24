@@ -121,20 +121,35 @@ public sealed partial class EventStore
             """,
             ("$event", eventId));
         query.Transaction = transaction;
-        using var reader = query.ExecuteReader();
-        return reader.Read() ? ReadCompetition(reader) : null;
+        Competition competition;
+        using (var reader = query.ExecuteReader())
+        {
+            if (!reader.Read())
+                return null;
+            competition = ReadCompetition(reader);
+        }
+        return ReadAppliedScoringRules(connection, transaction, eventId) is { } rules
+            ? competition with { Rules = rules, Scoring = BuiltInScoringRules.IndividualMethod(rules.Individual),
+                TeamScoring = BuiltInScoringRules.TeamMethod(rules.Team) }
+            : competition;
     }
 
     private static ResultSnapshot ReadStageResults(SqliteConnection connection, SqliteTransaction transaction,
         Competition competition, long stageId, long? participantId = null)
     {
         var rogainePoints = competition.Rogaine is null ? null : ReadRogainePoints(connection, transaction, competition.Id);
+        return IndividualResults.Build(competition, ReadStageReadouts(connection, transaction, competition, stageId, participantId), rogainePoints);
+    }
+
+    private static List<ResultReadout> ReadStageReadouts(SqliteConnection connection, SqliteTransaction transaction,
+        Competition competition, long stageId, long? participantId = null)
+    {
         var readouts = new List<ResultReadout>();
         using var command = Command(connection, """
             WITH event_courses AS MATERIALIZED (SELECT * FROM course_sequences WHERE competition_id = $event)
             SELECT r.id, p.id, p.family_name || ' ' || p.given_name, COALESCE(club.name, ''),
                    g.id, g.name, c.id, c.name, c.controls, c.control_names, c.length_meters, c.time_limit_minutes, r.start_at, r.finish_at,
-                   s.readout_id IS NOT NULL, punch.code, punch.punched_at, g.team_category
+                   s.readout_id IS NOT NULL, punch.code, punch.punched_at, g.team_category, category.category_id
             FROM card_readouts r
             JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
             LEFT JOIN clubs club ON club.id = p.club_id
@@ -142,6 +157,7 @@ public sealed partial class EventStore
             JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
             JOIN event_courses c ON c.id = sc.course_id AND c.competition_id = g.competition_id
             LEFT JOIN simulated_readouts s ON s.readout_id = r.id
+            LEFT JOIN scoring_class_categories category ON category.class_id = g.id AND category.rule_id = $rule
             LEFT JOIN card_punches punch ON punch.readout_id = r.id
             WHERE r.competition_id = $event AND r.stage_id = $stage AND r.is_deleted = 0 AND p.is_archived = 0
                 AND NOT EXISTS (SELECT 1 FROM stage_participant_exclusions e WHERE e.stage_id = $stage AND e.participant_id = p.id)
@@ -149,7 +165,7 @@ public sealed partial class EventStore
                     SELECT class_id FROM participants WHERE competition_id = $event AND id = $participant AND is_archived = 0
                 ))
             ORDER BY g.name, r.received_at DESC, r.id DESC, punch.position
-            """, ("$event", competition.Id), ("$participant", participantId), ("$stage", stageId));
+            """, ("$event", competition.Id), ("$participant", participantId), ("$stage", stageId), ("$rule", competition.Rules?.Team?.Id));
         command.Transaction = transaction;
         using var rows = command.ExecuteReader();
         ResultReadout? readout = null;
@@ -161,7 +177,8 @@ public sealed partial class EventStore
                 var course = ReadCourse(rows, 6);
                 readout = new ResultReadout(id, rows.GetInt64(1), rows.GetString(2), rows.GetString(3),
                     rows.GetInt64(4), rows.GetString(5), course, ReadTimestamp(rows, 12), ReadTimestamp(rows, 13),
-                    rows.GetBoolean(14), []) { TeamCategory = (TeamCategory)rows.GetInt32(17) };
+                    rows.GetBoolean(14), []) { TeamCategory = (TeamCategory)rows.GetInt32(17),
+                        ScoringCategoryId = rows.IsDBNull(18) ? null : rows.GetString(18) };
                 readouts.Add(readout);
             }
 
@@ -169,6 +186,6 @@ public sealed partial class EventStore
                 readout.Punches.Add(new CardPunch(rows.GetInt32(15), ReadTimestamp(rows, 16)));
         }
 
-        return IndividualResults.Build(competition, readouts, rogainePoints);
+        return readouts;
     }
 }

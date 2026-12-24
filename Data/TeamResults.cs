@@ -9,7 +9,10 @@ public enum TeamCategory
     MilitaryAcademies = 4, MilitaryArmedForces = 5, MilitaryOverall = 6
 }
 
-internal sealed record TeamResult(int Place, string Name, int Points);
+internal sealed record TeamResult(int Place, string Name, long Points)
+{
+    internal long[]? CountedParticipantIds { get; init; }
+}
 internal sealed record TeamResultGroup(string Name, IReadOnlyList<TeamResult> Teams);
 
 internal static class TeamResults
@@ -24,6 +27,9 @@ internal static class TeamResults
 
     internal static IReadOnlyList<TeamResultGroup> Build(ResultSnapshot snapshot)
     {
+        if (snapshot.Competition.Rules is { } rules)
+            return rules.Team is { } team && snapshot.ScoringError is null ? BuildFromIndividualPoints(snapshot.Groups, team) : [];
+
         var method = snapshot.Competition.TeamScoring;
         var groups = snapshot.Groups.ToLookup(group => ResolveCategory(method, group.Name, group.TeamCategory));
         IEnumerable<TeamResultGroup> ranked = method switch
@@ -42,6 +48,31 @@ internal static class TeamResults
             _ => []
         };
         return ranked.Where(group => group.Teams.Count > 0).ToArray();
+    }
+
+    private static IReadOnlyList<TeamResultGroup> BuildFromIndividualPoints(IReadOnlyList<ResultGroup> groups, ScoringRule rule)
+    {
+        var method = rule.Team!;
+        var byCategory = groups.ToLookup(group => method.Resolve(group.Name,
+            group.ScoringCategoryId ?? BuiltInScoringRules.LegacyCategory(rule, group.TeamCategory))?.Id);
+        var results = new List<TeamResultGroup>(method.Categories.Count);
+        foreach (var category in method.Categories)
+        {
+            var take = category.Take ?? method.Take;
+            var clubs = byCategory[category.Id].SelectMany(group => group.Rows)
+                .Where(row => !string.IsNullOrWhiteSpace(row.Club))
+                .GroupBy(row => row.Club.Trim(), StringComparer.OrdinalIgnoreCase);
+            var teams = clubs.Select(club =>
+            {
+                var counted = club.Where(row => row.Place.HasValue && row.Points.HasValue)
+                    .OrderByDescending(row => row.Points).ThenBy(row => row.Place).Take(take ?? int.MaxValue).ToArray();
+                return new TeamScore(club.Key, counted.Sum(row => (long)row.Points!.Value),
+                    counted.Select(row => row.Place!.Value).Order().ToArray(), counted.Select(row => row.ParticipantId).ToArray());
+            }).Where(team => method.IncludeZeroPoints || team.Points > 0).ToArray();
+            if (teams.Length > 0)
+                results.Add(new TeamResultGroup(category.Name, RankTeams(teams, method.BreakTiesByPlace)));
+        }
+        return results;
     }
 
     internal static TeamCategory ResolveCategory(TeamScoring method, string name, TeamCategory category = TeamCategory.Automatic)
@@ -88,7 +119,7 @@ internal static class TeamResults
         _ => throw new ArgumentOutOfRangeException(nameof(category))
     };
 
-    private sealed record TeamScore(string Name, int Points, int[] CountedPlaces);
+    private sealed record TeamScore(string Name, long Points, int[] CountedPlaces, long[]? CountedParticipantIds = null);
 
     private static TeamResultGroup Rank(string name, IEnumerable<ResultGroup> groups, ResultScoring scale, int? limit = null)
     {
@@ -99,23 +130,27 @@ internal static class TeamResults
             {
                 var validPlaces = team.Select(row => row.Place).OfType<int>().Order();
                 var countedPlaces = (limit is int count ? validPlaces.Take(count) : validPlaces).ToArray();
-                return new TeamScore(team.Key, countedPlaces.Sum(place => IndividualResults.PointsFromPlace(scale, place)), countedPlaces);
+                return new TeamScore(team.Key, countedPlaces.Sum(place => (long)IndividualResults.PointsFromPlace(scale, place)), countedPlaces);
             })
             .Where(team => !limit.HasValue || team.Points > 0).ToArray();
+        return new TeamResultGroup(name, RankTeams(teams, comparePlaces: limit.HasValue));
+    }
+
+    private static TeamResult[] RankTeams(TeamScore[] teams, bool comparePlaces)
+    {
         Array.Sort(teams, (left, right) =>
         {
-            var comparison = Compare(left, right, comparePlaces: limit.HasValue);
+            var comparison = Compare(left, right, comparePlaces);
             return comparison != 0 ? comparison : TeamNameOrder.Compare(left.Name, right.Name);
         });
 
         var place = 0;
-        var ranked = teams.Select((team, index) =>
+        return teams.Select((team, index) =>
         {
-            if (!limit.HasValue || index == 0 || Compare(teams[index - 1], team, comparePlaces: true) != 0)
+            if (!comparePlaces || index == 0 || Compare(teams[index - 1], team, comparePlaces) != 0)
                 place = index + 1;
-            return new TeamResult(place, team.Name, team.Points);
+            return new TeamResult(place, team.Name, team.Points) { CountedParticipantIds = team.CountedParticipantIds };
         }).ToArray();
-        return new TeamResultGroup(name, ranked);
     }
 
     private static int Compare(TeamScore left, TeamScore right, bool comparePlaces)

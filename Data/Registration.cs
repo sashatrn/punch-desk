@@ -12,6 +12,7 @@ public sealed record Competition(long Id, string Name, DateOnly Date)
     public bool IsTest { get; init; }
     public ResultScoring Scoring { get; init; }
     public TeamScoring TeamScoring { get; init; }
+    internal AppliedScoringRules? Rules { get; init; }
     internal RogaineRules? Rogaine { get; init; }
     internal bool IsTeamRogaine { get; init; }
     public string DisplayName => IsTest ? $"{Name} (тестове)" : Name;

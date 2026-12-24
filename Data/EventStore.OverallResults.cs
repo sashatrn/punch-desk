@@ -101,7 +101,7 @@ public sealed partial class EventStore
         if (settings.Stages.Count < 2)
             return null;
 
-        var scoring = competition with { Scoring = settings.Scoring };
+        var scoring = competition with { Scoring = settings.Scoring, Rules = null };
         var stages = settings.Stages.Where(stage => stage.Included).Select(stage =>
         {
             var snapshot = ReadStageResults(connection, transaction, scoring, stage.Stage.Id);

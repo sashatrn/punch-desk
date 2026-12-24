@@ -209,7 +209,7 @@ th {
 tbody tr:nth-child(even) { background: var(--row-alt); }
 tbody tr:hover { background: #edf5fb; }
 tbody tr:last-child td { border-bottom: 0; }
-td.result-issue { color: #8e370d; }
+.result-issue { color: #8e370d; }
 
 @media (max-width: 900px) {
   body { padding: 12px; }

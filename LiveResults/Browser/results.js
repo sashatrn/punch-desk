@@ -130,6 +130,9 @@ function render(snapshot) {
   eventHeader.classList.toggle("has-logos", !leftLogo.hidden || !rightLogo.hidden);
   document.getElementById("event-date").textContent = snapshot.date ?? "";
   document.getElementById("simulation").hidden = !snapshot.simulated;
+  const scoringError = document.getElementById("scoring-error");
+  scoringError.hidden = !snapshot.scoringError;
+  scoringError.textContent = snapshot.scoringError ? `Помилка нарахування балів · ${snapshot.scoringError}` : "";
   updatedAt.textContent = `Оновлено о ${clock.format(new Date())}`;
   renderNavigation(snapshot.navigation ?? []);
   overallStatus.hidden = !snapshot.stages && !snapshot.rogaineRules;
@@ -274,6 +277,7 @@ function clearStandings(message) {
   document.getElementById("event-name").textContent = "Живі результати";
   document.getElementById("event-date").textContent = "";
   document.getElementById("simulation").hidden = true;
+  document.getElementById("scoring-error").hidden = true;
   updatedAt.textContent = "";
   connection.hidden = false;
   connection.textContent = message;

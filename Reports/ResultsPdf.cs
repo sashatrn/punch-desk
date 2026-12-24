@@ -58,6 +58,9 @@ internal static class ResultsPdf
             notice.Format.KeepWithNext = true;
         }
 
+        if (report.ScoringError is { } scoringError)
+            section.AddParagraph($"Помилка нарахування балів · {scoringError}").Format.KeepWithNext = true;
+
         if (report.Groups.Count == 0)
         {
             var empty = section.AddParagraph("Результатів ще немає.");

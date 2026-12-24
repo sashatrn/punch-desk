@@ -24,6 +24,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
     public bool ShowTeamResults { get; init; }
     public IReadOnlyList<TeamResultGroup> TeamGroups { get; init; } = [];
     public string? RogaineRules { get; init; }
+    public string? ScoringError { get; init; }
     public bool IsTeamRogaine { get; init; }
 
     internal static StageResultsReport? Load(EventStore store, long eventId) =>
@@ -34,14 +35,17 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         snapshot.Competition.DisplayName,
         snapshot.Competition.DisplayDate,
         snapshot.HasSimulatedResults,
-        snapshot.Competition.Rogaine is null && snapshot.Competition.Scoring != ResultScoring.None,
+        snapshot.Competition.Rogaine is null && (snapshot.Competition.Rules is { } individualRules
+            ? individualRules.Individual is not null : snapshot.Competition.Scoring != ResultScoring.None),
         snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())
         {
             TimeLimitMinutes = group.TimeLimitMinutes
         }).ToArray())
     {
-        ShowTeamResults = snapshot.Competition.Rogaine is null && snapshot.Competition.TeamScoring != TeamScoring.None,
+        ShowTeamResults = snapshot.Competition.Rogaine is null && snapshot.ScoringError is null &&
+            (snapshot.Competition.Rules is { } selected ? selected.Team is not null : snapshot.Competition.TeamScoring != TeamScoring.None),
         TeamGroups = snapshot.Competition.Rogaine is null ? TeamResults.Build(snapshot) : [],
+        ScoringError = snapshot.ScoringError,
         RogaineRules = snapshot.Competition.Rogaine is { } rules ? FormatRogaineRules(rules) : null
     };
 

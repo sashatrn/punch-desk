@@ -1,0 +1,88 @@
+using PunchDesk.Data;
+using PunchDesk.Reports;
+using Xunit;
+
+namespace PunchDesk.Tests;
+
+public sealed class ScoringApplicationTests : IDisposable
+{
+    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("punchdesk-scoring-");
+    private string DatabasePath => Path.Combine(_directory.FullName, "test.db");
+    private static readonly DateTimeOffset Start = new(2027, 4, 17, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void LegacyTeamUsesItsSavedScaleUntilApplyThenCountsTheSelectedIndividualPoints()
+    {
+        var store = new EventStore(DatabasePath);
+        var (race, _) = CreateCompetition(store);
+        store.SetResultScoring(race, ResultScoring.ThousandPoints, TeamScoring.SideBySide);
+        var before = store.GetResults(race)!;
+        Assert.Equal(100, Assert.Single(TeamResults.Build(before).Single().Teams).Points);
+
+        var team = BuiltInScoringRules.Team(TeamScoring.SideBySide)!;
+        var selected = new AppliedScoringRules(BuiltInScoringRules.Individual(ResultScoring.ThousandPoints), team);
+        var preview = store.CompareScoring(race, selected)!.Value;
+        Assert.Equal(100, TeamResults.Build(preview.Before).Single().Teams.Single().Points);
+        Assert.Equal(1000, TeamResults.Build(preview.After).Single().Teams.Single().Points);
+        Assert.Null(store.GetAppliedScoringRules(race));
+
+        int updates = 0;
+        store.ResultsChanged += id => updates += id == race ? 1 : 0;
+        store.ApplyScoringRules(race, selected);
+        Assert.Equal(1, updates);
+        var reopened = new EventStore(DatabasePath);
+        Assert.Equal(1000, StageResultsReport.Load(reopened, race)!.TeamGroups.Single().Teams.Single().Points);
+        Assert.Throws<RegistrationException>(() => store.ApplyScoringRules(race, new AppliedScoringRules(null, team)));
+    }
+
+    [Fact]
+    public void CustomRevisionsKeepCompetitionSnapshotsAndManualCategories()
+    {
+        var store = new EventStore(DatabasePath);
+        var (race, group) = CreateCompetition(store);
+        var source = ScoringToml.Copy(BuiltInScoringRules.Team(TeamScoring.SideBySide)!, "Моя ліга");
+        var original = store.SaveScoringRule(source);
+        var individual = BuiltInScoringRules.Individual(ResultScoring.ThousandPoints);
+        store.ApplyScoringRules(race, new AppliedScoringRules(individual, original.Rule));
+        store.UpdateClass(race, group.Id, group.Name, group.CourseId, null, (original.Rule.Id, "senior"));
+
+        var next = store.SaveScoringRule(source.Replace("9–12 класи", "Старша категорія"), original);
+        Assert.Equal(2, next.Revision);
+        Assert.Equal("9–12 класи", TeamResults.Build(store.GetResults(race)!).Single().Name);
+        Assert.Throws<RegistrationException>(() => store.SaveScoringRule(source, original));
+
+        store.ApplyScoringRules(race, new AppliedScoringRules(individual, next.Rule));
+        Assert.Equal("Старша категорія", TeamResults.Build(store.GetResults(race)!).Single().Name);
+    }
+
+    [Fact]
+    public void RejectsFormulaWithRuntimeErrorBeforePublishing()
+    {
+        var store = new EventStore(DatabasePath);
+        var (race, _) = CreateCompetition(store);
+        var invalid = ScoringToml.Parse("""
+            schema_version = 1
+            id = "invalid"
+            type = "individual"
+            name = "Тест"
+            [points]
+            formula = "100 / ([place] - 1)"
+            """);
+        Assert.Contains("Ділення на нуль", store.CompareScoring(race, new AppliedScoringRules(invalid, null))!.Value.After.ScoringError);
+        Assert.Throws<RegistrationException>(() => store.ApplyScoringRules(race, new AppliedScoringRules(invalid, null)));
+        Assert.Null(store.GetAppliedScoringRules(race));
+    }
+
+    private static (long Race, RaceClass Group) CreateCompetition(EventStore store)
+    {
+        var race = store.AddCompetition("Змагання", DateOnly.FromDateTime(Start.DateTime));
+        store.AddClass(race, "Ж 5–6", store.AddCourse(race, "Дистанція", "31"));
+        store.AddParticipants(race, [new ParticipantRow { FamilyName = "Лис", GivenName = "Олена",
+            ClassName = "Ж 5–6", Club = "Компас", Chip = "801" }]);
+        store.AddReadout(race, new CardReadoutInput(801, Start.AddMinutes(22), Start, Start.AddMinutes(20),
+            [new(31, Start.AddMinutes(10))]));
+        return (race, store.GetClasses(race).Single());
+    }
+
+    public void Dispose() => _directory.Delete(recursive: true);
+}
