@@ -157,6 +157,9 @@ public sealed partial class EventStore
             throw new RegistrationException("Введіть коди КП у порядку проходження, наприклад 31 42 56.");
 
         var points = ReadControlPoints(connection, eventId, transaction, stageId);
+        // IOF imports seed scores once for the whole file, where a code can occur in several courses.
+        List<CourseControl>? newRogaineControls = codesOnly && ReadResultsCompetition(connection, transaction, eventId)?.Rogaine is not null
+            ? [] : null;
         var previous = new Dictionary<int, Queue<long>>();
         if (codesOnly && sourceId.HasValue)
         {
@@ -194,6 +197,9 @@ public sealed partial class EventStore
             insert.ExecuteNonQuery();
         }
 
+        if (newRogaineControls is { Count: > 0 })
+            SeedRogaineControlScores(connection, transaction, eventId, newRogaineControls);
+
         long Resolve(CourseControl control)
         {
             if (codesOnly)
@@ -207,6 +213,7 @@ public sealed partial class EventStore
                     return candidates[0].Id;
             }
 
+            newRogaineControls?.Add(control);
             return MergeControlPoint(connection, transaction, eventId, points,
                 new ControlPoint(control.Name, control.Code, Position: control.Position, MapPosition: control.MapPosition));
         }

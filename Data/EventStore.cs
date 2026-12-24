@@ -286,7 +286,7 @@ public sealed partial class EventStore
         if (isTest)
         {
             var courses = TestCompetitionData.Courses.ToDictionary(course => course.Name,
-                course => InsertCourse(connection, eventId, course.Name, ParseControls(course.Controls), transaction));
+                course => InsertCourse(connection, eventId, course.Name, ParseControls(course.Controls), transaction, codesOnly: true));
             foreach (var group in TestCompetitionData.Groups)
                 InsertClass(connection, eventId, group.Name, courses[group.Course], transaction);
             SaveParticipants(connection, transaction, eventId, TestCompetitionData.CreateParticipants(), update: false);

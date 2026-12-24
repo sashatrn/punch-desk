@@ -189,7 +189,7 @@ public sealed class TeamRogaineTests : IDisposable
             new(41, start.AddMinutes(10).AddSeconds(30)), new(57, start.AddMinutes(20).AddSeconds(30)),
             new(57, start.AddMinutes(21).AddSeconds(1)), new(121, start.AddMinutes(30))
         ]));
-        Assert.Equal(3, store.GetTeamRogaineResult(race, id)!.Score!.Net);
+        Assert.Equal(21, store.GetTeamRogaineResult(race, id)!.Score!.Net);
 
         var window = new MainWindow(store);
         window.Show();
@@ -210,9 +210,9 @@ public sealed class TeamRogaineTests : IDisposable
             var result = reopened.GetTeamRogaineResult(race, id)!;
             Assert.Equal([TeamControlStatus.Counted, TeamControlStatus.IntervalExceeded, TeamControlStatus.MissingTime, TeamControlStatus.Missing],
                 result.Controls.Select(control => control.Status));
-            Assert.Equal(1, result.Score!.Net);
+            Assert.Equal(4, result.Score!.Net);
             var rows = matrix.ItemsSource!.Cast<TeamMatrixRow>().Skip(1).ToArray();
-            Assert.Equal(["1", "Перевищено інтервал", "Бракує часу відмітки", "—"], rows.Select(row => row.Credit));
+            Assert.Equal(["4", "Перевищено інтервал", "Бракує часу відмітки", "—"], rows.Select(row => row.Credit));
             Assert.Equal("09:10:00\n09:11:00", rows[0].Members[0]);
 
             edit = OpenRules();
@@ -221,8 +221,8 @@ public sealed class TeamRogaineTests : IDisposable
             input.Text = "";
             await Save(edit);
             Assert.Null(Assert.Single(reopened.GetCompetitions()).Rogaine!.MaxTeamControlIntervalMinutes);
-            Assert.Equal(3, reopened.GetTeamRogaineResult(race, id)!.Score!.Net);
-            Assert.All(matrix.ItemsSource!.Cast<TeamMatrixRow>().Skip(1).Take(3), row => Assert.Equal("1", row.Credit));
+            Assert.Equal(21, reopened.GetTeamRogaineResult(race, id)!.Score!.Net);
+            Assert.Equal(["4", "5", "12"], matrix.ItemsSource!.Cast<TeamMatrixRow>().Skip(1).Take(3).Select(row => row.Credit));
         }
         finally
         {
@@ -303,7 +303,7 @@ public sealed class TeamRogaineTests : IDisposable
             var result = store.GetTeamRogaineResult(race, team)!;
             Assert.Equal(TeamRogaineResults.ResolveStart(RaceDate, start), result.Start);
             Assert.Equal(TeamRogaineStatus.Ok, result.Status);
-            Assert.Equal(1, result.Score!.Net);
+            Assert.Equal(4, result.Score!.Net);
             Assert.True(window.FindControl<TeamRogaineDetails>("JournalTeamDetails")!.IsEffectivelyVisible);
         }
         finally

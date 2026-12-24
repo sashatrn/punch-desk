@@ -124,6 +124,27 @@ public sealed partial class EventStore
         NotifyResultsChanged(eventId);
     }
 
+    private static void SeedRogaineControlScores(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        IEnumerable<CourseControl> controls)
+    {
+        using var existing = Command(connection, "SELECT station_code FROM rogaine_control_scores WHERE competition_id = $event", ("$event", eventId));
+        existing.Transaction = transaction;
+        var scoredCodes = new HashSet<int>();
+        using (var rows = existing.ExecuteReader())
+            while (rows.Read())
+                scoredCodes.Add(rows.GetInt32(0));
+
+        foreach (var group in controls.GroupBy(control => control.Code))
+        {
+            if (scoredCodes.Contains(group.Key))
+                continue;
+            var scores = group.Select(control => control.Points).OfType<int>().Distinct().Take(2).ToArray();
+            if (scores.Length > 1)
+                throw new RegistrationException($"У файлі для коду {group.Key} задано різні бали.");
+            WriteRogainePoints(connection, transaction, eventId, group.Key, scores.FirstOrDefault(group.Key / 10), replace: false);
+        }
+    }
+
     private static void WriteRogainePoints(SqliteConnection connection, SqliteTransaction transaction, long eventId,
         int code, int points, bool replace)
     {

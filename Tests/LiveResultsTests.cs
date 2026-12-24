@@ -678,7 +678,7 @@ public sealed class LiveResultsTests : IDisposable
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Assert.Equal(new RogaineRules(90, 2, MaxOvertimeMinutes: 0), Assert.Single(store.GetCompetitions()).Rogaine);
             Assert.Equal(15, store.GetRogainePoints(competition)[31]);
-            Assert.Equal(1, store.GetRogainePoints(competition)[42]);
+            Assert.Equal(4, store.GetRogainePoints(competition)[42]);
             Assert.Null(Assert.IsType<ReadoutListRow>(journal.SelectedItem).DisqualificationLabel);
             Assert.Equal("Дистанцію пройдено", details.FindControl<TextBlock>("OverallStatus")!.Text);
         }

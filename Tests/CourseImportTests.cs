@@ -159,6 +159,47 @@ public sealed class CourseImportTests : IDisposable
         Assert.Empty(store.GetRogainePoints(race));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManualRogaineCoursesSeedPointsByCodeAndPreserveAssignedScores(bool isTeam)
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Рогейн", new DateOnly(2027, 4, 17),
+            isTeam ? CompetitionFormat.TeamRogaine : CompetitionFormat.Rogaine);
+        var course = store.AddCourse(race, "Дистанція", "41 121 7 41");
+        Assert.Equal(new[] { (7, 0), (41, 4), (121, 12) },
+            OpenStore().GetControlPoints(race).Select(point => (point.Code!.Value, point.Points!.Value)));
+
+        store.UpdateControlPoint(race, Assert.Single(store.GetControlPoints(race), point => point.Code == 41), 0);
+        store.UpdateCourse(race, course, "Дистанція", "41 121 7 57");
+        store.CopyCourse(race, course, "Копія", "41 57 81");
+
+        Assert.Equal(new[] { (7, 0), (41, 0), (57, 5), (81, 8), (121, 12) },
+            OpenStore().GetRogainePoints(race).OrderBy(point => point.Key).Select(point => (point.Key, point.Value)));
+    }
+
+    [Fact]
+    public void ReusingALegacyRogaineControlKeepsItsDefaultScore()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Рогейн", new DateOnly(2027, 4, 17), isRogaine: true);
+        store.AddCourse(race, "Стара дистанція", "41");
+        using (var connection = new SqliteConnection($"Data Source={Path.Combine(_directory.FullName, "test.db")}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM rogaine_control_scores WHERE competition_id = $race AND station_code = 41";
+            command.Parameters.AddWithValue("$race", race);
+            command.ExecuteNonQuery();
+        }
+
+        store.AddCourse(race, "Нова дистанція", "41 121");
+        var points = OpenStore().GetRogainePoints(race);
+        Assert.Equal(1, points[41]);
+        Assert.Equal(12, points[121]);
+    }
+
     [Fact]
     public void PreservesSavedRogaineScoresWhenMigratingTheImportRange()
     {
