@@ -1,13 +1,17 @@
 namespace PunchDesk.Data;
 
 internal enum TeamRogaineStatus { WaitingForReadouts, MissingStart, MissingFinish, InvalidTime, NoCourse, OverTime, Ok }
+internal enum TeamControlStatus { Missing, Counted, IntervalExceeded, MissingTime }
 
 internal sealed record TeamMemberReadout(long Id, DateTimeOffset? Finish, List<CardPunch> Punches);
 
 internal sealed record TeamMemberResult(RogaineTeamMember Member, TeamMemberReadout? Readout,
-    IReadOnlyDictionary<int, CardPunch> Controls);
+    ILookup<int, CardPunch> Controls);
 
-internal sealed record TeamControlResult(int Code, int Points, bool Counted);
+internal sealed record TeamControlResult(int Code, int Points, TeamControlStatus Status)
+{
+    internal bool Counted => Status == TeamControlStatus.Counted;
+}
 
 internal sealed record TeamRogaineResult(RogaineTeam Team, DateTimeOffset? Start, DateTimeOffset? Finish, TimeSpan? Elapsed,
     TeamRogaineStatus Status, IReadOnlyList<TeamMemberResult> Members, IReadOnlyList<TeamControlResult> Controls,
@@ -29,21 +33,15 @@ internal static class TeamRogaineResults
         var members = team.Members.Select(member =>
         {
             var readout = readouts.GetValueOrDefault(member.ParticipantId);
-            var punches = new Dictionary<int, CardPunch>();
-            if (readout is not null)
-            {
-                foreach (var punch in readout.Punches)
-                {
-                    if (allowed.Contains(punch.Code) && !(punch.Time < start || punch.Time > readout.Finish))
-                        punches.TryAdd(punch.Code, punch);
-                }
-            }
-            return new TeamMemberResult(member, readout, punches);
+            var punches = readout is null ? Enumerable.Empty<CardPunch>() : readout.Punches.Where(punch =>
+                allowed.Contains(punch.Code) && !(punch.Time < start || punch.Time > readout.Finish));
+            return new TeamMemberResult(member, readout, punches.ToLookup(punch => punch.Code));
         }).ToArray();
 
+        var maxInterval = rules.MaxTeamControlIntervalMinutes is int minutes ? TimeSpan.FromMinutes(minutes) : (TimeSpan?)null;
         var controls = codes.Select(code => new TeamControlResult(code,
             pointsByCode.GetValueOrDefault(code, RogaineRules.DefaultControlPoints),
-            members.Length > 0 && members.All(member => member.Controls.ContainsKey(code)))).ToArray();
+            CheckControl(code, members, maxInterval))).ToArray();
         var allRead = members.Length > 0 && members.All(member => member.Readout is not null);
         var allFinished = allRead && members.All(member => member.Readout!.Finish.HasValue);
         var finish = allFinished ? members.Max(member => member.Readout!.Finish) : null;
@@ -62,5 +60,20 @@ internal static class TeamRogaineResults
         var score = status == TeamRogaineStatus.Ok ? rules.WithCourseLimit(course?.TimeLimitMinutes).Score(elapsed!.Value, collected) : null;
         return new TeamRogaineResult(team, start, finish, status == TeamRogaineStatus.InvalidTime ? null : elapsed,
             status, members, controls, collected, score);
+    }
+
+    private static TeamControlStatus CheckControl(int code, IReadOnlyList<TeamMemberResult> members, TimeSpan? maxInterval)
+    {
+        if (members.Count == 0 || members.Any(member => !member.Controls.Contains(code)))
+            return TeamControlStatus.Missing;
+        if (maxInterval is null)
+            return TeamControlStatus.Counted;
+
+        var times = members.SelectMany(member => member.Controls[code]).Select(punch => punch.Time).ToArray();
+        if (times.Length == 1)
+            return TeamControlStatus.Counted;
+        if (times.Any(time => time is null))
+            return TeamControlStatus.MissingTime;
+        return times.Max() - times.Min() > maxInterval ? TeamControlStatus.IntervalExceeded : TeamControlStatus.Counted;
     }
 }

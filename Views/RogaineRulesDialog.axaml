@@ -21,6 +21,13 @@
       <TextBlock Classes="muted" TextWrapping="Wrap"
                  Text="Після цієї межі учасник дискваліфікований. 0 — одразу після ліміту. Порожнє поле — без обмеження." />
     </StackPanel>
+    <StackPanel x:Name="TeamIntervalPanel" IsVisible="False" Spacing="5">
+      <TextBlock Text="Максимальний інтервал між відмітками на КП, хв" TextWrapping="Wrap" />
+      <TextBox x:Name="TeamControlInterval" Classes="form-control" Width="160" HorizontalAlignment="Left" PlaceholderText="Без обмеження"
+               AutomationProperties.Name="Максимальний інтервал між відмітками на КП, хв" />
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="Між першою й останньою відміткою команди на кожному КП, включно з повторами. Порожнє поле вимикає перевірку." />
+    </StackPanel>
     <TextBlock x:Name="Error" Classes="error" IsVisible="False" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button Content="Скасувати" IsCancel="True" Click="Cancel" />

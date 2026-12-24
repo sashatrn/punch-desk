@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="using:PunchDesk.Views"
              x:Class="PunchDesk.Views.TeamRogaineDetails">
   <Grid RowDefinitions="Auto,*" RowSpacing="10">
     <StackPanel Spacing="5">
@@ -11,6 +11,17 @@
     </StackPanel>
     <DataGrid x:Name="TeamControlMatrix" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
               CanUserSortColumns="False" HorizontalScrollBarVisibility="Auto"
-              AutomationProperties.Name="Звірка КП по учасниках команди" />
+              AutomationProperties.Name="Звірка КП по учасниках команди">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="КП" Binding="{Binding Control, DataType=views:TeamMatrixRow}" Width="76" />
+        <DataGridTemplateColumn Header="Залік" Width="124">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="views:TeamMatrixRow">
+              <TextBlock Text="{Binding Credit}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,4" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
   </Grid>
 </UserControl>

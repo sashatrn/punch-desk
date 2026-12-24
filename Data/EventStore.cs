@@ -137,7 +137,7 @@ public sealed partial class EventStore
 
     private const string CompetitionColumns = """
         c.id, c.name, c.race_date, c.is_test, c.result_scoring, c.team_scoring,
-        rules.limit_minutes, rules.penalty_per_minute, rules.max_overtime_minutes,
+        rules.limit_minutes, rules.penalty_per_minute, rules.max_overtime_minutes, rules.max_team_control_interval_minutes,
         EXISTS (SELECT 1 FROM team_rogaine_settings team_rules WHERE team_rules.competition_id = c.id)
         """;
 
@@ -207,8 +207,9 @@ public sealed partial class EventStore
         IsTest = row.GetBoolean(3),
         Scoring = ReadScoring(row.GetString(4)),
         TeamScoring = ReadTeamScoring(row.GetString(5)),
-        Rogaine = row.IsDBNull(6) ? null : new RogaineRules(row.GetInt32(6), row.GetInt32(7), row.IsDBNull(8) ? null : row.GetInt32(8)),
-        IsTeamRogaine = row.GetBoolean(9)
+        Rogaine = row.IsDBNull(6) ? null : new RogaineRules(row.GetInt32(6), row.GetInt32(7), row.IsDBNull(8) ? null : row.GetInt32(8),
+            row.IsDBNull(9) ? null : row.GetInt32(9)),
+        IsTeamRogaine = row.GetBoolean(10)
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(

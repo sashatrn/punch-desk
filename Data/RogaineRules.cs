@@ -1,6 +1,7 @@
 namespace PunchDesk.Data;
 
-internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute = 1, int? MaxOvertimeMinutes = 10)
+internal sealed record RogaineRules(int LimitMinutes = 60, int PenaltyPerMinute = 1, int? MaxOvertimeMinutes = 10,
+    int? MaxTeamControlIntervalMinutes = null)
 {
     internal const int MaxLimitMinutes = CourseTimeLimit.MaxMinutes;
     internal const int MaxPoints = 100000;

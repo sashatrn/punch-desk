@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 using PunchDesk.Views;
 using Xunit;
@@ -14,7 +15,8 @@ public sealed class TeamRogaineTests : IDisposable
 {
     private static readonly DateOnly RaceDate = new(2027, 4, 17);
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("punchdesk-team-rogaine-");
-    private EventStore OpenStore() => new(Path.Combine(_directory.FullName, "test.db"));
+    private string DatabasePath => Path.Combine(_directory.FullName, "test.db");
+    private EventStore OpenStore() => new(DatabasePath);
 
     [Fact]
     public void TeamFormatKeepsItsStartGroupAndTeamSizesAcrossReopen()
@@ -164,6 +166,110 @@ public sealed class TeamRogaineTests : IDisposable
         Assert.Equal(0, Result(0).ReadoutCount);
 
         TeamRogaineResult Result(int index) => store.GetTeamRogaineResult(race, teams[index])!;
+    }
+
+    [AvaloniaFact]
+    public async Task ControlIntervalUsesTheFirstAndLastPunchIncludingRepeatsAndShowsWhyInTheJournal()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Командний", RaceDate, CompetitionFormat.TeamRogaine);
+        var group = store.AddClass(race, "Група", store.AddCourse(race, "Дистанція", "41 57 121 201"));
+        var id = store.SaveRogaineTeam(race, null, 1, "Обрій", group, AddRoster(store, race, "Група", 2));
+        var time = new TimeOnly(9, 0);
+        store.SetTeamRogaineStart(race, time);
+        var start = TeamRogaineResults.ResolveStart(RaceDate, time)!.Value;
+        var finish = start.AddMinutes(45);
+        var (run, _) = store.StartReadoutSimulation(race, new CardReadoutInput(1001, finish.AddMinutes(1), null, finish,
+        [
+            new(41, start.AddMinutes(11)), new(41, start.AddMinutes(10)), new(41, finish.AddSeconds(1)),
+            new(57, start.AddMinutes(20)), new(121, start.AddMinutes(30)), new(121, null), new(201, start.AddMinutes(35))
+        ]));
+        store.AddSimulatedReadout(race, run, new CardReadoutInput(1002, finish.AddMinutes(2), null, finish,
+        [
+            new(41, start.AddMinutes(10).AddSeconds(30)), new(57, start.AddMinutes(20).AddSeconds(30)),
+            new(57, start.AddMinutes(21).AddSeconds(1)), new(121, start.AddMinutes(30))
+        ]));
+        Assert.Equal(3, store.GetTeamRogaineResult(race, id)!.Score!.Net);
+
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            window.FindControl<Button>("ReadoutsNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var details = window.FindControl<TeamRogaineDetails>("JournalTeamDetails")!;
+            var matrix = details.FindControl<DataGrid>("TeamControlMatrix")!;
+            var edit = OpenRules();
+            var input = edit.FindControl<TextBox>("TeamControlInterval")!;
+            Assert.True(input.IsEffectivelyVisible);
+            Assert.True(string.IsNullOrWhiteSpace(input.Text));
+            input.Text = "1";
+            await Save(edit);
+
+            var reopened = OpenStore();
+            Assert.Equal(1, Assert.Single(reopened.GetCompetitions()).Rogaine!.MaxTeamControlIntervalMinutes);
+            var result = reopened.GetTeamRogaineResult(race, id)!;
+            Assert.Equal([TeamControlStatus.Counted, TeamControlStatus.IntervalExceeded, TeamControlStatus.MissingTime, TeamControlStatus.Missing],
+                result.Controls.Select(control => control.Status));
+            Assert.Equal(1, result.Score!.Net);
+            var rows = matrix.ItemsSource!.Cast<TeamMatrixRow>().Skip(1).ToArray();
+            Assert.Equal(["1", "Перевищено інтервал", "Бракує часу відмітки", "—"], rows.Select(row => row.Credit));
+            Assert.Equal("09:10:00\n09:11:00", rows[0].Members[0]);
+
+            edit = OpenRules();
+            input = edit.FindControl<TextBox>("TeamControlInterval")!;
+            Assert.Equal("1", input.Text);
+            input.Text = "";
+            await Save(edit);
+            Assert.Null(Assert.Single(reopened.GetCompetitions()).Rogaine!.MaxTeamControlIntervalMinutes);
+            Assert.Equal(3, reopened.GetTeamRogaineResult(race, id)!.Score!.Net);
+            Assert.All(matrix.ItemsSource!.Cast<TeamMatrixRow>().Skip(1).Take(3), row => Assert.Equal("1", row.Credit));
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        RogaineRulesDialog OpenRules()
+        {
+            if (NativeMenu.GetMenu(window) is { } menu)
+            {
+                var results = Assert.Single(menu.Items.OfType<NativeMenuItem>(), item => item.Header == "Результати");
+                var rules = Assert.Single(results.Menu!.Items.OfType<NativeMenuItem>(), item => item.Header == "Правила командного рогейну…");
+                ((INativeMenuItemExporterEventsImplBridge)rules).RaiseClicked();
+            }
+            else
+            {
+                var rules = window.FindControl<MenuItem>("ResultScoringMenu")!;
+                Assert.Equal("Правила командного рогейну…", rules.Header);
+                rules.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            }
+            return Assert.Single(window.OwnedWindows.OfType<RogaineRulesDialog>());
+        }
+
+        static async Task Save(RogaineRulesDialog edit)
+        {
+            Assert.Single(edit.GetVisualDescendants().OfType<Button>(), item => item.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        }
+    }
+
+    [Fact]
+    public void ExistingTeamRulesMigrateWithTheIntervalDisabled()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Командний", RaceDate, CompetitionFormat.TeamRogaine);
+        var rules = new RogaineRules(90, 2, MaxOvertimeMinutes: 7);
+        store.SetRogaineRules(race, rules);
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE rogaine_rules DROP COLUMN max_team_control_interval_minutes";
+            command.ExecuteNonQuery();
+        }
+
+        store = OpenStore();
+        Assert.Equal(rules, Assert.Single(store.GetCompetitions()).Rogaine);
     }
 
     [AvaloniaFact]

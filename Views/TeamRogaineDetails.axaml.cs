@@ -14,8 +14,6 @@ public partial class TeamRogaineDetails : UserControl
     public TeamRogaineDetails()
     {
         InitializeComponent();
-        TeamControlMatrix.Columns.Add(new DataGridTextColumn { Header = "КП", Binding = new Binding(nameof(TeamMatrixRow.Control)), Width = new(76) });
-        TeamControlMatrix.Columns.Add(new DataGridTextColumn { Header = "Залік", Binding = new Binding(nameof(TeamMatrixRow.Credit)), Width = new(55) });
         TeamControlMatrix.FrozenColumnCount = 2;
     }
 
@@ -71,14 +69,37 @@ public partial class TeamRogaineDetails : UserControl
                 { Finish: var time } => ReadoutDetails.FormatTime(time)
             }).ToArray()),
             ..result.Controls.Select(control => new TeamMatrixRow(CourseControl.FormatCode(control.Code),
-                control.Counted ? control.Points.ToString(CultureInfo.InvariantCulture) : "—",
+                control.Status switch
+                {
+                    TeamControlStatus.Counted => control.Points.ToString(CultureInfo.InvariantCulture),
+                    TeamControlStatus.IntervalExceeded => "Перевищено інтервал",
+                    TeamControlStatus.MissingTime => "Бракує часу відмітки",
+                    _ => "—"
+                },
                 result.Members.Select(member => FormatControl(member, control.Code)).ToArray()))
         ];
         TeamControlMatrix.ItemsSource = rows;
     }
 
-    private static string FormatControl(TeamMemberResult member, int code) => member.Readout is null ? "…"
-        : member.Controls.TryGetValue(code, out var punch) ? (punch.Time is { } time ? ReadoutDetails.FormatTime(time) : "✓") : "—";
+    private static string FormatControl(TeamMemberResult member, int code)
+    {
+        if (member.Readout is null)
+            return "…";
+        if (!member.Controls.Contains(code))
+            return "—";
+
+        var punches = member.Controls[code];
+        var times = punches.Select(punch => punch.Time).OfType<DateTimeOffset>().ToArray();
+        if (times.Length == 0)
+            return "✓";
+
+        var first = times.Min();
+        var last = times.Max();
+        var display = ReadoutDetails.FormatTime(first);
+        if (first != last)
+            display += $"\n{ReadoutDetails.FormatTime(last)}";
+        return times.Length == punches.Count() ? display : $"{display} · ?";
+    }
 }
 
 internal sealed record TeamMatrixRow(string Control, string Credit, IReadOnlyList<string> Members);

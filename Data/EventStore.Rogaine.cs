@@ -11,7 +11,8 @@ public sealed partial class EventStore
                 competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
                 limit_minutes INTEGER NOT NULL CHECK(limit_minutes BETWEEN 1 AND 10080),
                 penalty_per_minute INTEGER NOT NULL CHECK(penalty_per_minute BETWEEN 0 AND 100000),
-                max_overtime_minutes INTEGER CHECK(max_overtime_minutes BETWEEN 0 AND 10080)
+                max_overtime_minutes INTEGER CHECK(max_overtime_minutes BETWEEN 0 AND 10080),
+                max_team_control_interval_minutes INTEGER CHECK(max_team_control_interval_minutes BETWEEN 0 AND 2147483647)
             );
             CREATE TABLE IF NOT EXISTS rogaine_control_scores (
                 competition_id INTEGER NOT NULL REFERENCES rogaine_rules(competition_id) ON DELETE CASCADE,
@@ -37,6 +38,20 @@ public sealed partial class EventStore
                 INSERT INTO upgraded_rogaine_control_scores SELECT competition_id, station_code, points FROM rogaine_control_scores;
                 DROP TABLE rogaine_control_scores;
                 ALTER TABLE upgraded_rogaine_control_scores RENAME TO rogaine_control_scores;
+                """);
+            migrate.Transaction = transaction;
+            migrate.ExecuteNonQuery();
+        }
+
+        using var intervalColumn = Command(connection, """
+            SELECT COUNT(*) FROM pragma_table_info('rogaine_rules') WHERE name = 'max_team_control_interval_minutes'
+            """);
+        intervalColumn.Transaction = transaction;
+        if (intervalColumn.ExecuteScalar() is 0L)
+        {
+            using var migrate = Command(connection, """
+                ALTER TABLE rogaine_rules ADD COLUMN max_team_control_interval_minutes INTEGER
+                    CHECK(max_team_control_interval_minutes BETWEEN 0 AND 2147483647)
                 """);
             migrate.Transaction = transaction;
             migrate.ExecuteNonQuery();
@@ -93,15 +108,17 @@ public sealed partial class EventStore
     {
         if (rules.LimitMinutes is < 1 or > RogaineRules.MaxLimitMinutes ||
             rules.MaxOvertimeMinutes is < 0 or > RogaineRules.MaxLimitMinutes ||
-            rules.PenaltyPerMinute is < 0 or > RogaineRules.MaxPoints)
-            throw new RegistrationException("Перевірте ліміт часу, допустиме перевищення і штраф.");
+            rules.PenaltyPerMinute is < 0 or > RogaineRules.MaxPoints || rules.MaxTeamControlIntervalMinutes is < 0)
+            throw new RegistrationException("Перевірте ліміт часу, допустиме перевищення, штраф та інтервал на КП.");
 
         using var connection = Open();
         using var update = Command(connection, """
-            UPDATE rogaine_rules SET limit_minutes = $limit, penalty_per_minute = $penalty, max_overtime_minutes = $maximum
+            UPDATE rogaine_rules SET limit_minutes = $limit, penalty_per_minute = $penalty, max_overtime_minutes = $maximum,
+                max_team_control_interval_minutes = $interval
             WHERE competition_id = $event AND EXISTS (SELECT 1 FROM competitions WHERE id = $event AND is_trashed = 0)
+                AND ($interval IS NULL OR EXISTS (SELECT 1 FROM team_rogaine_settings WHERE competition_id = $event))
             """, ("$event", eventId), ("$limit", rules.LimitMinutes), ("$penalty", rules.PenaltyPerMinute),
-            ("$maximum", rules.MaxOvertimeMinutes));
+            ("$maximum", rules.MaxOvertimeMinutes), ("$interval", rules.MaxTeamControlIntervalMinutes));
         if (update.ExecuteNonQuery() != 1)
             throw new RegistrationException("Рогейн уже недоступний.");
         NotifyResultsChanged(eventId);

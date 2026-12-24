@@ -11,7 +11,7 @@ public partial class RogaineRulesDialog : Window
     private readonly EventStore _store;
     private readonly long _eventId;
 
-    internal RogaineRulesDialog(EventStore store, long eventId, RogaineRules rules)
+    internal RogaineRulesDialog(EventStore store, long eventId, RogaineRules rules, bool isTeamRogaine = false)
     {
         _store = store;
         _eventId = eventId;
@@ -19,6 +19,12 @@ public partial class RogaineRulesDialog : Window
         Limit.Text = CourseTimeLimit.FormatHours(rules.LimitMinutes);
         Penalty.Text = rules.PenaltyPerMinute.ToString(CultureInfo.InvariantCulture);
         MaxOvertime.Text = rules.MaxOvertimeMinutes?.ToString(CultureInfo.InvariantCulture);
+        TeamIntervalPanel.IsVisible = isTeamRogaine;
+        if (isTeamRogaine)
+        {
+            Title = "Правила командного рогейну";
+            TeamControlInterval.Text = rules.MaxTeamControlIntervalMinutes?.ToString(CultureInfo.InvariantCulture);
+        }
     }
 
     private void Save(object? sender, RoutedEventArgs e)
@@ -34,7 +40,9 @@ public partial class RogaineRulesDialog : Window
             var rules = new RogaineRules(limit,
                 ReadNumber(Penalty, 0, RogaineRules.MaxPoints, "Штраф"),
                 string.IsNullOrWhiteSpace(MaxOvertime.Text) ? null
-                    : ReadNumber(MaxOvertime, 0, RogaineRules.MaxLimitMinutes, "Максимальне перевищення ліміту"));
+                    : ReadNumber(MaxOvertime, 0, RogaineRules.MaxLimitMinutes, "Максимальне перевищення ліміту"),
+                TeamIntervalPanel.IsVisible && !string.IsNullOrWhiteSpace(TeamControlInterval.Text)
+                    ? ReadNumber(TeamControlInterval, 0, int.MaxValue, "Максимальний інтервал на КП") : null);
             _store.SetRogaineRules(_eventId, rules);
             Close(rules);
         }
