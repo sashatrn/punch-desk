@@ -91,6 +91,7 @@ public sealed partial class EventStore
         InitializeResults(connection, transaction);
         InitializePrintPreferences(connection, transaction);
         InitializeStartProtocolPreferences(connection, transaction);
+        InitializeParticipantStartNumber(connection, transaction);
 
         using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('competitions') WHERE name = 'is_test'");
         column.Transaction = transaction;
@@ -260,7 +261,7 @@ public sealed partial class EventStore
 
     private IReadOnlyList<ParticipantRow> ReadParticipants(long eventId, bool archived) => Read("""
         SELECT p.id, p.family_name, p.given_name, c.name, COALESCE(club.name, ''), COALESCE(p.chip, p.archived_chip), p.chip_rented, p.club_id,
-            t.name, t.number, tc.name
+            t.name, t.number, tc.name, p.start_number
         FROM participants p
         JOIN race_classes c ON c.id = p.class_id
         LEFT JOIN clubs club ON club.id = p.club_id
@@ -276,7 +277,8 @@ public sealed partial class EventStore
             IsChipRented = row.GetBoolean(6), ClubId = row.IsDBNull(7) ? null : row.GetInt64(7),
             TeamName = row.IsDBNull(8) ? null : row.GetString(8),
             TeamNumber = row.IsDBNull(9) ? null : row.GetInt32(9),
-            TeamClassName = row.IsDBNull(10) ? null : row.GetString(10)
+            TeamClassName = row.IsDBNull(10) ? null : row.GetString(10),
+            StartNumber = row.IsDBNull(11) ? "" : row.GetInt32(11).ToString(CultureInfo.InvariantCulture)
         }, ("$event", eventId), ("$archived", archived));
 
     public long AddCompetition(string name, DateOnly date, bool isRogaine = false) =>
@@ -517,17 +519,18 @@ public sealed partial class EventStore
             var sql = update
                 ? """
                   UPDATE participants SET class_id = $class, family_name = $family,
-                      given_name = $given, club_id = $club, chip = $chip, chip_rented = $rented
+                      given_name = $given, club_id = $club, chip = $chip, chip_rented = $rented, start_number = $startNumber
                   WHERE competition_id = $event AND id = $id AND is_archived = 0 RETURNING id
                   """
                 : """
-                  INSERT INTO participants(competition_id, class_id, family_name, given_name, club_id, chip, chip_rented)
-                  VALUES ($event, $class, $family, $given, $club, $chip, $rented) RETURNING id
+                  INSERT INTO participants(competition_id, class_id, family_name, given_name, club_id, chip, chip_rented, start_number)
+                  VALUES ($event, $class, $family, $given, $club, $chip, $rented, $startNumber) RETURNING id
                   """;
             using var command = Command(connection, sql,
                 ("$event", eventId), ("$class", classIds[index]),
                 ("$family", Clean(row.FamilyName)), ("$given", Clean(row.GivenName)),
-                ("$club", ResolveParticipantClub(connection, transaction, eventId, row)), ("$chip", ParseChip(row.Chip)), ("$rented", row.IsChipRented));
+                ("$club", ResolveParticipantClub(connection, transaction, eventId, row)), ("$chip", ParseChip(row.Chip)),
+                ("$rented", row.IsChipRented), ("$startNumber", ParsePositiveNumber(row.StartNumber)));
             command.Transaction = transaction;
             if (update)
                 command.Parameters.AddWithValue("$id", row.Id);
@@ -570,6 +573,8 @@ public sealed partial class EventStore
 
         var duplicateChips = rows.Select(row => ParseChip(row.Chip)).OfType<int>()
             .GroupBy(chip => chip).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
+        var teamCompetition = rows.Any(row => !string.IsNullOrWhiteSpace(row.StartNumber)) &&
+            ReadResultsCompetition(connection, transaction, eventId)?.IsTeamRogaine == true;
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
@@ -583,6 +588,13 @@ public sealed partial class EventStore
                 errors.Add("Виберіть наявну групу");
             if (row.InvalidRentalValue)
                 errors.Add("«Оренда» приймає 1 або 0. Значення можна виправити прапорцем");
+            if (!string.IsNullOrWhiteSpace(row.StartNumber))
+            {
+                if (teamCompetition)
+                    errors.Add("У командному рогейні номер призначається команді");
+                else if (ParsePositiveNumber(row.StartNumber) is null)
+                    errors.Add("Стартовий номер має бути цілим додатним числом");
+            }
 
             var chip = ParseChip(row.Chip);
             if (chip is null && !string.IsNullOrWhiteSpace(row.Chip))
@@ -601,9 +613,11 @@ public sealed partial class EventStore
         return classIds;
     }
 
-    internal static int? ParseChip(string? value) =>
-        int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var chip) && chip > 0
-            ? chip : null;
+    internal static int? ParseChip(string? value) => ParsePositiveNumber(value);
+
+    internal static int? ParsePositiveNumber(string? value) =>
+        int.TryParse(value?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0
+            ? number : null;
 
     private static string Clean(string? value) => value?.Trim() ?? "";
 

@@ -4,6 +4,18 @@ namespace PunchDesk.Data;
 
 public sealed partial class EventStore
 {
+    private static void InitializeParticipantStartNumber(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var column = Command(connection, "SELECT COUNT(*) FROM pragma_table_info('participants') WHERE name = 'start_number'");
+        column.Transaction = transaction;
+        if (column.ExecuteScalar() is not 0L)
+            return;
+
+        using var migration = Command(connection, "ALTER TABLE participants ADD COLUMN start_number INTEGER CHECK(start_number > 0)");
+        migration.Transaction = transaction;
+        migration.ExecuteNonQuery();
+    }
+
     private static void InitializeStartProtocolPreferences(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var column = Command(connection,
@@ -181,7 +193,8 @@ public sealed partial class EventStore
 
         using var command = Command(connection, """
             SELECT p.id, g.id, g.name, c.id, first.point_id, kp.station_code,
-                   p.family_name, p.given_name, COALESCE(club.name, ''), draw.start_second, c.name, p.chip, c.length_meters
+                   p.family_name, p.given_name, COALESCE(club.name, ''), draw.start_second, c.name, p.chip, c.length_meters,
+                   p.start_number
             FROM participants p
             LEFT JOIN clubs club ON club.id = p.club_id
             JOIN race_classes g ON g.id = p.class_id AND g.competition_id = p.competition_id
@@ -204,7 +217,8 @@ public sealed partial class EventStore
             {
                 CourseName = rows.GetString(10),
                 Chip = rows.IsDBNull(11) ? null : rows.GetInt32(11),
-                CourseLengthMeters = rows.IsDBNull(12) ? null : rows.GetDouble(12)
+                CourseLengthMeters = rows.IsDBNull(12) ? null : rows.GetDouble(12),
+                StartNumber = rows.IsDBNull(13) ? null : rows.GetInt32(13)
             });
         return new StartProtocol(eventId, parallelLimit, separateSharedFirstControl, groupPriority, groupMinimumIntervals, entries);
     }

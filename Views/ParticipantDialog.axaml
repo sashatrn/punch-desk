@@ -5,6 +5,8 @@
     <TextBlock x:Name="ParticipantHeading" Classes="section" Text="Новий учасник" />
     <TextBox x:Name="FamilyInput" Classes="form-control" PlaceholderText="Прізвище" AutomationProperties.Name="Прізвище" />
     <TextBox x:Name="GivenInput" Classes="form-control" PlaceholderText="Ім’я" AutomationProperties.Name="Ім’я" />
+    <TextBox x:Name="StartNumberInput" Classes="form-control" PlaceholderText="Стартовий номер (необов’язково)"
+             AutomationProperties.Name="Стартовий номер" />
     <ComboBox x:Name="ClassInput" Classes="form-control" PlaceholderText="Виберіть групу" HorizontalAlignment="Stretch" AutomationProperties.Name="Група">
       <ComboBox.ItemTemplate><DataTemplate x:DataType="data:RaceClass"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
     </ComboBox>

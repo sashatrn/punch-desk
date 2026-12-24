@@ -8,6 +8,7 @@ internal sealed record StartProtocolEntry(long ParticipantId, long GroupId, stri
     public string CourseName { get; init; } = "";
     public double? CourseLengthMeters { get; init; }
     public int? Chip { get; init; }
+    public int? StartNumber { get; init; }
     public string Participant => $"{FamilyName} {GivenName}";
     public string TimeLabel => EditableTimeLabel ?? "—";
     public string? EditableTimeLabel => Time.HasValue ? StartDraw.FormatTime(Time.Value) : null;

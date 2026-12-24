@@ -99,6 +99,7 @@ public sealed class ParticipantRow : INotifyPropertyChanged
         }
     }
     public string? Chip { get; set; } = "";
+    public string? StartNumber { get; set; } = "";
     public string? TeamName { get; init; }
     public int? TeamNumber { get; init; }
     public string? TeamLabel => TeamNumber is int number ? $"№ {number} · {TeamName}" : null;

@@ -35,7 +35,8 @@ internal static class StartProtocolPdf
         var document = ReportPdf.CreateDocument(competition.DisplayName, $"Стартовий протокол - {Label(format).ToLower(Ukrainian)}");
         var section = document.Sections[0];
         using var measure = XGraphics.CreateMeasureContext(new XSize(595, 842), XGraphicsUnit.Point, XPageDirection.Downwards);
-        var layout = new Layout(section, format, measure, competition, document.Info.Subject);
+        var showStartNumbers = !competition.IsTeamRogaine && protocol.Entries.Any(entry => entry.StartNumber.HasValue);
+        var layout = new Layout(section, format, measure, competition, document.Info.Subject, showStartNumbers);
         if (protocol.Entries.Count == 0)
         {
             section.AddParagraph("Учасників ще немає.");
@@ -134,14 +135,17 @@ internal static class StartProtocolPdf
     {
         private readonly Section _section;
         private readonly StartProtocolFormat _format;
+        private readonly bool _showStartNumbers;
         private readonly XGraphics _measure;
         private readonly XFont _body = new(FontFamily, BodySize);
         private readonly XFont _heading = new(FontFamily, 11, XFontStyleEx.Bold);
 
-        internal Layout(Section section, StartProtocolFormat format, XGraphics measure, Competition competition, string subtitle)
+        internal Layout(Section section, StartProtocolFormat format, XGraphics measure, Competition competition, string subtitle,
+            bool showStartNumbers)
         {
             _section = section;
             _format = format;
+            _showStartNumbers = showStartNumbers;
             _measure = measure;
             var title = section.AddParagraph();
             title.Format.Font.Size = Unit.FromPoint(14);
@@ -180,6 +184,14 @@ internal static class StartProtocolPdf
                     ("Учасник", 56, Name), ("Група", 28, Group), ("Клуб", 35, Club)],
                 _ => [("Хвилина", 21, Minute), startMark, ("Чип", 22, Chip), ("Учасник", 66, Name), ("Група", 28, Group), ("Клуб", 35, Club)]
             };
+            if (_showStartNumbers)
+            {
+                const int numberWidth = 23;
+                var participantIndex = Array.FindIndex(columns, column => column.Label == "Учасник");
+                var participant = columns[participantIndex];
+                columns = [..columns[..participantIndex], ("№", numberWidth, Number),
+                    (participant.Label, participant.Width - numberWidth, participant.Text), ..columns[(participantIndex + 1)..]];
+            }
             foreach (var column in columns)
                 table.AddColumn(Unit.FromMillimeter(column.Width));
 
@@ -276,6 +288,7 @@ internal static class StartProtocolPdf
         private static string Minute(StartProtocolEntry entry) => entry.Time?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? "-";
         private static string Seconds(StartProtocolEntry entry) => entry.Time?.Second.ToString("00", CultureInfo.InvariantCulture) ?? "";
         private static string Chip(StartProtocolEntry entry) => entry.Chip?.ToString(CultureInfo.InvariantCulture) ?? "-";
+        private static string Number(StartProtocolEntry entry) => entry.StartNumber?.ToString(CultureInfo.InvariantCulture) ?? "";
         private static string Name(StartProtocolEntry entry) => entry.Participant;
         private static string Group(StartProtocolEntry entry) => entry.Group;
         private static string Club(StartProtocolEntry entry) => string.IsNullOrWhiteSpace(entry.Club) ? "-" : entry.Club.Trim();

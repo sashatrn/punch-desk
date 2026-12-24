@@ -66,6 +66,39 @@ public sealed class StartProtocolPdfTests
     }
 
     [Theory]
+    [InlineData((int)StartProtocolFormat.Minute)]
+    [InlineData((int)StartProtocolFormat.Group)]
+    [InlineData((int)StartProtocolFormat.Club)]
+    public void IndividualNumbersAppearBeforeParticipantInEveryTable(int formatValue)
+    {
+        var format = (StartProtocolFormat)formatValue;
+        var protocol = Protocol(
+            Entry(1, 1, "Юніори", "Довга", "Коваль Ірина", "Компас", new TimeOnly(10, 2, 30)) with { StartNumber = int.MaxValue },
+            Entry(2, 2, "Еліта", "Коротка", "Лисенко Ольга", "Січ", new TimeOnly(10, 0)),
+            Entry(3, 1, "Юніори", "Довга", "Коваль Марія", "Компас", null) with { StartNumber = 51 });
+        var document = StartProtocolPdf.CreateDocument(Competition, protocol, format);
+        var tables = document.Sections[0].Elements.OfType<Table>().ToArray();
+        foreach (var table in tables)
+        {
+            var labels = table.Rows.OfType<Row>().First(row => CellText(row.Cells[0]) is "Хвилина" or "Час старту");
+            var headers = labels.Cells.OfType<Cell>().Select(CellText).ToArray();
+            var name = Array.IndexOf(headers, "Учасник");
+            Assert.Equal("№", headers[name - 1]);
+            Assert.Equal("Чип", headers[name - 2]);
+            Assert.Equal(180, table.Columns.OfType<Column>().Sum(column => column.Width.Millimeter), precision: 2);
+        }
+        foreach (var (participant, number) in new[] { ("Коваль Ірина", "2147483647"), ("Лисенко Ольга", ""), ("Коваль Марія", "51") })
+        {
+            var cells = Assert.Single(tables.SelectMany(table => table.Rows.OfType<Row>()),
+                row => row.Cells.OfType<Cell>().Any(cell => CellText(cell) == participant)).Cells.OfType<Cell>().Select(CellText).ToArray();
+            Assert.Equal(number, cells[Array.IndexOf(cells, participant) - 1]);
+        }
+
+        using var pdf = PdfReader.Open(new MemoryStream(StartProtocolPdf.Create(Competition, protocol, format)), PdfDocumentOpenMode.Import);
+        Assert.Equal(1, pdf.PageCount);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void MinutePdfMergesFiveStartsAndOnlyShowsSecondsWhenNeeded(bool showSeconds)

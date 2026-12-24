@@ -262,6 +262,7 @@ public partial class MainWindow : Window
         EmptyCompetitionNav.IsVisible = !hasCompetition;
         ParticipantsPage.IsVisible = section == Section.Participants;
         var teamRogaine = _event?.IsTeamRogaine == true;
+        ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "start-number")).IsVisible = hasCompetition && !teamRogaine;
         ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "team")).IsVisible = teamRogaine;
         ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "club")).Header = teamRogaine ? "Клуб" : "Клуб / команда";
         TeamRogaineNav.IsVisible = _event?.IsTeamRogaine == true;
@@ -331,6 +332,8 @@ public partial class MainWindow : Window
     {
         if (e.Column.SortMemberPath == nameof(ParticipantRow.Chip))
             SortNullableColumn(ParticipantsGrid, e, (ParticipantRow row) => EventStore.ParseChip(row.Chip));
+        else if (e.Column.SortMemberPath == nameof(ParticipantRow.StartNumber))
+            SortNullableColumn(ParticipantsGrid, e, (ParticipantRow row) => EventStore.ParsePositiveNumber(row.StartNumber));
     }
 
     private static void SortNullableColumn<TRow, TValue>(DataGrid grid, DataGridColumnEventArgs e, Func<TRow, TValue?> value)
@@ -400,7 +403,7 @@ public partial class MainWindow : Window
                 ? _store.GetParticipants(race.Id).FirstOrDefault(row => row.Id == id)
                     ?? throw new RegistrationException("Вибраного учасника вже немає у змаганні.")
                 : null;
-            var dialog = new ParticipantDialog(_store, race.Id, _classes, participant);
+            var dialog = new ParticipantDialog(_store, race.Id, _classes, participant, race.IsTeamRogaine);
             _siParticipantDialog = dialog;
             dialog.SetChipReaderAvailable(_readerConnected && !IsChipAssignment);
             dialog.CaptureChanged += ResetSiTarget;

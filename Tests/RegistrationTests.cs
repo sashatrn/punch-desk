@@ -236,6 +236,85 @@ public sealed class RegistrationTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task IndividualStartNumberIsOptionalEditableAndAvailableInTheStartProtocol()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Змагання");
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE participants DROP COLUMN start_number";
+            command.ExecuteNonQuery();
+        }
+        store = new EventStore(DatabasePath);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            var grid = Field<DataGrid>(window, "ParticipantsGrid");
+            Assert.True(Column(grid, "start-number").IsVisible);
+            ClickField(window, "AddParticipantButton");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            Field<TextBox>(dialog, "FamilyInput").Text = "Коваль";
+            Field<TextBox>(dialog, "GivenInput").Text = "Ірина";
+            var input = Field<TextBox>(dialog, "StartNumberInput");
+            Assert.True(input.IsVisible);
+            input.Text = "0";
+            ClickField(dialog, "SaveParticipantButton");
+            Assert.Contains("цілим додатним", Field<TextBlock>(dialog, "Error").Text);
+            Assert.Empty(store.GetParticipants(race));
+
+            input.Text = " 19 ";
+            ClickField(dialog, "SaveParticipantButton");
+            await FlushUi();
+            var reopened = new EventStore(DatabasePath);
+            Assert.Equal("19", Assert.Single(reopened.GetParticipants(race)).StartNumber);
+            Assert.Equal(19, Assert.Single(reopened.GetStartProtocol(race).Entries).StartNumber);
+
+            grid.SelectedIndex = 0;
+            ClickField(window, "EditParticipantButton");
+            var editor = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            var number = Field<TextBox>(editor, "StartNumberInput");
+            Assert.Equal("19", number.Text);
+            number.Clear();
+            ClickField(editor, "SaveParticipantButton");
+            await FlushUi();
+            Assert.Null(Assert.Single(reopened.GetStartProtocol(race).Entries).StartNumber);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void TeamRogaineUsesTheTeamNumberAndOffersNoIndividualStartNumber()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = store.AddCompetition("Командне", new DateOnly(2027, 4, 17), CompetitionFormat.TeamRogaine);
+        store.AddClass(race, "Ж21", store.AddCourse(race, "Дистанція", "31"));
+        var row = Row("Ж21", "");
+        row.StartNumber = "42";
+        Assert.Contains("призначається команді", Assert.Throws<RegistrationException>(() => store.AddParticipants(race, [row])).Message);
+
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            Assert.False(Column(Field<DataGrid>(window, "ParticipantsGrid"), "start-number").IsVisible);
+            ClickField(window, "AddParticipantButton");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ParticipantDialog>());
+            Assert.False(Field<TextBox>(dialog, "StartNumberInput").IsVisible);
+            Click(dialog, "Скасувати");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task CalendarSelectionReplacesAnInvalidTypedCompetitionDate()
     {
         var store = new EventStore(DatabasePath);

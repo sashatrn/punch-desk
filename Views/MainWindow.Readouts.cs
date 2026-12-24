@@ -263,7 +263,7 @@ public partial class MainWindow
             if (classes.Count == 0)
                 throw new RegistrationException("Щоб створити учасника, спочатку додайте групу.");
 
-            var dialog = new ParticipantDialog(_store, competition.Id, classes, readout);
+            var dialog = new ParticipantDialog(_store, competition.Id, classes, readout, competition.IsTeamRogaine);
             if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
                 RefreshLinkedReadout(competition.Id, readout.Id);
         });

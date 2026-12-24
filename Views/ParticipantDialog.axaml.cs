@@ -15,11 +15,13 @@ public partial class ParticipantDialog : Window
     private readonly IReadOnlyList<Club> _clubs;
     private PendingChipTransfer? _chipTransfer;
 
-    public ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, ParticipantRow? participant = null)
+    public ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, ParticipantRow? participant = null,
+        bool isTeamRogaine = false)
     {
         _store = store;
         _eventId = eventId;
         InitializeComponent();
+        StartNumberInput.IsVisible = !isTeamRogaine;
         ClassInput.ItemsSource = classes;
         _clubs = store.GetClubs(eventId);
         ClubInput.ItemsSource = _clubs;
@@ -37,6 +39,7 @@ public partial class ParticipantDialog : Window
             SaveParticipantButton.Content = "Зберегти";
             FamilyInput.Text = participant.FamilyName;
             GivenInput.Text = participant.GivenName;
+            StartNumberInput.Text = participant.StartNumber;
             ClubInput.SelectedItem = _clubs.FirstOrDefault(club => club.Id == participant.ClubId);
             ChipInput.Text = participant.Chip;
             RentedChipInput.IsChecked = participant.IsChipRented;
@@ -52,8 +55,8 @@ public partial class ParticipantDialog : Window
         Opened += (_, _) => FamilyInput.Focus();
     }
 
-    internal ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, CardReadout readout)
-        : this(store, eventId, classes)
+    internal ParticipantDialog(EventStore store, long eventId, IReadOnlyList<RaceClass> classes, CardReadout readout, bool isTeamRogaine)
+        : this(store, eventId, classes, isTeamRogaine: isTeamRogaine)
     {
         _readoutId = readout.Id;
         ChipInput.Text = readout.Chip.ToString(CultureInfo.InvariantCulture);
@@ -150,6 +153,7 @@ public partial class ParticipantDialog : Window
             {
                 Id = _participantId ?? 0,
                 FamilyName = FamilyInput.Text ?? "", GivenName = GivenInput.Text ?? "",
+                StartNumber = StartNumberInput.IsVisible ? StartNumberInput.Text : null,
                 ClassName = (ClassInput.SelectedItem as RaceClass)?.Name ?? "",
                 Club = clubName, ClubId = FindClub(clubName)?.Id, Chip = ChipInput.Text ?? "",
                 IsChipRented = RentedChipInput.IsChecked == true,
