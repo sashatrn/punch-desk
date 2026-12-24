@@ -30,9 +30,9 @@ public sealed class TeamRogaineImportTests : IDisposable
         {
             Click(window, "ParticipantsNav");
             await window.Clipboard!.SetTextAsync(
-                "Прізвище\tІм’я\tГрупа\tКоманда\tКлуб\tЧип\n" +
-                "Коваль\tОлена\tВідкрита\tСтежка\tПульс\t9101\n" +
-                "Савчук\tНазар\tвідкрита\t стЕжка \tПульс\t9102\n" +
+                "Прізвище\tІм’я\tГрупа\tКоманда\tКлуб\tЧип\tОренда\n" +
+                "Коваль\tОлена\tВідкрита\tСтежка\tПульс\t9101\t0\n" +
+                "Савчук\tНазар\tвідкрита\t стЕжка \tПульс\t9102\t1\n" +
                 "Лис\tОлена\tВідкрита\t  обрій  \tМаяк\t9103\n" +
                 "Гончар\tІлля\tЮніори\tСтежка\t\t9104\n" +
                 "Дудар\tМикола\tВідкрита\tДубль\t\t9105\n" +
@@ -43,6 +43,7 @@ public sealed class TeamRogaineImportTests : IDisposable
             Assert.True(dialog.FindControl<CheckBox>("HasHeader")!.IsChecked);
             Assert.Equal(4, dialog.FindControl<ComboBox>("TeamSource")!.SelectedIndex);
             Assert.Equal(5, dialog.FindControl<ComboBox>("ClubSource")!.SelectedIndex);
+            Assert.Equal(7, dialog.FindControl<ComboBox>("RentalSource")!.SelectedIndex);
             var grid = dialog.FindControl<DataGrid>("Preview")!;
             var rows = grid.ItemsSource!.Cast<ParticipantRow>().ToArray();
             var import = dialog.FindControl<Button>("ImportButton")!;
@@ -76,6 +77,8 @@ public sealed class TeamRogaineImportTests : IDisposable
             var participants = reopened.GetParticipants(race);
             Assert.Equal("Маяк", Assert.Single(participants, row => row.Chip == "9103").Club);
             Assert.Equal("Пульс", Assert.Single(participants, row => row.Chip == "9101").Club);
+            Assert.False(Assert.Single(participants, row => row.Chip == "9101").IsChipRented);
+            Assert.True(Assert.Single(participants, row => row.Chip == "9102").IsChipRented);
             var assigned = teams.SelectMany(team => team.Members).Select(member => member.ParticipantId).ToHashSet();
             Assert.All(participants.Where(row => row.Chip is "9105" or "9106"), row => Assert.DoesNotContain(row.Id, assigned));
 

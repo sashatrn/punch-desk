@@ -6,7 +6,7 @@
       <TextBlock Classes="heading" Text="Вставлення учасників" />
       <CheckBox x:Name="HasHeader" Content="Перший рядок містить заголовки" />
     </StackPanel>
-    <Grid x:Name="MappingPanel" Grid.Row="1" ColumnDefinitions="*,*,*,*,*,*" ColumnSpacing="10">
+    <Grid x:Name="MappingPanel" Grid.Row="1" ColumnDefinitions="*,*,*,*,*,*,*" ColumnSpacing="10">
       <StackPanel Spacing="4">
         <TextBlock Text="Прізвище" /><ComboBox x:Name="FamilySource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець прізвища" />
       </StackPanel>
@@ -22,24 +22,28 @@
       <StackPanel Grid.Column="4" Spacing="4">
         <TextBlock Text="№ чипа" /><ComboBox x:Name="ChipSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець номера чипа" />
       </StackPanel>
-      <StackPanel x:Name="TeamSourcePanel" Grid.Column="5" Spacing="4">
+      <StackPanel Grid.Column="5" Spacing="4">
+        <TextBlock Text="Оренда" /><ComboBox x:Name="RentalSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець оренди" />
+      </StackPanel>
+      <StackPanel x:Name="TeamSourcePanel" Grid.Column="6" Spacing="4">
         <TextBlock Text="Команда" /><ComboBox x:Name="TeamSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець команди" />
       </StackPanel>
     </Grid>
     <Border Grid.Row="2" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
       <DataGrid x:Name="Preview" AutoGenerateColumns="False" CanUserSortColumns="False" CellEditEnded="PreviewEdited"
                 CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
-                AutomationProperties.Name="Попередній перегляд учасників">
+                ClipboardCopyMode="IncludeHeader" AutomationProperties.Name="Попередній перегляд учасників">
         <DataGrid.Columns>
           <DataGridTextColumn ColumnKey="family-name" Header="Прізвище" Width="150" Binding="{Binding FamilyName, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="given-name" Header="Ім’я" Width="130" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="group" Header="Група" Width="90" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="club" Header="Клуб / команда" Width="160" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="100" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
-          <DataGridTemplateColumn ColumnKey="chip-rented" Header="Оренда" Width="92" IsReadOnly="True">
+          <DataGridTemplateColumn ColumnKey="chip-rented" Header="Оренда" Width="92" IsReadOnly="True"
+                                  ClipboardContentBinding="{Binding RentalClipboardValue, DataType=data:ParticipantRow, Mode=OneWay}">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="data:ParticipantRow">
-                <CheckBox IsChecked="{Binding IsChipRented, Mode=TwoWay}"
+                <CheckBox IsChecked="{Binding IsChipRented, Mode=TwoWay}" Click="PreviewRentalChanged"
                           HorizontalAlignment="Center" VerticalAlignment="Center"
                           AutomationProperties.Name="Орендований чип" />
               </DataTemplate>

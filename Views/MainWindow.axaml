@@ -274,7 +274,7 @@
                 <DataGrid x:Name="ParticipantsGrid" AutoGenerateColumns="False" CanUserSortColumns="True"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" IsMultiSortEnabled="False"
                           SortCycleMode="AscendingDescending" OwnsSortDescriptions="True" Sorting="SortParticipants"
-                          HorizontalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Auto" ClipboardCopyMode="IncludeHeader"
                           CellEditEnded="ParticipantEdited" SelectionChanged="ParticipantSelected"
                           AutomationProperties.Name="Таблиця учасників">
                   <DataGrid.Columns>
@@ -289,6 +289,7 @@
                     <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="108"
                                         SortMemberPath="Chip" Binding="{Binding Chip, DataType=data:ParticipantRow, Mode=TwoWay}" />
                     <DataGridTemplateColumn ColumnKey="chip-rented" Header="Оренда" Width="92"
+                                            ClipboardContentBinding="{Binding RentalClipboardValue, DataType=data:ParticipantRow, Mode=OneWay}"
                                             SortMemberPath="IsChipRented" IsReadOnly="True">
                       <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="data:ParticipantRow">

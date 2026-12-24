@@ -39,8 +39,8 @@ public partial class ImportDialog : Window
         }
 
         GridColumnLayout.Attach(this, Preview, store, _isTeamRogaine ? "excel-team-preview" : "excel-preview");
-        _mapping = _isTeamRogaine ? [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, TeamSource]
-            : [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource];
+        _mapping = _isTeamRogaine ? [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, RentalSource, TeamSource]
+            : [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, RentalSource];
         HasHeader.IsChecked = table.HasHeaders(_isTeamRogaine);
         HasHeader.IsCheckedChanged += (_, _) => LoadColumns();
         foreach (var selector in _mapping)
@@ -93,7 +93,11 @@ public partial class ImportDialog : Window
                     current.Chip = old.Chip;
                 if (_isTeamRogaine && mapping[ClipboardTable.TeamField] == previousMapping[ClipboardTable.TeamField])
                     current.ImportTeamName = old.ImportTeamName;
-                current.IsChipRented = old.IsChipRented;
+                if (mapping[ClipboardTable.RentalField] == previousMapping[ClipboardTable.RentalField])
+                {
+                    current.IsChipRented = old.IsChipRented;
+                    current.InvalidRentalValue = old.InvalidRentalValue;
+                }
             }
         }
 
@@ -111,6 +115,8 @@ public partial class ImportDialog : Window
         if (e.EditAction == DataGridEditAction.Commit)
             ValidatePreview();
     }
+
+    private void PreviewRentalChanged(object? sender, RoutedEventArgs e) => ValidatePreview();
 
     private void ValidatePreview()
     {

@@ -1045,6 +1045,74 @@ public sealed class RegistrationTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task ParticipantRentalRoundTripsThroughTheExcelClipboardAsOneOrZero()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = CreateRace(store, "Змагання");
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            await window.Clipboard!.SetTextAsync(
+                "Оренда\tПрізвище\tІм’я\tГрупа\tЧип\tКлуб\n" +
+                "0\tКоваль\tОлена\tЖ21\t121\tКомпас\n" +
+                "1\tЛис\tІрина\tЖ21\t122\tКомпас\n" +
+                "\tСавчук\tСофія\tЖ21\t123\tКомпас\n" +
+                "2\tТкаченко\tМарія\tЖ21\t124\tКомпас");
+            ClickField(window, "PasteButton");
+            await FlushUi();
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
+            var preview = Field<DataGrid>(dialog, "Preview");
+            var rows = preview.ItemsSource!.Cast<ParticipantRow>().ToArray();
+            Assert.Equal(1, Field<ComboBox>(dialog, "RentalSource").SelectedIndex);
+            Assert.Equal([false, true, true], rows.Take(3).Select(row => row.IsChipRented));
+            Assert.Contains("1 або 0", rows[3].Error);
+            Assert.False(Field<Button>(dialog, "ImportButton").IsEnabled);
+
+            var invalidRental = Assert.Single(preview.GetVisualDescendants().OfType<CheckBox>(),
+                box => box.IsEffectivelyVisible && box.DataContext == rows[3]);
+            await ClickControl(dialog, invalidRental);
+            Assert.Empty(rows[3].Error);
+            Assert.False(rows[3].IsChipRented);
+            Assert.True(Field<Button>(dialog, "ImportButton").IsEnabled);
+
+            preview.SelectedItem = rows[0];
+            Assert.Equal("0", await CopyRentalValue(dialog, preview));
+            ClickField(dialog, "ImportButton");
+            await FlushUi();
+            Assert.Empty(window.OwnedWindows);
+            Assert.Equal([false, true, true, false], store.GetParticipants(race).OrderBy(row => row.Chip).Select(row => row.IsChipRented));
+
+            var grid = Field<DataGrid>(window, "ParticipantsGrid");
+            foreach (var (surname, expected) in new[] { ("Коваль", "0"), ("Лис", "1") })
+            {
+                grid.SelectedItem = Assert.Single(grid.ItemsSource!.Cast<ParticipantRow>(), row => row.FamilyName == surname);
+                Assert.Equal(expected, await CopyRentalValue(window, grid));
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static async Task<string> CopyRentalValue(Window owner, DataGrid grid)
+        {
+            await owner.Clipboard!.SetTextAsync("");
+            Assert.True(grid.Focus());
+            owner.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+            await FlushUi();
+            var text = await owner.Clipboard!.TryGetTextAsync();
+            Assert.Contains('\t', text!);
+            var table = ClipboardTable.Parse(text!);
+            Assert.True(table.HasHeader);
+            var rental = table.DefaultColumn(ClipboardTable.RentalField, hasHeader: true);
+            Assert.True(rental >= 0);
+            var lines = text!.TrimEnd('\r', '\n').Split('\n');
+            return lines[1].Split('\t')[rental].Trim();
+        }
+    }
+
     private static async Task<ImportDialog> OpenExcelPreview(Window window)
     {
         await window.Clipboard!.SetTextAsync("Прізвище\tІм’я\tГрупа\tЧип\nКоваль\tМарія\tЖ21\t25");

@@ -118,13 +118,18 @@ public sealed class ParticipantRow : INotifyPropertyChanged
         get => _isChipRented;
         set
         {
+            InvalidRentalValue = false;
             if (_isChipRented == value)
                 return;
 
             _isChipRented = value;
             NotifyPropertyChanged();
+            NotifyPropertyChanged(nameof(RentalClipboardValue));
         }
     }
+
+    internal bool InvalidRentalValue { get; set; }
+    public string RentalClipboardValue => IsChipRented ? "1" : "0";
 
     public string Error
     {

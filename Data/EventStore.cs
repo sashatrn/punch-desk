@@ -564,6 +564,8 @@ public sealed partial class EventStore
                 errors.Add("Вкажіть ім’я");
             if (!classes.ContainsKey(Clean(row.ClassName)))
                 errors.Add("Виберіть наявну групу");
+            if (row.InvalidRentalValue)
+                errors.Add("«Оренда» приймає 1 або 0. Значення можна виправити прапорцем");
 
             var chip = ParseChip(row.Chip);
             if (chip is null && !string.IsNullOrWhiteSpace(row.Chip))
