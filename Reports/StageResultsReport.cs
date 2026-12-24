@@ -99,7 +99,8 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         TeamRogaineStatus.InvalidTime => "Некоректний час фінішу",
         TeamRogaineStatus.NoCourse => "Дистанцію не призначено",
         TeamRogaineStatus.OverTime => StatusLabel(ReadoutStatus.Disqualified),
-        _ => result.Score?.Overdue > TimeSpan.Zero ? "Понад ліміт" : "OK"
+        TeamRogaineStatus.Ok => "OK",
+        _ => "Потребує перевірки"
     };
 
     internal static string StatusLabel(ReadoutStatus status) => status switch

@@ -557,7 +557,7 @@ public sealed class LiveResultsTests : IDisposable
             Simulate(1003, 40 * 60, (41, 600)),
             Simulate(1004, 40 * 60, (41, 600)),
             Simulate(1005, 50 * 60 + 1, (41, 600)),
-            Simulate(1006, 30 * 60, (41, 600))
+            Simulate(1006, 50 * 60, (41, 600), (57, 1200))
         })
         {
             store.AddSimulatedReadout(race, run, input);
@@ -583,9 +583,16 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal(10, intervalRow.GetProperty("collected").GetInt32());
         Assert.Equal(4, intervalRow.GetProperty("penalty").GetInt32());
         Assert.Equal(6, intervalRow.GetProperty("net").GetInt32());
-        Assert.Equal("Понад ліміт", intervalRow.GetProperty("status").GetString());
+        Assert.Equal("OK", intervalRow.GetProperty("status").GetString());
+        Assert.Equal("50:01", rows[3].GetProperty("time").GetString());
         Assert.Equal("Перевищення часу", rows[3].GetProperty("status").GetString());
-        Assert.Equal(1, groups[1].GetProperty("rows")[0].GetProperty("place").GetInt32());
+        Assert.Equal(JsonValueKind.Null, rows[3].GetProperty("net").ValueKind);
+        var boundaryRow = groups[1].GetProperty("rows")[0];
+        Assert.Equal(1, boundaryRow.GetProperty("place").GetInt32());
+        Assert.Equal("50:00", boundaryRow.GetProperty("time").GetString());
+        Assert.Equal("OK", boundaryRow.GetProperty("status").GetString());
+        Assert.Equal(10, boundaryRow.GetProperty("penalty").GetInt32());
+        Assert.Equal(10, boundaryRow.GetProperty("net").GetInt32());
         Assert.Equal([TeamControlStatus.Counted, TeamControlStatus.IntervalExceeded],
             store.GetTeamRogaineResult(race, intervalTeam)!.Controls.Select(control => control.Status));
         AssertPdfMatches(limited);

@@ -317,11 +317,14 @@ public sealed class TeamRogaineTests : IDisposable
     {
         var store = OpenStore();
         var race = store.AddCompetition("Командний", RaceDate, CompetitionFormat.TeamRogaine);
-        var group = store.AddClass(race, "Група", store.AddCourse(race, "Дистанція", "41 57 121"));
+        var course = store.AddCourse(race, "Дистанція", "41 57 121", new CourseTimeLimit(30));
+        var group = store.AddClass(race, "Група", course);
         var ids = AddRoster(store, race, "Група", 2);
         var id = store.SaveRogaineTeam(race, null, 1, "Обрій", group, ids);
         var time = new TimeOnly(9, 0);
         store.SetTeamRogaineStart(race, time);
+        store.SetRogaineRules(race, new RogaineRules(PenaltyPerMinute: 2, MaxOvertimeMinutes: 2));
+        store.UpdateControlPoint(race, Assert.Single(store.GetControlPoints(race), point => point.Code == 41), 10);
         var start = TeamRogaineResults.ResolveStart(RaceDate, time)!.Value;
         var window = new MainWindow(store);
         window.Show();
@@ -346,11 +349,30 @@ public sealed class TeamRogaineTests : IDisposable
             Assert.Equal("Зчитано 2 із 2", Progress());
             Assert.Equal("OK", details.FindControl<TextBlock>("TeamStatus")!.Text);
             Assert.Contains("Фініш 09:30:00", details.FindControl<TextBlock>("TeamTiming")!.Text);
-            Assert.Equal("1", Matrix()[1].Credit);
+            Assert.Equal("10", Matrix()[1].Credit);
             Assert.Equal("—", Matrix()[3].Credit);
             Assert.Equal(id, Assert.IsType<TeamJournalProgress>(window.FindControl<ComboBox>("TeamJournalPicker")!.SelectedItem).Team.Id);
             var grid = window.FindControl<DataGrid>("ReadoutsGrid")!;
             Assert.Contains("2 із 2", Assert.IsType<ReadoutListRow>(grid.SelectedItem).TeamProgressLabel);
+
+            var status = details.FindControl<TextBlock>("TeamStatus")!;
+            var score = details.FindControl<TextBlock>("TeamScore")!;
+            Click("ParticipantsNav");
+            store.AddSimulatedReadout(race, run,
+                new CardReadoutInput(1002, start.AddHours(3), null, start.AddMinutes(32), [new(41, null)]));
+            Click("ReadoutsNav");
+            Assert.Equal("OK", status.Text);
+            Assert.DoesNotContain("error", status.Classes);
+            Assert.Contains("Штраф · 4", score.Text);
+            Assert.Contains("Підсумок · 6", score.Text);
+
+            Click("ParticipantsNav");
+            store.AddSimulatedReadout(race, run,
+                new CardReadoutInput(1002, start.AddHours(4), null, start.AddMinutes(32).AddSeconds(1), [new(41, null)]));
+            Click("ReadoutsNav");
+            Assert.Equal("Перевищення часу", status.Text);
+            Assert.Contains("error", status.Classes);
+            Assert.Equal("Бали за КП · 10", score.Text);
 
             window.FindControl<ToggleButton>("TeamJournalToggle")!.IsChecked = false;
             Assert.False(details.IsVisible);
