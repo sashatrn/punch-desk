@@ -167,7 +167,7 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal("", rows[2].Chip);
 
             grid.SelectedIndex = 0;
-            grid.CurrentColumn = grid.Columns[4];
+            grid.CurrentColumn = Column(grid, "chip");
             Assert.True(grid.BeginEdit());
             await FlushUi();
             Assert.Single(grid.GetVisualDescendants().OfType<TextBox>()).Text = "7654321";
@@ -594,7 +594,7 @@ public sealed class RegistrationTests : IDisposable
             Assert.Equal("Коваленко", Assert.Single(Assert.IsAssignableFrom<IEnumerable<ParticipantRow>>(grid.ItemsSource)).FamilyName);
 
             grid.SelectedIndex = 0;
-            grid.CurrentColumn = grid.Columns[4];
+            grid.CurrentColumn = Column(grid, "chip");
             Assert.True(grid.BeginEdit());
             await FlushUi();
             Assert.Single(grid.GetVisualDescendants().OfType<TextBox>()).Text = "8123457";

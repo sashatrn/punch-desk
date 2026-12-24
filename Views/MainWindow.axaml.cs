@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
@@ -251,6 +252,9 @@ public partial class MainWindow : Window
         CompetitionNavigation.IsVisible = hasCompetition;
         EmptyCompetitionNav.IsVisible = !hasCompetition;
         ParticipantsPage.IsVisible = section == Section.Participants;
+        var teamRogaine = _event?.IsTeamRogaine == true;
+        ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "team")).IsVisible = teamRogaine;
+        ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "club")).Header = teamRogaine ? "Клуб" : "Клуб / команда";
         TeamRogaineNav.IsVisible = _event?.IsTeamRogaine == true;
         StartProtocolNav.IsVisible = hasCompetition && _event?.IsTeamRogaine == false;
         TeamRogainePage.IsVisible = section == Section.Teams;
@@ -404,6 +408,24 @@ public partial class MainWindow : Window
     }
 
     private async void PasteParticipants(object? sender, RoutedEventArgs e) => await PasteFromClipboard();
+
+    private void CopyParticipantTeam(object? sender, DataGridRowClipboardEventArgs e)
+    {
+        if (_event?.IsTeamRogaine != true)
+            return;
+
+        var cells = e.ClipboardRowContent;
+        for (var index = 0; index < cells.Count; index++)
+        {
+            var column = cells[index].Column;
+            if (!Equals(column.ColumnKey, "team"))
+                continue;
+            var number = e.IsColumnHeadersRow ? ClipboardTable.TeamNumberHeader
+                : (e.Item as ParticipantRow)?.TeamNumber?.ToString(CultureInfo.InvariantCulture) ?? "";
+            cells.Insert(index + 1, new DataGridClipboardCellContent(e.Item, column, number));
+            break;
+        }
+    }
 
     private async void OnPasteShortcut(object? sender, KeyEventArgs e)
     {

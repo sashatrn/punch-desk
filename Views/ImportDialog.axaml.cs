@@ -27,6 +27,7 @@ public partial class ImportDialog : Window
         InitializeComponent();
         var clubColumn = Preview.Columns.Single(column => Equals(column.ColumnKey, "club"));
         TeamSourcePanel.IsVisible = _isTeamRogaine;
+        TeamNumberSourcePanel.IsVisible = _isTeamRogaine;
         if (_isTeamRogaine)
         {
             Width = 1180;
@@ -34,12 +35,14 @@ public partial class ImportDialog : Window
         }
         else
         {
+            MappingPanel.ColumnDefinitions.RemoveAt(ClipboardTable.TeamNumberField);
             MappingPanel.ColumnDefinitions.RemoveAt(ClipboardTable.TeamField);
             Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "team")));
+            Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "team-number")));
         }
 
         GridColumnLayout.Attach(this, Preview, store, _isTeamRogaine ? "excel-team-preview" : "excel-preview");
-        _mapping = _isTeamRogaine ? [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, RentalSource, TeamSource]
+        _mapping = _isTeamRogaine ? [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, RentalSource, TeamSource, TeamNumberSource]
             : [FamilySource, GivenSource, ClassSource, ClubSource, ChipSource, RentalSource];
         HasHeader.IsChecked = table.HasHeaders(_isTeamRogaine);
         HasHeader.IsCheckedChanged += (_, _) => LoadColumns();
@@ -93,6 +96,8 @@ public partial class ImportDialog : Window
                     current.Chip = old.Chip;
                 if (_isTeamRogaine && mapping[ClipboardTable.TeamField] == previousMapping[ClipboardTable.TeamField])
                     current.ImportTeamName = old.ImportTeamName;
+                if (_isTeamRogaine && mapping[ClipboardTable.TeamNumberField] == previousMapping[ClipboardTable.TeamNumberField])
+                    current.ImportTeamNumber = old.ImportTeamNumber;
                 if (mapping[ClipboardTable.RentalField] == previousMapping[ClipboardTable.RentalField])
                 {
                     current.IsChipRented = old.IsChipRented;

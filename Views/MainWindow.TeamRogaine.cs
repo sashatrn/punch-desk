@@ -83,7 +83,10 @@ public partial class MainWindow
 
         var dialog = new RogaineTeamDialog(_store, competition.Id, team);
         if (await dialog.ShowDialog<long?>(this) is long id && _event?.Id == competition.Id)
+        {
+            RefreshParticipants(competition.Id);
             RefreshRogaineTeams(competition.Id, id);
+        }
     });
 
     private async void DeleteRogaineTeam(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
@@ -96,6 +99,7 @@ public partial class MainWindow
             return;
 
         _store.DeleteRogaineTeam(competition.Id, team.Id);
+        RefreshParticipants(competition.Id);
         RefreshRogaineTeams(competition.Id);
     });
 }

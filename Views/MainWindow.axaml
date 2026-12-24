@@ -275,6 +275,7 @@
                           CanUserReorderColumns="True" CanUserResizeColumns="True" IsMultiSortEnabled="False"
                           SortCycleMode="AscendingDescending" OwnsSortDescriptions="True" Sorting="SortParticipants"
                           HorizontalScrollBarVisibility="Auto" ClipboardCopyMode="IncludeHeader"
+                          CopyingRowClipboardContent="CopyParticipantTeam"
                           CellEditEnded="ParticipantEdited" SelectionChanged="ParticipantSelected"
                           AutomationProperties.Name="Таблиця учасників">
                   <DataGrid.Columns>
@@ -283,7 +284,11 @@
                     <DataGridTextColumn ColumnKey="given-name" Header="Ім’я" Width="160"
                                         SortMemberPath="GivenName" Binding="{Binding GivenName, DataType=data:ParticipantRow, Mode=TwoWay}" />
                     <DataGridTextColumn ColumnKey="group" Header="Група" Width="90"
-                                        SortMemberPath="ClassName" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+                                        SortMemberPath="ClassName" Binding="{Binding ClassName, DataType=data:ParticipantRow, Mode=TwoWay}"
+                                        ClipboardContentBinding="{Binding ClipboardClassName, DataType=data:ParticipantRow, Mode=OneWay}" />
+                    <DataGridTextColumn ColumnKey="team" Header="Команда" Width="155" IsVisible="False" IsReadOnly="True"
+                                        SortMemberPath="TeamNumber" Binding="{Binding TeamLabel, DataType=data:ParticipantRow}"
+                                        ClipboardContentBinding="{Binding TeamName, DataType=data:ParticipantRow, Mode=OneWay}" />
                     <DataGridTextColumn ColumnKey="club" Header="Клуб / команда" Width="215"
                                         SortMemberPath="Club" Binding="{Binding Club, DataType=data:ParticipantRow, Mode=TwoWay}" />
                     <DataGridTextColumn ColumnKey="chip" Header="№ чипа" Width="108"

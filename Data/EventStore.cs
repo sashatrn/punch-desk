@@ -259,10 +259,14 @@ public sealed partial class EventStore
     internal IReadOnlyList<ParticipantRow> GetArchivedParticipants(long eventId) => ReadParticipants(eventId, archived: true);
 
     private IReadOnlyList<ParticipantRow> ReadParticipants(long eventId, bool archived) => Read("""
-        SELECT p.id, p.family_name, p.given_name, c.name, COALESCE(club.name, ''), COALESCE(p.chip, p.archived_chip), p.chip_rented, p.club_id
+        SELECT p.id, p.family_name, p.given_name, c.name, COALESCE(club.name, ''), COALESCE(p.chip, p.archived_chip), p.chip_rented, p.club_id,
+            t.name, t.number, tc.name
         FROM participants p
         JOIN race_classes c ON c.id = p.class_id
         LEFT JOIN clubs club ON club.id = p.club_id
+        LEFT JOIN rogaine_team_members m ON m.competition_id = p.competition_id AND m.participant_id = p.id
+        LEFT JOIN rogaine_teams t ON t.competition_id = m.competition_id AND t.id = m.team_id
+        LEFT JOIN race_classes tc ON tc.id = t.class_id
         WHERE p.competition_id = $event AND p.is_archived = $archived ORDER BY p.id
         """, row => new ParticipantRow
         {
@@ -270,6 +274,9 @@ public sealed partial class EventStore
             ClassName = row.GetString(3), Club = row.GetString(4),
             Chip = row.IsDBNull(5) ? "" : row.GetInt32(5).ToString(CultureInfo.InvariantCulture),
             IsChipRented = row.GetBoolean(6), ClubId = row.IsDBNull(7) ? null : row.GetInt64(7),
+            TeamName = row.IsDBNull(8) ? null : row.GetString(8),
+            TeamNumber = row.IsDBNull(9) ? null : row.GetInt32(9),
+            TeamClassName = row.IsDBNull(10) ? null : row.GetString(10)
         }, ("$event", eventId), ("$archived", archived));
 
     public long AddCompetition(string name, DateOnly date, bool isRogaine = false) =>
@@ -494,12 +501,12 @@ public sealed partial class EventStore
     }
 
     private static long[] SaveParticipants(SqliteConnection connection, SqliteTransaction transaction,
-        long eventId, IReadOnlyList<ParticipantRow> rows, bool update, IReadOnlyDictionary<string, long>? classes = null)
+        long eventId, IReadOnlyList<ParticipantRow> rows, bool update, long[]? classIds = null)
     {
         if (rows.Count == 0)
             throw new RegistrationException("Додайте хоча б одного учасника.");
 
-        classes ??= ValidateRows(connection, transaction, eventId, rows);
+        classIds ??= ValidateRows(connection, transaction, eventId, rows);
         if (rows.Any(row => row.Error.Length > 0))
             throw new RegistrationException(rows.Count == 1 ? rows[0].Error : "Виправте помилки перед збереженням.");
 
@@ -518,7 +525,7 @@ public sealed partial class EventStore
                   VALUES ($event, $class, $family, $given, $club, $chip, $rented) RETURNING id
                   """;
             using var command = Command(connection, sql,
-                ("$event", eventId), ("$class", classes[Clean(row.ClassName)]),
+                ("$event", eventId), ("$class", classIds[index]),
                 ("$family", Clean(row.FamilyName)), ("$given", Clean(row.GivenName)),
                 ("$club", ResolveParticipantClub(connection, transaction, eventId, row)), ("$chip", ParseChip(row.Chip)), ("$rented", row.IsChipRented));
             command.Transaction = transaction;
@@ -529,8 +536,7 @@ public sealed partial class EventStore
         return ids;
     }
 
-    private static Dictionary<string, long> ValidateRows(SqliteConnection connection, SqliteTransaction transaction,
-        long eventId, IReadOnlyList<ParticipantRow> rows)
+    private static Dictionary<string, long> ReadParticipantClasses(SqliteConnection connection, SqliteTransaction transaction, long eventId)
     {
         var classes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         using (var query = Command(connection, "SELECT name, id FROM race_classes WHERE competition_id = $event",
@@ -542,6 +548,15 @@ public sealed partial class EventStore
                 classes.Add(reader.GetString(0), reader.GetInt64(1));
         }
 
+        return classes;
+    }
+
+    private static long[] ValidateRows(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        IReadOnlyList<ParticipantRow> rows, IReadOnlyDictionary<string, long>? classes = null,
+        IReadOnlyList<long?>? teamClasses = null)
+    {
+        classes ??= ReadParticipantClasses(connection, transaction, eventId);
+        var classIds = new long[rows.Count];
         var usedChips = new Dictionary<int, long>();
         using (var query = Command(connection,
                    "SELECT chip, id FROM participants WHERE competition_id = $event AND chip IS NOT NULL",
@@ -555,14 +570,16 @@ public sealed partial class EventStore
 
         var duplicateChips = rows.Select(row => ParseChip(row.Chip)).OfType<int>()
             .GroupBy(chip => chip).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
-        foreach (var row in rows)
+        for (var index = 0; index < rows.Count; index++)
         {
+            var row = rows[index];
             var errors = new List<string>();
             if (string.IsNullOrWhiteSpace(row.FamilyName))
                 errors.Add("Вкажіть прізвище");
             if (string.IsNullOrWhiteSpace(row.GivenName))
                 errors.Add("Вкажіть ім’я");
-            if (!classes.ContainsKey(Clean(row.ClassName)))
+            classIds[index] = teamClasses?[index] ?? classes.GetValueOrDefault(Clean(row.ClassName));
+            if (classIds[index] == 0)
                 errors.Add("Виберіть наявну групу");
             if (row.InvalidRentalValue)
                 errors.Add("«Оренда» приймає 1 або 0. Значення можна виправити прапорцем");
@@ -581,7 +598,7 @@ public sealed partial class EventStore
             row.Error = string.Join(". ", errors);
         }
 
-        return classes;
+        return classIds;
     }
 
     internal static int? ParseChip(string? value) =>

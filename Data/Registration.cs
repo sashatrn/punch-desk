@@ -99,7 +99,13 @@ public sealed class ParticipantRow : INotifyPropertyChanged
         }
     }
     public string? Chip { get; set; } = "";
+    public string? TeamName { get; init; }
+    public int? TeamNumber { get; init; }
+    public string? TeamLabel => TeamNumber is int number ? $"№ {number} · {TeamName}" : null;
+    internal string? TeamClassName { get; init; }
+    public string? ClipboardClassName => TeamClassName ?? ClassName;
     public string? ImportTeamName { get; set; }
+    public string? ImportTeamNumber { get; set; }
     public string TeamImportStatus
     {
         get => _teamImportStatus;

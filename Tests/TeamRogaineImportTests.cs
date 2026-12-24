@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -101,6 +103,102 @@ public sealed class TeamRogaineImportTests : IDisposable
     }
 
     [Fact]
+    public void ImportsExplicitNumbersAndInheritsGroupsWithoutChangingTheClipboardRows()
+    {
+        var (store, race, open) = CreateRace();
+        var existing = ExistingTeam(store, race, open, 9, "Обрій", "Капітан");
+        ParticipantRow[] rows =
+        [
+            Row("Бондар", "Довільний номер"),
+            Row("Лис", "Маяк", group: "", number: "1"),
+            Row("Коваль", "маяк", group: "Юніори"),
+            Row("Мельник", "обрій", group: "Юніори", number: "9"),
+            Row("Ткаченко", "", group: "", number: "9"),
+            Row("Савчук", "", group: "")
+        ];
+        var invalid = store.PreviewRogaineTeamImport(race, rows);
+        Assert.All(rows.Take(5), row => Assert.Empty(row.Error));
+        Assert.Contains("наявну групу", rows[5].Error);
+        Assert.Throws<RegistrationException>(() => store.ImportRogaineTeamParticipants(race, rows, invalid));
+
+        rows[5].ClassName = "Юніори";
+        rows[3].ImportTeamName = "Інша назва";
+        store.PreviewRogaineTeamImport(race, rows);
+        Assert.Contains("належить команді «Обрій»", rows[3].Error);
+        rows[3].ImportTeamName = "обрій";
+
+        var preview = store.PreviewRogaineTeamImport(race, rows);
+        Assert.All(rows, row => Assert.Empty(row.Error));
+        Assert.Equal("", rows[1].ClassName);
+        Assert.Contains("Юніори", rows[1].TeamImportStatus);
+        Assert.Equal(existing, preview.Targets[3]!.TeamId);
+        store.ImportRogaineTeamParticipants(race, rows, preview);
+
+        var teams = store.GetRogaineTeams(race);
+        Assert.Equal([1, 2, 9], teams.Select(team => team.Number));
+        Assert.Equal(2, teams[0].MemberCount);
+        Assert.Equal("Юніори", teams[0].ClassName);
+        Assert.Equal(3, teams[2].MemberCount);
+        var participants = store.GetParticipants(race);
+        Assert.Equal("Відкрита", Assert.Single(participants, row => row.FamilyName == "Мельник").ClassName);
+        Assert.Equal("Юніори", Assert.Single(participants, row => row.FamilyName == "Лис").ClassName);
+        Assert.Null(Assert.Single(participants, row => row.FamilyName == "Савчук").TeamLabel);
+    }
+
+    [AvaloniaFact]
+    public async Task ParticipantGridCopiesSeparateTeamFieldsThatExcelImportReadsBack()
+    {
+        var (store, race, open) = CreateRace();
+        ExistingTeam(store, race, open, 27, "Обрій", "Капітан");
+        store.AddParticipants(race, [Row("Лис", "")]);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            await Flush();
+            var grid = window.FindControl<DataGrid>("ParticipantsGrid")!;
+            Assert.True(Assert.Single(grid.Columns, column => Equals(column.ColumnKey, "team")).IsVisible);
+            var participants = grid.ItemsSource!.Cast<ParticipantRow>().ToArray();
+            Assert.Equal("№ 27 · Обрій", participants[0].TeamLabel);
+            Assert.Null(participants[1].TeamLabel);
+            var unassigned = await CopyParticipant(participants[1]);
+            var table = await CopyParticipant(participants[0]);
+            var mapping = Enumerable.Range(0, ClipboardTable.TeamNumberField + 1)
+                .Select(field => table.DefaultColumn(field, hasHeader: true, includeTeam: true)).ToArray();
+            Assert.All(mapping, column => Assert.True(column >= 0));
+            var blank = Assert.Single(unassigned.CreateRows(mapping, hasHeader: true));
+            Assert.Equal("", blank.ImportTeamName);
+            Assert.Equal("", blank.ImportTeamNumber);
+            var row = Assert.Single(table.CreateRows(mapping, hasHeader: true));
+            Assert.Equal("Обрій", row.ImportTeamName);
+            Assert.Equal("27", row.ImportTeamNumber);
+            Assert.Equal("Відкрита", row.ClassName);
+
+            Click(window, "PasteButton");
+            await Flush();
+            var dialog = Assert.Single(window.OwnedWindows.OfType<ImportDialog>());
+            Assert.Equal(mapping[ClipboardTable.TeamNumberField] + 1, dialog.FindControl<ComboBox>("TeamNumberSource")!.SelectedIndex);
+            var preview = dialog.FindControl<DataGrid>("Preview")!;
+            Assert.Equal("До наявної команди № 27", Assert.Single(preview.ItemsSource!.Cast<ParticipantRow>()).TeamImportStatus);
+
+            async Task<ClipboardTable> CopyParticipant(ParticipantRow participant)
+            {
+                grid.SelectedItem = participant;
+                var clipboard = window.Clipboard!;
+                await clipboard.SetTextAsync("");
+                Assert.True(grid.Focus());
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+                await Flush();
+                return ClipboardTable.Parse(Assert.IsType<string>(await clipboard.TryGetTextAsync()));
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
     public void RejectsChangedTeamTargetsUntilThePreviewIsRefreshed()
     {
         var (store, race, open) = CreateRace();
@@ -161,8 +259,8 @@ public sealed class TeamRogaineImportTests : IDisposable
         return store.SaveRogaineTeam(race, null, number, name, group, [newId]);
     }
 
-    private static ParticipantRow Row(string surname, string team) =>
-        new() { FamilyName = surname, GivenName = "Тест", ClassName = "Відкрита", ImportTeamName = team, Club = "Меридіан" };
+    private static ParticipantRow Row(string surname, string team, string group = "Відкрита", string? number = null) =>
+        new() { FamilyName = surname, GivenName = "Тест", ClassName = group, ImportTeamName = team, ImportTeamNumber = number, Club = "Меридіан" };
 
     private static void Click(Window window, string name) =>
         window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

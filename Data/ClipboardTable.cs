@@ -6,6 +6,8 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
 {
     internal const int RentalField = 5;
     internal const int TeamField = 6;
+    internal const int TeamNumberField = 7;
+    internal const string TeamNumberHeader = "№ команди";
     private static readonly string[] TeamHeaders = ["команда", "назва команди", "team", "team name"];
     private static readonly string[][] HeaderNames =
     [
@@ -15,13 +17,14 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
         ["клуб", "команда", "клуб / команда", "організація", "club", "team", "organisation", "organization"],
         ["чип", "чіп", "№ чипа", "номер чипа", "номер чіпа", "si", "si-card", "si card", "chip", "card", "card number"],
         ["оренда", "орендований чип", "орендований чіп", "rental", "rented", "rented chip"],
-        TeamHeaders
+        TeamHeaders,
+        [TeamNumberHeader, "номер команди", "team number", "team no", "team no."]
     ];
 
     public int Width => rows.Max(row => row.Length);
     public bool HasHeader => HasHeaders(includeTeam: false);
 
-    internal bool HasHeaders(bool includeTeam) => Enumerable.Range(0, includeTeam ? TeamField + 1 : TeamField)
+    internal bool HasHeaders(bool includeTeam) => Enumerable.Range(0, includeTeam ? HeaderNames.Length : TeamField)
         .Count(field => DefaultColumn(field, hasHeader: true, includeTeam) >= 0) >= 2;
 
     public static ClipboardTable Parse(string text)
@@ -76,7 +79,8 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
                 ClassName = Cell(row, mapping[2]), Club = Cell(row, mapping[3]), Chip = Cell(row, mapping[4]),
                 IsChipRented = rental != "0",
                 InvalidRentalValue = rental is not ("" or "0" or "1"),
-                ImportTeamName = mapping.Count > TeamField ? Cell(row, mapping[TeamField]) : null
+                ImportTeamName = mapping.Count > TeamField ? Cell(row, mapping[TeamField]) : null,
+                ImportTeamNumber = mapping.Count > TeamNumberField ? Cell(row, mapping[TeamNumberField]) : null
             };
         }).ToList();
 

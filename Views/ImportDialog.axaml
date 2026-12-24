@@ -6,7 +6,7 @@
       <TextBlock Classes="heading" Text="Вставлення учасників" />
       <CheckBox x:Name="HasHeader" Content="Перший рядок містить заголовки" />
     </StackPanel>
-    <Grid x:Name="MappingPanel" Grid.Row="1" ColumnDefinitions="*,*,*,*,*,*,*" ColumnSpacing="10">
+    <Grid x:Name="MappingPanel" Grid.Row="1" ColumnDefinitions="*,*,*,*,*,*,*,*" ColumnSpacing="10">
       <StackPanel Spacing="4">
         <TextBlock Text="Прізвище" /><ComboBox x:Name="FamilySource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець прізвища" />
       </StackPanel>
@@ -27,6 +27,9 @@
       </StackPanel>
       <StackPanel x:Name="TeamSourcePanel" Grid.Column="6" Spacing="4">
         <TextBlock Text="Команда" /><ComboBox x:Name="TeamSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець команди" />
+      </StackPanel>
+      <StackPanel x:Name="TeamNumberSourcePanel" Grid.Column="7" Spacing="4">
+        <TextBlock Text="№ команди" /><ComboBox x:Name="TeamNumberSource" Classes="form-control" HorizontalAlignment="Stretch" AutomationProperties.Name="Стовпець номера команди" />
       </StackPanel>
     </Grid>
     <Border Grid.Row="2" Background="White" BorderBrush="#D8E2DA" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
@@ -50,6 +53,7 @@
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
           <DataGridTextColumn ColumnKey="team" Header="Команда" Width="140" Binding="{Binding ImportTeamName, DataType=data:ParticipantRow, Mode=TwoWay}" />
+          <DataGridTextColumn ColumnKey="team-number" Header="№ команди" Width="100" Binding="{Binding ImportTeamNumber, DataType=data:ParticipantRow, Mode=TwoWay}" />
           <DataGridTemplateColumn ColumnKey="validation" Header="Перевірка" Width="265" IsReadOnly="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="data:ParticipantRow">
