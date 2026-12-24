@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -257,6 +258,7 @@ public sealed class SplitReceiptTests : IDisposable
                 Click(window, "ParticipantsNav");
                 await FlushUi();
                 window.FindControl<DataGrid>("ParticipantsGrid")!.SelectedIndex = 0;
+                window.FindControl<ToggleButton>("ParticipantReadoutToggle")!.IsChecked = true;
                 await FlushUi();
                 var history = window.FindControl<ComboBox>("ParticipantReadoutHistory")!;
                 history.SelectedIndex = 1;

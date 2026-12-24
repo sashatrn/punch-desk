@@ -247,7 +247,7 @@
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="DeleteParticipantButton" Content="Видалити…" Click="DeleteParticipant" IsEnabled="False" />
                 <Button x:Name="ParticipantArchiveButton" Content="Архів учасників…" Click="OpenParticipantArchive" />
-                <ToggleButton x:Name="ParticipantReadoutToggle" Content="Деталі зчитки" IsChecked="True"
+                <ToggleButton x:Name="ParticipantReadoutToggle" Content="Деталі зчитки" IsChecked="False"
                               AutomationProperties.Name="Показувати зчитування вибраного учасника" />
               </StackPanel>
             </Grid>

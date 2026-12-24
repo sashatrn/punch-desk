@@ -141,6 +141,17 @@ public sealed class ReadoutTests : IDisposable
         {
             var participants = Field<DataGrid>(window, "ParticipantsGrid");
             participants.SelectedIndex = 0;
+            var toggle = Field<ToggleButton>(window, "ParticipantReadoutToggle");
+            Assert.False(toggle.IsChecked);
+            Assert.False(Field<Border>(window, "ParticipantReadoutPanel").IsVisible);
+
+            await FlushUi();
+            var togglePoint = toggle.TranslatePoint(new Point(toggle.Bounds.Width / 2, toggle.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(togglePoint, MouseButton.Left);
+            window.MouseUp(togglePoint, MouseButton.Left);
+            await FlushUi();
+            Assert.True(toggle.IsChecked);
+            Assert.True(Field<Border>(window, "ParticipantReadoutPanel").IsVisible);
             var history = Field<ComboBox>(window, "ParticipantReadoutHistory");
             Assert.True(history.IsVisible);
             Assert.Equal(0, history.SelectedIndex);
@@ -194,6 +205,8 @@ public sealed class ReadoutTests : IDisposable
             var panel = Field<Border>(window, $"{prefix}ReadoutPanel");
             var splitter = Field<GridSplitter>(window, $"{prefix}ReadoutSplitter");
             var toggle = Field<ToggleButton>(window, $"{prefix}ReadoutToggle");
+            if (!journal)
+                toggle.IsChecked = true;
             await FlushUi();
 
             Assert.True(panel.IsVisible);
