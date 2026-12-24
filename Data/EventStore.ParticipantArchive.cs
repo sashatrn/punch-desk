@@ -4,6 +4,14 @@ namespace PunchDesk.Data;
 
 internal sealed record ParticipantRemoval(long Id, string Name, int? Chip, long ReadoutCount, bool HasStart);
 
+internal sealed record ParticipantListRemoval(IReadOnlyList<ParticipantListRemoval.Entry> Entries)
+{
+    internal sealed record Entry(long Id, string FamilyName, string GivenName, long ClassId, int? Chip, bool Archived);
+
+    internal int Count => Entries.Count;
+    internal int ArchivedCount => Entries.Count(entry => entry.Archived);
+}
+
 public sealed partial class EventStore
 {
     private static void InitializeParticipantArchive(SqliteConnection connection, SqliteTransaction transaction)
@@ -42,6 +50,60 @@ public sealed partial class EventStore
         remove.ExecuteNonQuery();
         transaction.Commit();
         NotifyResultsChanged(eventId);
+    }
+
+    internal ParticipantListRemoval GetParticipantListRemoval(long eventId)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        return ReadParticipantListRemoval(connection, transaction, eventId);
+    }
+
+    internal void RemoveAllParticipants(long eventId, ParticipantListRemoval expected)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var current = ReadParticipantListRemoval(connection, transaction, eventId);
+        if (!current.Entries.SequenceEqual(expected.Entries))
+            throw new RegistrationException("Список учасників змінився. Відкрийте підтвердження видалення ще раз.");
+
+        // Team membership and per-stage start times cascade from their respective parent rows.
+        using var delete = Command(connection, """
+            DELETE FROM rogaine_teams WHERE competition_id = $event;
+            UPDATE team_rogaine_settings SET start_second = NULL WHERE competition_id = $event;
+            DELETE FROM participants WHERE competition_id = $event;
+            """, ("$event", eventId));
+        delete.Transaction = transaction;
+        delete.ExecuteNonQuery();
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+    }
+
+    private static ParticipantListRemoval ReadParticipantListRemoval(SqliteConnection connection, SqliteTransaction transaction,
+        long eventId)
+    {
+        using var journal = Command(connection, """
+            SELECT EXISTS(SELECT 1 FROM card_readouts WHERE competition_id = $event)
+            FROM competitions WHERE id = $event AND is_trashed = 0
+            """, ("$event", eventId));
+        journal.Transaction = transaction;
+        var hasReadouts = (long?)journal.ExecuteScalar() ?? throw new RegistrationException("Змагання вже недоступне.");
+        if (hasReadouts != 0)
+            throw new RegistrationException("Потрібен порожній журнал на всіх етапах. Зчитки, позначені видаленими, також враховуються.");
+
+        using var participants = Command(connection, """
+            SELECT id, family_name, given_name, class_id, COALESCE(chip, archived_chip), is_archived
+            FROM participants WHERE competition_id = $event ORDER BY id
+            """, ("$event", eventId));
+        participants.Transaction = transaction;
+        using var rows = participants.ExecuteReader();
+        var entries = new List<ParticipantListRemoval.Entry>();
+        while (rows.Read())
+            entries.Add(new ParticipantListRemoval.Entry(rows.GetInt64(0), rows.GetString(1), rows.GetString(2), rows.GetInt64(3),
+                rows.IsDBNull(4) ? null : rows.GetInt32(4), rows.GetBoolean(5)));
+        if (entries.Count == 0)
+            throw new RegistrationException("У змаганні немає учасників для видалення.");
+        return new ParticipantListRemoval(entries);
     }
 
     internal void RestoreParticipant(long eventId, long participantId, string? chipText)

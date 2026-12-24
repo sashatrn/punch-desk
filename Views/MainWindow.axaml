@@ -320,7 +320,11 @@
                 </Grid>
               </Border>
             </Grid>
-            <TextBlock x:Name="ParticipantCount" Grid.Row="4" Classes="muted" />
+            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock x:Name="ParticipantCount" Classes="muted" VerticalAlignment="Center" />
+              <Button Grid.Column="1" x:Name="DeleteAllParticipantsButton" Content="Видалити всіх учасників…"
+                      Click="DeleteAllParticipants" />
+            </Grid>
           </Grid>
 
           <Grid x:Name="ReadoutsPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="12">

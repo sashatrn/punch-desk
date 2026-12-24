@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
@@ -91,6 +92,129 @@ public sealed class DeletionTests : IDisposable
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task DeleteAllIgnoresParticipantFiltersAndAllowsExcelReimportWithTheSameChips()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = store.AddCompetition("Командний рогейн", DateOnly.FromDateTime(Start.DateTime), CompetitionFormat.TeamRogaine);
+        var course = store.AddCourse(race, "Довга", "41 57");
+        var group = store.AddClass(race, "Еліта", course);
+        store.AddParticipants(race,
+        [
+            new() { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Еліта", Club = "Маяк", Chip = "8000001" },
+            new() { FamilyName = "Мельник", GivenName = "Олена", ClassName = "Еліта", Club = "Маяк", Chip = "8000002" }
+        ]);
+        store.SaveRogaineTeam(race, null, 4, "Обрій", group, store.GetParticipants(race).Select(row => row.Id).ToArray());
+        store.SetTeamRogaineStart(race, new TimeOnly(10, 0));
+        var club = Assert.Single(store.GetClubs(race));
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            window.FindControl<TextBox>("ParticipantSearch")!.Text = "Коваль";
+            await FlushUi();
+            var grid = window.FindControl<DataGrid>("ParticipantsGrid")!;
+            Assert.Single(grid.ItemsSource!.Cast<ParticipantRow>());
+            Click(window, "DeleteAllParticipantsButton");
+            var first = Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>());
+            Assert.Contains("Усього — 2", first.FindControl<TextBlock>("Prompt")!.Text);
+            Click(first, "CancelButton");
+            await FlushUi();
+            Assert.Equal(2, store.GetParticipants(race).Count);
+            Assert.Single(store.GetRogaineTeams(race));
+
+            Click(window, "DeleteAllParticipantsButton");
+            Click(Assert.Single(window.OwnedWindows.OfType<ReadoutConfirmationDialog>()), "ConfirmButton");
+            await FlushUi();
+            Assert.Empty(grid.ItemsSource!.Cast<ParticipantRow>());
+            Assert.Empty(store.GetParticipants(race));
+            Assert.Empty(store.GetRogaineTeams(race));
+            Assert.Null(store.GetTeamRogaineStart(race));
+            Assert.Equal(course, Assert.Single(store.GetCourses(race)).Id);
+            Assert.Equal(group, Assert.Single(store.GetClasses(race)).Id);
+            Assert.Equal([41, 57], store.GetControlPoints(race).Select(point => point.Code!.Value));
+            Assert.Equal(club.Id, Assert.Single(store.GetClubs(race)).Id);
+
+            await window.Clipboard!.SetTextAsync("Прізвище\tІм’я\tГрупа\tКлуб\tЧип\tКоманда\n" +
+                "Коваль\tІрина\tЕліта\tМаяк\t8000001\tОбрій\nМельник\tОлена\tЕліта\tМаяк\t8000002\tОбрій");
+            Click(window, "PasteButton");
+            await FlushUi();
+            Click(Assert.Single(window.OwnedWindows.OfType<ImportDialog>()), "ImportButton");
+            await FlushUi();
+            Assert.Equal(2, grid.ItemsSource!.Cast<ParticipantRow>().Count());
+            var recreated = Assert.Single(store.GetRogaineTeams(race));
+            Assert.Equal(1, recreated.Number);
+            Assert.Equal(2, recreated.MemberCount);
+            Assert.Equal(club.Id, Assert.Single(store.GetClubs(race)).Id);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void DeleteAllRechecksEveryStageIncludingDeletedUnlinkedReadouts()
+    {
+        var (store, race) = CreateRace();
+        var participant = AddParticipant(store, race, "Коваль", "8000001");
+        var second = store.ForStage(store.AddStage(race, "Другий етап", DateOnly.FromDateTime(Start.DateTime).AddDays(1)));
+        var preview = store.GetParticipantListRemoval(race);
+        var readout = second.AddReadout(race, Readout(8000002));
+        second.SetReadoutDeleted(race, readout, true);
+        Assert.Empty(store.GetReadouts(race, includeDeleted: true));
+        Assert.Null(Assert.Single(second.GetReadouts(race, includeDeleted: true)).ParticipantId);
+        Assert.Contains("порожній журнал",
+            Assert.Throws<RegistrationException>(() => store.GetParticipantListRemoval(race)).Message);
+        Assert.Contains("порожній журнал",
+            Assert.Throws<RegistrationException>(() => store.RemoveAllParticipants(race, preview)).Message);
+        Assert.Equal(participant.Id, Assert.Single(store.GetParticipants(race)).Id);
+    }
+
+    [Fact]
+    public void DeleteAllClearsArchivedParticipantsAndStartsAcrossStagesAfterSimulationRollback()
+    {
+        var (store, race) = CreateRace();
+        var first = AddParticipant(store, race, "Коваль", "8000001");
+        var archived = AddParticipant(store, race, "Мельник", "8000002");
+        var otherRace = store.AddTestCompetition("Інше змагання", DateOnly.FromDateTime(Start.DateTime));
+        var second = store.ForStage(store.AddStage(race, "Другий етап", DateOnly.FromDateTime(Start.DateTime).AddDays(1)));
+        var group = Assert.Single(second.GetClasses(race));
+        second.UpdateClass(race, group.Id, group.Name, second.AddCourse(race, "Друга", "42"));
+        foreach (var day in new[] { store, second })
+        {
+            foreach (var entry in day.GetStartProtocol(race).Entries)
+                day.SetParticipantStart(race, entry, new TimeOnly(11, 0));
+        }
+        second.SetStageParticipation(race, first.Id, included: false);
+
+        store.StartReadoutSimulation(race, Readout(8000002));
+        store.RemoveParticipant(race, store.GetParticipantRemoval(race, archived.Id));
+        Assert.Throws<RegistrationException>(() => store.GetParticipantListRemoval(race));
+        Assert.Equal(1, store.RollbackSimulatedReadouts(race));
+        var preview = second.GetParticipantListRemoval(race);
+        Assert.Equal(2, preview.Count);
+        Assert.Equal(1, preview.ArchivedCount);
+
+        AddParticipant(store, race, "Савчук", "8000003");
+        Assert.Throws<RegistrationException>(() => second.RemoveAllParticipants(race, preview));
+        Assert.Equal(2, store.GetParticipants(race).Count);
+
+        var notifications = new List<long>();
+        store.ResultsChanged += notifications.Add;
+        second.RemoveAllParticipants(race, second.GetParticipantListRemoval(race));
+        Assert.Equal([race], notifications);
+        Assert.Empty(store.GetParticipants(race));
+        Assert.Empty(store.GetArchivedParticipants(race));
+        Assert.Empty(second.GetExcludedStageParticipants(race));
+        Assert.Equal(100, store.GetParticipants(otherRace).Count);
+
+        var replacement = AddParticipant(store, race, "Бондар", "8000001");
+        Assert.Equal(replacement.Id, Assert.Single(store.GetStartProtocol(race).Entries).ParticipantId);
+        Assert.Null(Assert.Single(store.GetStartProtocol(race).Entries).Time);
+        Assert.Null(Assert.Single(second.GetStartProtocol(race).Entries).Time);
     }
 
     [AvaloniaFact]
