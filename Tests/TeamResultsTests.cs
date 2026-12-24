@@ -36,7 +36,7 @@ public sealed class TeamResultsTests
             new ResultGroup("Х7-8", Rows(" ліцей А ", 4, 5, 6, 7).Concat(Rows("Г", 2, 3)).Concat(Rows("", 1)).ToArray()),
             new ResultGroup("Ж11–12", Rows("Ліцей А", 1, 2, 3, 4, 5).ToArray()),
             new ResultGroup("Відкрита", Rows("Поза лігою", 1).ToArray()));
-        var report = IndividualResultsReport.From(snapshot);
+        var report = StageResultsReport.From(snapshot);
         Assert.False(report.ShowPoints);
         Assert.True(report.ShowTeamResults);
         Assert.Equal(["5–9 класи", "9–12 класи"], report.TeamGroups.Select(group => group.Name));
@@ -53,14 +53,14 @@ public sealed class TeamResultsTests
             new ResultGroup("Ж ВВНЗ", Rows("академія", 4).Concat(Rows("Бета", 1)).ToArray()),
             new ResultGroup("Ч ЗСУ", Rows("Академія", 5, 41).ToArray()),
             new ResultGroup("Відкрита", Rows("Клуб", 3).ToArray()));
-        var report = IndividualResultsReport.From(snapshot with { Competition = snapshot.Competition with { Scoring = ResultScoring.SideBySide } });
+        var report = StageResultsReport.From(snapshot with { Competition = snapshot.Competition with { Scoring = ResultScoring.SideBySide } });
         Assert.True(report.ShowPoints);
         Assert.Equal(["ВВНЗ", "ЗСУ", "Загальний залік"], report.TeamGroups.Select(group => group.Name));
         Assert.Equal([new TeamResult(1, "Академія", 125), new TeamResult(2, "Альфа", 45), new TeamResult(3, "Бета", 45)],
             report.TeamGroups[0].Teams);
         Assert.Equal(new TeamResult(1, "Академія", 37), Assert.Single(report.TeamGroups[1].Teams));
         Assert.Equal(new TeamResult(1, "Клуб", 40), Assert.Single(report.TeamGroups[2].Teams));
-        Assert.False(IndividualResultsReport.From(snapshot with { Competition = snapshot.Competition with { TeamScoring = TeamScoring.None } })
+        Assert.False(StageResultsReport.From(snapshot with { Competition = snapshot.Competition with { TeamScoring = TeamScoring.None } })
             .ShowTeamResults);
     }
 
@@ -107,7 +107,7 @@ public sealed class TeamResultsTests
             Assert.Equal(TeamCategory.SchoolJunior, saved.TeamCategory);
             Assert.Equal(saved, reopened.GetClassRemoval(race, saved.Id).Group);
             Assert.Equal(saved, Assert.Single(reopened.GetCourseRemoval(race, course.Id).Groups));
-            var report = IndividualResultsReport.From(reopened.GetResults(race)!);
+            var report = StageResultsReport.From(reopened.GetResults(race)!);
             Assert.Equal("Довільна назва", Assert.Single(report.Groups).Name);
             Assert.Equal("5–9 класи", Assert.Single(report.TeamGroups).Name);
             Assert.Equal(2, ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>().Count());
@@ -119,7 +119,7 @@ public sealed class TeamResultsTests
             Save(editor);
             await FlushUi();
             AssertCategoryText("Поза командним заліком · Вручну");
-            report = IndividualResultsReport.From(reopened.GetResults(race)!);
+            report = StageResultsReport.From(reopened.GetResults(race)!);
             Assert.Single(Assert.Single(report.Groups).Rows);
             Assert.Empty(report.TeamGroups);
             Assert.Single(ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>());

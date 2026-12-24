@@ -11,14 +11,16 @@ internal static class ResultsPdf
 {
     private const string EmptyCell = "-";
     private const int BodySize = 8;
+    private const int MembersPerRow = 12;
 
-    public static byte[] Create(IndividualResultsReport report) => Render(CreateDocument(report));
+    public static byte[] Create(StageResultsReport report) => Render(CreateDocument(report));
 
     // A4 layout from iof-reports src/templates/individual-pdf.njk and base-pdf.njk.
     // See LiveResults/Browser/iof-reports.LICENSE.
-    internal static Document CreateDocument(IndividualResultsReport report)
+    internal static Document CreateDocument(StageResultsReport report)
     {
-        var document = ReportPdf.CreateDocument(report.Title, "Індивідуальні результати");
+        var subtitleText = report.IsTeamRogaine ? "Результати командного рогейну" : "Індивідуальні результати";
+        var document = ReportPdf.CreateDocument(report.Title, subtitleText);
         var section = document.Sections[0];
 
         using var measure = XGraphics.CreateMeasureContext(new XSize(595, 842), XGraphicsUnit.Point, XPageDirection.Downwards);
@@ -30,7 +32,7 @@ internal static class ResultsPdf
         title.Format.SpaceAfter = Unit.FromMillimeter(2);
         AddWrappedText(title, report.Title, ContentWidth.Point, measure, new XFont(FontFamily, 14, XFontStyleEx.Bold));
 
-        var subtitle = section.AddParagraph("Індивідуальні результати");
+        var subtitle = section.AddParagraph(subtitleText);
         subtitle.Format.Font.Size = Unit.FromPoint(12);
         subtitle.Format.Font.Bold = true;
         subtitle.Format.Alignment = ParagraphAlignment.Center;
@@ -64,7 +66,7 @@ internal static class ResultsPdf
         var rowFont = new XFont(FontFamily, BodySize);
         var headingFont = new XFont(FontFamily, 11, XFontStyleEx.Bold);
         foreach (var group in report.Groups)
-            AddGroup(section, group, report.ShowPoints, report.RogaineRules is not null, measure, rowFont, headingFont);
+            AddGroup(section, group, report, measure, rowFont, headingFont);
         if (report.ShowTeamResults)
             AddTeamStandings(section, report.TeamGroups, measure, rowFont);
 
@@ -119,9 +121,12 @@ internal static class ResultsPdf
         }
     }
 
-    private static void AddGroup(Section section, IndividualResultsReport.Group group, bool showPoints, bool isRogaine,
+    private static void AddGroup(Section section, StageResultsReport.Group group, StageResultsReport report,
         XGraphics measure, XFont rowFont, XFont headingFont)
     {
+        var isRogaine = report.RogaineRules is not null;
+        var showPoints = report.ShowPoints;
+        var isTeam = report.IsTeamRogaine;
         var table = section.AddTable();
         table.Rows.LeftIndent = Unit.Zero;
         table.LeftPadding = table.RightPadding = Unit.FromMillimeter(1);
@@ -130,9 +135,9 @@ internal static class ResultsPdf
         var headers = new List<string>(8);
 
         AddColumn("Місце", 12, ParagraphAlignment.Center);
-        AddColumn("Учасник", isRogaine ? 40 : showPoints ? 42 : 48);
-        AddColumn("Клуб", isRogaine ? 24 : showPoints ? 35 : 40);
-        AddColumn("Час", 21, ParagraphAlignment.Right);
+        AddColumn(isTeam ? "Команда" : "Учасник", isTeam ? 30 : isRogaine ? 40 : showPoints ? 42 : 48);
+        AddColumn(isTeam ? "Склад" : "Клуб", isTeam ? 44 : isRogaine ? 24 : showPoints ? 35 : 40);
+        AddColumn("Час", isTeam ? 18 : 21, ParagraphAlignment.Right);
         if (isRogaine)
         {
             AddColumn("Бали за КП", 16, ParagraphAlignment.Center);
@@ -145,7 +150,7 @@ internal static class ResultsPdf
             if (showPoints)
                 AddColumn("Бали", 11, ParagraphAlignment.Center);
         }
-        AddColumn("Статус", 37);
+        AddColumn("Статус", isTeam ? 30 : 37);
 
         var groupHeading = table.AddRow();
         groupHeading.HeadingFormat = true;
@@ -171,11 +176,11 @@ internal static class ResultsPdf
 
         foreach (var result in group.Rows)
         {
-            var row = table.AddRow();
-            row.TopPadding = row.BottomPadding = Unit.FromMillimeter(0.5);
+            var rosterParts = result.Members?.Chunk(MembersPerRow).ToArray() ?? [];
             var values = new List<string?>
             {
-                result.Place?.ToString(CultureInfo.InvariantCulture), result.Name, result.Club, result.Time
+                result.Place?.ToString(CultureInfo.InvariantCulture), result.Name,
+                isTeam ? string.Join(", ", rosterParts.FirstOrDefault() ?? []) : result.Club, result.Time
             };
             if (isRogaine)
             {
@@ -190,12 +195,22 @@ internal static class ResultsPdf
                     values.Add(result.Points?.ToString(CultureInfo.InvariantCulture));
             }
             values.Add(result.Status);
+            AddResultRow(values);
 
+            // A MigraDoc table row cannot split across pages.
+            foreach (var members in rosterParts.Skip(1))
+                AddResultRow(["", $"{result.Name} (продовження)", string.Join(", ", members), "", "", "", "", ""], "");
+        }
+
+        void AddResultRow(IReadOnlyList<string?> values, string emptyText = EmptyCell)
+        {
+            var row = table.AddRow();
+            row.TopPadding = row.BottomPadding = Unit.FromMillimeter(0.5);
             for (var index = 0; index < values.Count; index++)
             {
                 var available = table.Columns[index].Width.Point - table.LeftPadding.Point - table.RightPadding.Point;
                 var value = values[index];
-                AddWrappedText(row.Cells[index].AddParagraph(), string.IsNullOrEmpty(value) ? EmptyCell : value,
+                AddWrappedText(row.Cells[index].AddParagraph(), string.IsNullOrEmpty(value) ? emptyText : value,
                     available, measure, rowFont);
             }
         }

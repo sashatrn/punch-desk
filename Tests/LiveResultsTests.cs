@@ -361,7 +361,7 @@ public sealed class LiveResultsTests : IDisposable
         Assert.Equal("OK", noLimit.GetProperty("rows")[0].GetProperty("status").GetString());
         Assert.Equal(1, noLimit.GetProperty("rows")[0].GetProperty("place").GetInt32());
 
-        var report = IndividualResultsReport.From(store.GetResults(race)!);
+        var report = StageResultsReport.From(store.GetResults(race)!);
         var table = Assert.Single(ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>(),
             item => CellText(item.Rows[0].Cells[0]) == "Ч21 · Ліміт 0:45 год");
         Assert.Equal("1", CellText(table.Rows[2].Cells[0]));
@@ -482,7 +482,7 @@ public sealed class LiveResultsTests : IDisposable
 
         void AssertPdfMatches(JsonElement liveRows)
         {
-            var report = IndividualResultsReport.From(store.GetResults(race)!);
+            var report = StageResultsReport.From(store.GetResults(race)!);
             var table = Assert.Single(ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>());
             Assert.Contains("Ліміт 0:45 год", CellText(table.Rows[0].Cells[0]));
             string[] properties = ["place", "name", "club", "time", "collected", "penalty", "net", "status"];
@@ -493,6 +493,137 @@ public sealed class LiveResultsTests : IDisposable
                     .Select(value => string.IsNullOrEmpty(value) ? "-" : value);
                 var cells = table.Rows[index + 2].Cells.OfType<Cell>();
                 Assert.Equal(expected, cells.Select(CellText));
+            }
+            using var pdf = PdfReader.Open(new MemoryStream(ResultsPdf.Create(report)), PdfDocumentOpenMode.Import);
+            Assert.Equal(1, pdf.PageCount);
+        }
+
+        static string CellText(Cell cell) => string.Concat(cell.Elements.OfType<Paragraph>()
+            .SelectMany(paragraph => paragraph.Elements.OfType<Text>()).Select(text => text.Content));
+    }
+
+    [Fact]
+    public async Task TeamRogaineSimulationKeepsLiveStandingsAndPdfInSyncAcrossTheControlIntervalBoundary()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = store.AddCompetition("Командний рогейн", RaceDate, CompetitionFormat.TeamRogaine);
+        var course = store.AddCourse(race, "Дистанція", "41 57", new CourseTimeLimit(45));
+        var open = store.AddClass(race, "Відкрита", course);
+        var juniors = store.AddClass(race, "Юніори", course);
+        store.AddParticipants(race, Enumerable.Range(1, 7).Select(index => new ParticipantRow
+        {
+            FamilyName = $"Тест {index}", GivenName = "Учасник", ClassName = index <= 5 ? "Відкрита" : "Юніори",
+            Chip = (1000 + index).ToString()
+        }).ToArray());
+        var ids = store.GetParticipants(race).ToDictionary(item => int.Parse(item.Chip!), item => item.Id);
+        var intervalTeam = store.SaveRogaineTeam(race, null, 1, "Обрій", open, [ids[1001], ids[1002]]);
+        store.SaveRogaineTeam(race, null, 2, "Компаси", open, [ids[1003]]);
+        store.SaveRogaineTeam(race, null, 3, "Стежка", open, [ids[1004]]);
+        store.SaveRogaineTeam(race, null, 4, "Тур", open, [ids[1005]]);
+        store.SaveRogaineTeam(race, null, 5, "Маяк", juniors, [ids[1006]]);
+        store.SaveRogaineTeam(race, null, 6, "Сова", juniors, [ids[1007]]);
+        var time = new TimeOnly(10, 0);
+        store.SetTeamRogaineStart(race, time);
+        var start = TeamRogaineResults.ResolveStart(RaceDate, time)!.Value;
+        var rules = new RogaineRules(60, 2, MaxOvertimeMinutes: 5);
+        store.SetRogaineRules(race, rules);
+        foreach (var point in store.GetControlPoints(race))
+            store.UpdateControlPoint(race, point, 10);
+
+        await using var server = await LiveResultsServer.StartAsync(store);
+        using var client = new HttpClient { BaseAddress = server.GetAddress(race) };
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        using var response = await client.GetAsync("events", HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        await using var updates = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
+
+        var empty = await NextStandings(updates);
+        Assert.True(empty.GetProperty("isTeamRogaine").GetBoolean());
+        Assert.False(empty.GetProperty("showTeamResults").GetBoolean());
+        Assert.False(empty.GetProperty("simulated").GetBoolean());
+        var (run, _) = store.StartReadoutSimulation(race, Simulate(1001, 44 * 60, (41, 600), (57, 1200)));
+        var waiting = await NextStandings(updates);
+        var waitingRow = waiting.GetProperty("groups")[0].GetProperty("rows")[0];
+        Assert.Equal("Очікує на зчитки", waitingRow.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, waitingRow.GetProperty("place").ValueKind);
+
+        var live = waiting;
+        foreach (var input in new[]
+        {
+            Simulate(1002, 46 * 60 + 1, (41, 660), (57, 1230), (57, 1261)),
+            Simulate(1003, 40 * 60, (41, 600)),
+            Simulate(1004, 40 * 60, (41, 600)),
+            Simulate(1005, 50 * 60 + 1, (41, 600)),
+            Simulate(1006, 30 * 60, (41, 600))
+        })
+        {
+            store.AddSimulatedReadout(race, run, input);
+            live = await NextStandings(updates);
+        }
+        Assert.True(live.GetProperty("simulated").GetBoolean());
+        Assert.Equal(16, live.GetProperty("groups")[0].GetProperty("rows")[0].GetProperty("net").GetInt32());
+        AssertPdfMatches(live);
+
+        store.SetRogaineRules(race, rules with { MaxTeamControlIntervalMinutes = 1 });
+        var limited = await NextStandings(updates);
+        Assert.Contains("Інтервал на КП до 1 хв", limited.GetProperty("rogaineRules").GetString());
+        var groups = limited.GetProperty("groups");
+        Assert.Equal(["Відкрита", "Юніори"], groups.EnumerateArray().Select(group => group.GetProperty("name").GetString()));
+        Assert.Equal("0:45", groups[0].GetProperty("timeLimit").GetString());
+        var rows = groups[0].GetProperty("rows");
+        Assert.Equal(["1", "1", "3", ""], rows.EnumerateArray().Select(row => row.GetProperty("place").ToString()));
+        var intervalRow = rows[2];
+        Assert.Equal("№ 1 · Обрій", intervalRow.GetProperty("name").GetString());
+        Assert.Equal(["Тест 1 Учасник", "Тест 2 Учасник"],
+            intervalRow.GetProperty("members").EnumerateArray().Select(member => member.GetString()));
+        Assert.Equal("46:01", intervalRow.GetProperty("time").GetString());
+        Assert.Equal(10, intervalRow.GetProperty("collected").GetInt32());
+        Assert.Equal(4, intervalRow.GetProperty("penalty").GetInt32());
+        Assert.Equal(6, intervalRow.GetProperty("net").GetInt32());
+        Assert.Equal("Понад ліміт", intervalRow.GetProperty("status").GetString());
+        Assert.Equal("Перевищення часу", rows[3].GetProperty("status").GetString());
+        Assert.Equal(1, groups[1].GetProperty("rows")[0].GetProperty("place").GetInt32());
+        Assert.Equal([TeamControlStatus.Counted, TeamControlStatus.IntervalExceeded],
+            store.GetTeamRogaineResult(race, intervalTeam)!.Controls.Select(control => control.Status));
+        AssertPdfMatches(limited);
+
+        Assert.Equal(6, store.RollbackSimulatedReadouts(race));
+        var rolledBack = await NextStandings(updates);
+        Assert.False(rolledBack.GetProperty("simulated").GetBoolean());
+        Assert.All(rolledBack.GetProperty("groups").EnumerateArray().SelectMany(group => group.GetProperty("rows").EnumerateArray()),
+            row => Assert.Equal("Очікує на зчитки", row.GetProperty("status").GetString()));
+        AssertPdfMatches(rolledBack);
+
+        CardReadoutInput Simulate(int chip, int seconds, params (int Code, int Seconds)[] punches) =>
+            new(chip, start.AddHours(3).AddSeconds(chip), null, start.AddSeconds(seconds),
+                punches.Select(punch => new CardPunch(punch.Code, start.AddSeconds(punch.Seconds))).ToArray());
+
+        void AssertPdfMatches(JsonElement standings)
+        {
+            var report = StageResultsReport.Load(store, race)!;
+            var tables = ResultsPdf.CreateDocument(report).Sections[0].Elements.OfType<Table>().ToArray();
+            var liveGroups = standings.GetProperty("groups");
+            Assert.Equal(liveGroups.GetArrayLength(), tables.Length);
+            string[] properties = ["place", "name", "members", "time", "collected", "penalty", "net", "status"];
+            for (var groupIndex = 0; groupIndex < tables.Length; groupIndex++)
+            {
+                var table = tables[groupIndex];
+                Assert.StartsWith(liveGroups[groupIndex].GetProperty("name").GetString()!, CellText(table.Rows[0].Cells[0]));
+                Assert.Equal(["Місце", "Команда", "Склад", "Час", "Бали за КП", "Штраф", "Підсумок", "Статус"],
+                    table.Rows[1].Cells.OfType<Cell>().Select(CellText));
+                var liveRows = liveGroups[groupIndex].GetProperty("rows");
+                Assert.Equal(liveRows.GetArrayLength() + 2, table.Rows.Count);
+                for (var rowIndex = 0; rowIndex < liveRows.GetArrayLength(); rowIndex++)
+                {
+                    var row = liveRows[rowIndex];
+                    var expected = properties.Select(property => property == "members"
+                        ? string.Join(", ", row.GetProperty(property).EnumerateArray().Select(member => member.GetString()))
+                        : row.GetProperty(property).ToString()).Select(value => string.IsNullOrEmpty(value) ? "-" : value);
+                    Assert.Equal(expected, table.Rows[rowIndex + 2].Cells.OfType<Cell>().Select(CellText));
+                }
             }
             using var pdf = PdfReader.Open(new MemoryStream(ResultsPdf.Create(report)), PdfDocumentOpenMode.Import);
             Assert.Equal(1, pdf.PageCount);

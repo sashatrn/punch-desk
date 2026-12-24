@@ -136,8 +136,8 @@ internal sealed class LiveResultsServer(WebApplication app) : IAsyncDisposable
         }
     }
 
-    private static IndividualResultsReport? GetStandings(EventStore store, long eventId, long? stageId = null) =>
-        store.GetResults(eventId) is { } snapshot ? IndividualResultsReport.From(snapshot) with
+    private static StageResultsReport? GetStandings(EventStore store, long eventId, long? stageId = null) =>
+        StageResultsReport.Load(store, eventId) is { } standings ? standings with
         {
             Navigation = GetNavigation(store, eventId, stageId)
         } : null;

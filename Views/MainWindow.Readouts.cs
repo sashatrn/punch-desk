@@ -370,7 +370,7 @@ internal sealed class ReadoutListRow(CardReadout readout, TimeSpan? timeCutoff =
     public string? TeamProgressLabel => Team?.Label;
     public string? DisqualificationLabel => Readout is { ParticipantId: not null, CourseId: not null }
         && Readout.Finish - Readout.Start > timeCutoff
-        ? IndividualResultsReport.StatusLabel(ReadoutStatus.Disqualified) : null;
+        ? StageResultsReport.StatusLabel(ReadoutStatus.Disqualified) : null;
     public string ClassLabel => Readout.ClassName ?? "—";
     public int PunchCount => Readout.PunchCount;
     public string HistoryLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)

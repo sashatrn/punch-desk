@@ -36,7 +36,7 @@ internal sealed record OverallResultsReport(string Title, bool Simulated, bool P
         {
             var cells = row.StageResults.Select((stage, index) => FormatStage(stage, snapshot.Stages[index].Finished, byTime)).ToArray();
             var total = byTime
-                ? (row.Total is long seconds ? IndividualResultsReport.FormatSeconds(seconds) : null)
+                ? (row.Total is long seconds ? StageResultsReport.FormatSeconds(seconds) : null)
                 : FormatPoints(row.Total ?? 0);
             var status = row.Completed == snapshot.Stages.Count ? "OK" : $"{row.Completed} з {snapshot.Stages.Count} етапів OK";
             return new Row(row.Place, row.Name, row.Club, cells, total, status);
@@ -46,9 +46,9 @@ internal sealed record OverallResultsReport(string Title, bool Simulated, bool P
     private static Cell FormatStage(OverallStageResult stage, bool finished, bool byTime)
     {
         if (stage.Result is { Status: ReadoutStatus.Ok } result)
-            return new Cell(byTime ? IndividualResultsReport.FormatDuration(result.Elapsed) : FormatPoints(result.Points ?? 0), null);
+            return new Cell(byTime ? StageResultsReport.FormatDuration(result.Elapsed) : FormatPoints(result.Points ?? 0), null);
 
-        var status = stage.Result is { } other ? IndividualResultsReport.StatusLabel(other.Status)
+        var status = stage.Result is { } other ? StageResultsReport.StatusLabel(other.Status)
             : !stage.Entered ? "Не заявлений" : finished ? "Без результату" : "Очікує зчитку";
         return new Cell(byTime ? null : "0", status);
     }

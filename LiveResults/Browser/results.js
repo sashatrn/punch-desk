@@ -38,7 +38,7 @@ function buildTable(group, snapshot) {
   const table = document.createElement("table");
   table.setAttribute("aria-label", group.name);
   const header = table.createTHead().insertRow();
-  const headings = ["Місце", "Учасник", "Клуб"];
+  const headings = snapshot.isTeamRogaine ? ["Місце", "Команда", "Склад"] : ["Місце", "Учасник", "Клуб"];
   if (overall) headings.push(...stages, totalLabel);
   else if (rogaineRules) headings.push("Час", "Бали за КП", "Штраф", "Підсумок");
   else {
@@ -54,7 +54,8 @@ function buildTable(group, snapshot) {
     row.append(
       makeCell("td", result.place, "numeric"),
       makeCell("td", result.name),
-      makeCell("td", result.club || "—")
+      makeCell("td", (snapshot.isTeamRogaine ? result.members.join(", ") : result.club) || "—",
+        snapshot.isTeamRogaine ? "team-roster" : "")
     );
     if (overall) {
       for (const stage of result.stageResults) {

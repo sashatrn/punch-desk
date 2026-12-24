@@ -401,7 +401,8 @@ public sealed class TeamRogaineTests : IDisposable
         {
             Assert.True(window.FindControl<Button>("TeamRogaineNav")!.IsVisible);
             Assert.False(window.FindControl<Button>("StartProtocolNav")!.IsVisible);
-            Assert.False(window.FindControl<MenuItem>("OpenLiveResultsMenu")!.IsEnabled);
+            Assert.True(window.FindControl<MenuItem>("OpenLiveResultsMenu")!.IsEnabled);
+            Assert.True(window.FindControl<MenuItem>("ExportResultsPdfMenu")!.IsEnabled);
             Click(window, "TeamRogaineNav");
             window.FindControl<TextBox>("TeamRogaineStart")!.Text = "9:45";
             Click(window, "SaveTeamRogaineStartButton");

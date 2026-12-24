@@ -30,18 +30,9 @@ public partial class TeamRogaineDetails : UserControl
 
         TeamCaption.Text = $"{result.Team.ClassName} · {result.Team.CourseName}";
         TeamProgress.Text = $"Зчитано {result.ReadoutCount} із {result.Members.Count}";
-        TeamStatus.Text = result.Status switch
-        {
-            TeamRogaineStatus.WaitingForReadouts => "Очікує на зчитки",
-            TeamRogaineStatus.MissingStart => "Спільний старт не задано",
-            TeamRogaineStatus.MissingFinish => "Бракує фінішу",
-            TeamRogaineStatus.InvalidTime => "Некоректний час фінішу",
-            TeamRogaineStatus.NoCourse => "Дистанцію не призначено",
-            TeamRogaineStatus.OverTime => IndividualResultsReport.StatusLabel(ReadoutStatus.Disqualified),
-            _ => result.Score?.Overdue > TimeSpan.Zero ? "Понад ліміт" : "OK"
-        };
+        TeamStatus.Text = StageResultsReport.TeamStatusLabel(result);
         TeamStatus.Classes.Set("error", result.Status is TeamRogaineStatus.InvalidTime or TeamRogaineStatus.OverTime);
-        TeamTiming.Text = $"Старт {ReadoutDetails.FormatTime(result.Start)} · Фініш {ReadoutDetails.FormatTime(result.Finish)} · Час {IndividualResultsReport.FormatDuration(result.Elapsed) ?? "—"}";
+        TeamTiming.Text = $"Старт {ReadoutDetails.FormatTime(result.Start)} · Фініш {ReadoutDetails.FormatTime(result.Finish)} · Час {StageResultsReport.FormatDuration(result.Elapsed) ?? "—"}";
         TeamScore.Text = result.Score is { } score
             ? $"Бали за КП · {score.Collected}   Штраф · {score.Penalty}   Підсумок · {score.Net}"
             : $"Бали за КП · {result.CollectedPoints}";

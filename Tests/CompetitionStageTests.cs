@@ -113,7 +113,7 @@ public sealed class CompetitionStageTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(20), result.Elapsed);
         using var startPdf = PdfReader.Open(new MemoryStream(StartProtocolPdf.Create(race, protocol, StartProtocolFormat.Group)),
             PdfDocumentOpenMode.Import);
-        using var resultsPdf = PdfReader.Open(new MemoryStream(ResultsPdf.Create(IndividualResultsReport.From(store.GetResults(race.Id)!))),
+        using var resultsPdf = PdfReader.Open(new MemoryStream(ResultsPdf.Create(StageResultsReport.From(store.GetResults(race.Id)!))),
             PdfDocumentOpenMode.Import);
         Assert.Equal(1, startPdf.PageCount);
         Assert.Equal(1, resultsPdf.PageCount);
@@ -191,7 +191,7 @@ public sealed class CompetitionStageTests : IDisposable
             Assert.Equal(TimeSpan.FromMinutes(elapsed), result.Elapsed);
             using var startPdf = PdfReader.Open(new MemoryStream(StartProtocolPdf.Create(stage.ReportCompetition(race),
                 dayStore.GetStartProtocol(race.Id), StartProtocolFormat.Group)), PdfDocumentOpenMode.Import);
-            using var resultPdf = PdfReader.Open(new MemoryStream(ResultsPdf.Create(IndividualResultsReport.From(dayStore.GetResults(race.Id)!))),
+            using var resultPdf = PdfReader.Open(new MemoryStream(ResultsPdf.Create(StageResultsReport.From(dayStore.GetResults(race.Id)!))),
                 PdfDocumentOpenMode.Import);
             Assert.Contains(stage.Name, startPdf.Info.Title);
             Assert.Contains(stage.Name, resultPdf.Info.Title);
@@ -310,7 +310,7 @@ public sealed class CompetitionStageTests : IDisposable
     }
 
     private static string SerializeResults(EventStore store, long eventId) =>
-        JsonSerializer.Serialize(IndividualResultsReport.From(store.GetResults(eventId)!));
+        JsonSerializer.Serialize(StageResultsReport.From(store.GetResults(eventId)!));
 
     public void Dispose() => _directory.Delete(recursive: true);
 }

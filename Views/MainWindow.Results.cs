@@ -34,8 +34,7 @@ public partial class MainWindow
 
     private void UpdateResultsMenu(bool enabled)
     {
-        var standingsAvailable = enabled && _event?.IsTeamRogaine == false;
-        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = standingsAvailable;
+        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = enabled;
         ResultScoringMenu.IsEnabled = enabled;
         var scoringHeader = _event switch
         {
@@ -46,7 +45,7 @@ public partial class MainWindow
         ResultScoringMenu.Header = scoringHeader;
         if (_nativeResultsMenu is { } native)
         {
-            native.Open.IsEnabled = native.Export.IsEnabled = standingsAvailable;
+            native.Open.IsEnabled = native.Export.IsEnabled = enabled;
             native.Scoring.IsEnabled = enabled;
             native.Scoring.Header = scoringHeader;
         }
@@ -65,7 +64,7 @@ public partial class MainWindow
 
     private Task OpenLiveResults() => ShowRegistrationDialog(async () =>
     {
-        if (_event is not { IsTeamRogaine: false } competition)
+        if (_event is not { } competition)
             return;
 
         try
@@ -105,7 +104,7 @@ public partial class MainWindow
 
     private Task SaveResultsPdf(bool overall = false) => ShowRegistrationDialog(async () =>
     {
-        if (_event is not { IsTeamRogaine: false } competition || (overall && _stages.Count < 2))
+        if (_event is not { } competition || (overall && _stages.Count < 2))
             return;
 
         var store = _store;
@@ -138,9 +137,9 @@ public partial class MainWindow
                     return OverallResultsPdf.Create(OverallResultsReport.From(summary));
                 }
 
-                var snapshot = store.GetResults(competition.Id)
+                var report = StageResultsReport.Load(store, competition.Id)
                     ?? throw new RegistrationException("Змагання вже немає в базі.");
-                return ResultsPdf.Create(IndividualResultsReport.From(snapshot));
+                return ResultsPdf.Create(report);
             });
 
             await using var output = await file.OpenWriteAsync();

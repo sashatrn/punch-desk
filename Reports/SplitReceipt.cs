@@ -80,7 +80,7 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
             ReadoutStatus.NoCourse => "Дистанцію не призначено",
             ReadoutStatus.Incomplete => "Неповна зчитка",
             ReadoutStatus.InvalidTime => "Некоректний час",
-            ReadoutStatus.Disqualified => IndividualResultsReport.StatusLabel(assessment.Status),
+            ReadoutStatus.Disqualified => StageResultsReport.StatusLabel(assessment.Status),
             _ => "Помилки на дистанції"
         };
         return new SplitReceipt(competition.DisplayName, readout.ParticipantName ?? $"Чип {readout.Chip}",
@@ -130,5 +130,5 @@ internal sealed record SplitReceipt(string Competition, string Participant, stri
     }
 
     private static string Time(DateTimeOffset? value) => value?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "-";
-    private static string? Duration(TimeSpan? value) => value == TimeSpan.Zero ? "00:00" : IndividualResultsReport.FormatDuration(value);
+    private static string? Duration(TimeSpan? value) => value == TimeSpan.Zero ? "00:00" : StageResultsReport.FormatDuration(value);
 }

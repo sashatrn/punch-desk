@@ -3,7 +3,10 @@ namespace PunchDesk.Data;
 internal enum TeamRogaineStatus { WaitingForReadouts, MissingStart, MissingFinish, InvalidTime, NoCourse, OverTime, Ok }
 internal enum TeamControlStatus { Missing, Counted, IntervalExceeded, MissingTime }
 
-internal sealed record TeamMemberReadout(long Id, DateTimeOffset? Finish, List<CardPunch> Punches);
+internal sealed record TeamMemberReadout(long Id, DateTimeOffset? Finish, List<CardPunch> Punches)
+{
+    internal bool Simulated { get; init; }
+}
 
 internal sealed record TeamMemberResult(RogaineTeamMember Member, TeamMemberReadout? Readout,
     ILookup<int, CardPunch> Controls);
@@ -18,7 +21,10 @@ internal sealed record TeamRogaineResult(RogaineTeam Team, DateTimeOffset? Start
     long CollectedPoints, RogaineScore? Score)
 {
     internal int ReadoutCount => Members.Count(member => member.Readout is not null);
+    internal int? TimeLimitMinutes { get; init; }
 }
+
+internal sealed record TeamRogaineSnapshot(Competition Competition, IReadOnlyList<TeamRogaineResult> Teams);
 
 internal static class TeamRogaineResults
 {
@@ -59,7 +65,30 @@ internal static class TeamRogaineResults
         var collected = controls.Where(control => control.Counted).Sum(control => (long)control.Points);
         var score = status == TeamRogaineStatus.Ok ? rules.WithCourseLimit(course?.TimeLimitMinutes).Score(elapsed!.Value, collected) : null;
         return new TeamRogaineResult(team, start, finish, status == TeamRogaineStatus.InvalidTime ? null : elapsed,
-            status, members, controls, collected, score);
+            status, members, controls, collected, score)
+        {
+            TimeLimitMinutes = course?.TimeLimitMinutes
+        };
+    }
+
+    internal static IEnumerable<(TeamRogaineResult Result, int? Place)> RankGroup(IEnumerable<TeamRogaineResult> results)
+    {
+        static (long? Points, long? Seconds) RankingKey(TeamRogaineResult result) => result.Score is { } score
+            ? (score.Net, IndividualResults.RoundSeconds(result.Elapsed!.Value)) : (null, null);
+
+        var previous = (Points: (long?)null, Seconds: (long?)null);
+        var rank = 0;
+        var position = 0;
+        var sorted = results.Select(result => (Result: result, Key: RankingKey(result)))
+            .OrderByDescending(row => row.Key.Points).ThenBy(row => row.Key.Seconds).ThenBy(row => row.Result.Team.Number);
+        foreach (var (result, key) in sorted)
+        {
+            position++;
+            if (key != previous)
+                rank = position;
+            previous = key;
+            yield return (result, key.Points.HasValue ? rank : null);
+        }
     }
 
     private static TeamControlStatus CheckControl(int code, IReadOnlyList<TeamMemberResult> members, TimeSpan? maxInterval)

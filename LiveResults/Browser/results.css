@@ -176,6 +176,7 @@ th {
 }
 
 .numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.team-roster { width: 35%; overflow-wrap: anywhere; }
 tbody tr:nth-child(even) { background: var(--row-alt); }
 tbody tr:hover { background: #edf5fb; }
 tbody tr:last-child td { border-bottom: 0; }

@@ -64,7 +64,7 @@ public partial class ReadoutDetails : UserControl
             ReadoutStatus.Incomplete => "Неповна зчитка",
             ReadoutStatus.InvalidTime => "Перевірте час старту й фінішу",
             ReadoutStatus.CourseError => "Помилки на дистанції",
-            ReadoutStatus.Disqualified => IndividualResultsReport.StatusLabel(assessment.Status),
+            ReadoutStatus.Disqualified => StageResultsReport.StatusLabel(assessment.Status),
             _ when score?.Overdue > TimeSpan.Zero => "Понад ліміт",
             _ => "Дистанцію пройдено"
         };
@@ -82,7 +82,7 @@ public partial class ReadoutDetails : UserControl
         FinishTime.Text = FormatTime(readout.Finish);
         ToolTip.SetTip(StartTime, readout.Start?.ToString("dd.MM.yyyy HH:mm:ss zzz", CultureInfo.InvariantCulture));
         ToolTip.SetTip(FinishTime, readout.Finish?.ToString("dd.MM.yyyy HH:mm:ss zzz", CultureInfo.InvariantCulture));
-        ElapsedTime.Text = freeOrder ? IndividualResultsReport.FormatDuration(elapsed) ?? "—"
+        ElapsedTime.Text = freeOrder ? StageResultsReport.FormatDuration(elapsed) ?? "—"
             : elapsed is { Ticks: >= 0 } duration
             ? $"{(long)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}" : "—";
         Timing.IsVisible = true;
@@ -93,7 +93,7 @@ public partial class ReadoutDetails : UserControl
             if (score.Overdue > TimeSpan.Zero)
             {
                 var overdue = score.Overdue < TimeSpan.FromSeconds(1)
-                    ? "менше 1 с" : IndividualResultsReport.FormatDuration(score.Overdue);
+                    ? "менше 1 с" : StageResultsReport.FormatDuration(score.Overdue);
                 ScoreSummary.Text += $"\nПонад ліміт: {overdue}";
             }
         }
