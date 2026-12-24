@@ -1,0 +1,53 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.ScoringRuleEditor" Title="Правило нарахування балів"
+        Width="770" Height="590" MinWidth="640" MinHeight="450" WindowStartupLocation="CenterOwner">
+  <Grid Margin="20" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="10">
+    <TextBlock x:Name="Heading" Classes="heading" />
+    <TabControl x:Name="EditorTabs" Grid.Row="1" SelectionChanged="TabChanged">
+      <TabItem Header="Поля">
+        <ScrollViewer>
+          <StackPanel Spacing="8" Margin="8">
+            <TextBlock Text="Назва" />
+            <TextBox x:Name="RuleName" Classes="form-control" />
+            <StackPanel x:Name="FormulaFields" Spacing="6" IsVisible="False">
+              <TextBlock Text="Формула" />
+              <TextBox x:Name="Formula" Classes="form-control" />
+              <TextBlock Text="Змінні [place], [time] і [leader_time]. Час передається в секундах." Classes="muted" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel x:Name="PlaceFields" Spacing="6" IsVisible="False">
+              <TextBlock Text="Бали за місця, через кому" />
+              <TextBox x:Name="Places" Classes="form-control" />
+              <TextBlock Text="Формула для наступних місць (необов’язково)" />
+              <TextBox x:Name="Otherwise" Classes="form-control" />
+            </StackPanel>
+            <StackPanel x:Name="TeamFields" Spacing="6" IsVisible="False">
+              <TextBlock Text="Загальний ліміт результатів на клуб" />
+              <TextBox x:Name="Take" Classes="form-control" Watermark="Усі зараховані результати" />
+              <TextBlock Text="Категорії, їхні квоти та умови нічиєї можна редагувати у вкладці «Код»." Classes="muted" TextWrapping="Wrap" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Код">
+        <Grid RowDefinitions="*,Auto" RowSpacing="4">
+          <TextBox x:Name="Code" AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap"
+                   FontFamily="monospace" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.Name="Код правила TOML" />
+          <TextBlock Grid.Row="1" Classes="muted" Text="Зміни набудуть чинності після вибору правила в налаштуваннях змагання."
+                     TextWrapping="Wrap" />
+        </Grid>
+      </TabItem>
+    </TabControl>
+    <TextBlock x:Name="Feedback" Grid.Row="2" TextWrapping="Wrap" />
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Content="Перевірити" Click="Check" />
+        <Button Content="Переглянути результати…" Click="Preview" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Content="Закрити" IsCancel="True" Click="Cancel" />
+        <Button x:Name="SaveRule" Classes="primary" Content="Зберегти правило" Click="Save" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

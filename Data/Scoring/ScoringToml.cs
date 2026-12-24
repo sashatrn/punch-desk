@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Tomlyn;
 using Tomlyn.Model;
+using Tomlyn.Serialization;
 
 namespace PunchDesk.Data;
 
@@ -27,19 +28,65 @@ internal static class ScoringToml
 
     internal static string Copy(ScoringRule original, string name)
     {
-        var table = Read(original.Source);
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
+        var table = Read(original.Source, options);
         table["id"] = $"rule-{Guid.NewGuid():N}";
         table["name"] = name;
-        return TomlSerializer.Serialize(table);
+        return TomlSerializer.Serialize(table, options);
     }
 
-    private static TomlTable Read(string source)
+    internal static (string Name, string? Formula, string? Places, string? Otherwise, string? Take) Form(string source)
+    {
+        var table = Read(source);
+        if (table.TryGetValue("points", out var value) && value is TomlTable points)
+        {
+            var places = points.TryGetValue("by_place", out var scale) && scale is TomlArray items
+                ? string.Join(", ", items) : null;
+            return (Text(table, "name"), Text(points, "formula", true), places,
+                Text(points, "otherwise", true), null);
+        }
+        return (Text(table, "name"), null, null, null, Number(table, "take")?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    internal static string EditForm(string source, string name, string? formula, string? places, string? otherwise, string? take)
+    {
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
+        var table = Read(source, options);
+        table["name"] = name.Trim();
+        if (table.TryGetValue("points", out var value) && value is TomlTable points)
+        {
+            if (places is not null)
+            {
+                var list = new TomlArray();
+                foreach (var part in places.Split(','))
+                {
+                    if (!int.TryParse(part.Trim(), out var number) || number < 0)
+                        throw new RegistrationException("Укажіть цілі невід’ємні бали через кому.");
+                    list.Add((long)number);
+                }
+                points["by_place"] = list;
+                if (string.IsNullOrWhiteSpace(otherwise)) points.Remove("otherwise");
+                else points["otherwise"] = otherwise.Trim();
+            }
+            else if (formula is not null)
+                points["formula"] = formula.Trim();
+        }
+        else if (string.IsNullOrWhiteSpace(take))
+            table.Remove("take");
+        else if (int.TryParse(take.Trim(), out var quota) && quota > 0)
+            table["take"] = (long)quota;
+        else
+            throw new RegistrationException("Ліміт результатів має бути цілим додатним числом.");
+        return TomlSerializer.Serialize(table, options);
+    }
+
+    private static TomlTable Read(string source, TomlSerializerOptions? options = null)
     {
         if (string.IsNullOrWhiteSpace(source) || source.Length > MaximumLength)
             throw new RegistrationException("Вставте правило TOML розміром до 32 768 символів.");
         try
         {
-            return TomlSerializer.Deserialize<TomlTable>(source)
+            return TomlSerializer.Deserialize<TomlTable>(source, options)
                 ?? throw new RegistrationException("Правило TOML порожнє.");
         }
         catch (TomlException error)

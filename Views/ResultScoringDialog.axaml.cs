@@ -1,56 +1,126 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Microsoft.Data.Sqlite;
 using PunchDesk.Data;
 
 namespace PunchDesk.Views;
 
-internal sealed record ResultScoringSelection(ResultScoring Individual, TeamScoring Team);
-
 public partial class ResultScoringDialog : Window
 {
-    private static readonly (ResultScoring Value, string Label, string Description)[] IndividualOptions =
-    [
-        (ResultScoring.None, "Без балів", "Місця у групі визначаються за часом проходження дистанції."),
-        (ResultScoring.ThousandPoints, "1000 балів лідеру", "1000 × час лідера групи / час учасника, з округленням до цілого. Бали отримують учасники зі статусом OK."),
-        (ResultScoring.SideBySide, "Пліч-о-пліч", "Перші чотири місця дають 100, 95, 90 і 85 балів. Далі на бал менше за кожне місце, мінімум 1. Незарахований результат дає 0 балів."),
-        (ResultScoring.Military, "Військовий", "Перші п’ять місць дають 45, 42, 40, 38 і 36 балів. Далі на бал менше за кожне місце, мінімум 1. Незарахований результат дає 0 балів.")
-    ];
+    private readonly EventStore _store;
+    private readonly Competition _competition;
+    private readonly bool _reviewLegacy;
+    private ScoringRule?[] _individual = [];
+    private ScoringRule?[] _team = [];
+    private AppliedScoringRules? _reviewed;
+    private bool _loading;
 
-    private static readonly (TeamScoring Value, string Label, string Description)[] TeamOptions =
-    [
-        (TeamScoring.None, "Вимкнено", "Таблиця результатів містить лише індивідуальний залік."),
-        (TeamScoring.SideBySide, "Пліч-о-пліч", "За шкалою «Пліч-о-пліч» команді зараховуються до 6 найкращих результатів у 5–9 класах і до 4 у 9–12 класах. За рівності балів порівнюються перші, другі й наступні місця. За повної рівності місце спільне. Категорію групи можна задати вручну або визначити за її назвою, наприклад «Ж5–6» чи «Ч11–12»."),
-        (TeamScoring.Military, "Військовий", "Складаються бали за військовою шкалою за всі зараховані результати команди. За рівності балів команди впорядковуються за назвою. У групі можна вибрати категорію вручну. Автоматичний розподіл використовує ВВНЗ і ЗСУ в назвах груп, решта груп входять до загального заліку.")
-    ];
-
-    public ResultScoringDialog() : this(ResultScoring.None, TeamScoring.None)
+    internal ResultScoringDialog(EventStore store, Competition competition)
     {
-    }
-
-    internal ResultScoringDialog(ResultScoring scoring, TeamScoring teamScoring)
-    {
+        _store = store;
+        _competition = competition;
         InitializeComponent();
-        Scoring.ItemsSource = IndividualOptions.Select(option => option.Label).ToArray();
-        TeamMethod.ItemsSource = TeamOptions.Select(option => option.Label).ToArray();
-        Scoring.SelectedIndex = Array.FindIndex(IndividualOptions, option => option.Value == scoring);
-        TeamMethod.SelectedIndex = Array.FindIndex(TeamOptions, option => option.Value == teamScoring);
+        var applied = store.GetAppliedScoringRules(competition.Id);
+        _reviewLegacy = applied is null && competition.TeamScoring != TeamScoring.None &&
+            (competition.Scoring, competition.TeamScoring) is not
+                ((ResultScoring.SideBySide, TeamScoring.SideBySide) or (ResultScoring.Military, TeamScoring.Military));
         Scoring.SelectionChanged += (_, _) => UpdateDescriptions();
         TeamMethod.SelectionChanged += (_, _) => UpdateDescriptions();
+        LoadRules(applied ?? new AppliedScoringRules(BuiltInScoringRules.Individual(competition.Scoring),
+            BuiltInScoringRules.Team(competition.TeamScoring)));
+    }
+
+    private AppliedScoringRules Selection => new(_individual.ElementAtOrDefault(Scoring.SelectedIndex),
+        _team.ElementAtOrDefault(TeamMethod.SelectedIndex));
+
+    private void LoadRules(AppliedScoringRules selected)
+    {
+        _loading = true;
+        try
+        {
+            var library = _store.GetScoringLibrary().Select(entry => entry.Rule).ToArray();
+            _individual = Fill(Scoring, ScoringRuleType.Individual, "Без балів", selected.Individual);
+            _team = Fill(TeamMethod, ScoringRuleType.Team, "Вимкнено", selected.Team);
+
+            ScoringRule?[] Fill(ComboBox picker, ScoringRuleType type, string disabled, ScoringRule? active)
+            {
+                var rules = library.Where(rule => rule.Type == type).ToList();
+                if (active is not null && rules.All(rule => rule.Source != active.Source))
+                    rules.Add(active);
+                var counts = rules.ToLookup(rule => rule.Name, StringComparer.OrdinalIgnoreCase);
+                picker.ItemsSource = new[] { disabled }.Concat(rules.Select(rule =>
+                    counts[rule.Name].Count() == 1 ? rule.Name
+                    : rule.Source == active?.Source && library.All(entry => entry.Source != rule.Source)
+                        ? $"{rule.Name} · збережена редакція" : $"{rule.Name} · {rule.Id}")).ToArray();
+                picker.SelectedIndex = rules.FindIndex(rule => rule.Source == active?.Source) + 1;
+                return [null, ..rules];
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
         UpdateDescriptions();
     }
 
     private void UpdateDescriptions()
     {
-        ScoringDescription.Text = Scoring.SelectedIndex >= 0 ? IndividualOptions[Scoring.SelectedIndex].Description : null;
-        TeamDescription.Text = TeamMethod.SelectedIndex >= 0 ? TeamOptions[TeamMethod.SelectedIndex].Description : null;
-        SaveScoring.IsEnabled = Scoring.SelectedIndex >= 0 && TeamMethod.SelectedIndex >= 0;
+        if (_loading)
+            return;
+        var selected = Selection;
+        ScoringDescription.Text = selected.Individual?.Description ?? "Місця у групі визначаються за часом проходження дистанції.";
+        TeamDescription.Text = selected.Team?.Description ?? "Таблиця результатів містить лише індивідуальний залік.";
+        var compatible = selected.Team is null || selected.Individual is not null;
+        MigrationWarning.IsVisible = _reviewLegacy && _reviewed != selected;
+        MigrationWarning.Text = "Змагання зараз має окрему командну шкалу. Перегляньте зміну балів і місць перед переходом.";
+        ShowError(compatible ? null : "Для командного заліку виберіть правило індивідуальних балів.");
+        PreviewScoring.IsEnabled = compatible;
+        SaveScoring.IsEnabled = compatible && (!_reviewLegacy || _reviewed == selected);
+    }
+
+    private void ShowError(string? message)
+    {
+        SelectionError.Text = message;
+        SelectionError.IsVisible = message is not null;
+    }
+
+    private async void ManageRules(object? sender, RoutedEventArgs e)
+    {
+        var selected = Selection;
+        var library = new ScoringLibraryDialog(_store, _competition.Id, selected);
+        await library.ShowDialog(this);
+        LoadRules(selected);
+    }
+
+    private async void Preview(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var selected = Selection;
+            await new ScoringPreviewDialog(_store, _competition.Id, selected).ShowDialog(this);
+            _reviewed = selected;
+            UpdateDescriptions();
+        }
+        catch (Exception error) when (error is RegistrationException or SqliteException)
+        {
+            ShowError(error.Message);
+        }
     }
 
     private void Save(object? sender, RoutedEventArgs e)
     {
-        if (Scoring.SelectedIndex >= 0 && TeamMethod.SelectedIndex >= 0)
-            Close(new ResultScoringSelection(IndividualOptions[Scoring.SelectedIndex].Value, TeamOptions[TeamMethod.SelectedIndex].Value));
+        if (!SaveScoring.IsEnabled)
+            return;
+        try
+        {
+            _store.ApplyScoringRules(_competition.Id, Selection);
+            Close(true);
+        }
+        catch (Exception error) when (error is RegistrationException or SqliteException)
+        {
+            ShowError(error.Message);
+        }
     }
 
-    private void Cancel(object? sender, RoutedEventArgs e) => Close();
+    private void Cancel(object? sender, RoutedEventArgs e) => Close(false);
 }

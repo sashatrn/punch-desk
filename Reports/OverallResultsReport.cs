@@ -15,6 +15,7 @@ internal sealed record OverallResultsReport(string Title, bool Simulated, bool P
 
     public IReadOnlyList<ResultsTab> Navigation { get; init; } = [];
     public ResultsLogos? Logos { get; init; }
+    public string? ScoringError { get; init; }
 
     internal static string MethodLabel(ResultScoring scoring) => scoring switch
     {
@@ -27,19 +28,23 @@ internal sealed record OverallResultsReport(string Title, bool Simulated, bool P
 
     public static OverallResultsReport From(OverallResultsSnapshot snapshot)
     {
-        var byTime = snapshot.Scoring == ResultScoring.None;
+        var byTime = snapshot.Scoring == ResultScoring.None && snapshot.Rule is null;
         var provisional = snapshot.Stages.Any(stage => !stage.Finished);
         return new OverallResultsReport(
-            snapshot.Competition.DisplayName, snapshot.Simulated, provisional, MethodLabel(snapshot.Scoring),
+            snapshot.Competition.DisplayName, snapshot.Simulated, provisional,
+            snapshot.Rule is { } rule ? $"Сума балів · {rule.Name}" : MethodLabel(snapshot.Scoring),
             byTime ? "Сума часу" : "Сума балів", snapshot.Stages.Select(stage => stage.Stage.DisplayName).ToArray(),
-            snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())).ToArray());
+            snapshot.Groups.Select(group => new Group(group.Name, group.Rows.Select(FormatRow).ToArray())).ToArray())
+        {
+            ScoringError = snapshot.ScoringError
+        };
 
         Row FormatRow(OverallResult row)
         {
             var cells = row.StageResults.Select((stage, index) => FormatStage(stage, snapshot.Stages[index].Finished, byTime)).ToArray();
             var total = byTime
                 ? (row.Total is long seconds ? StageResultsReport.FormatSeconds(seconds) : null)
-                : FormatPoints(row.Total ?? 0);
+                : snapshot.ScoringError is null ? FormatPoints(row.Total ?? 0) : null;
             var status = row.Completed == snapshot.Stages.Count ? "OK" : $"{row.Completed} з {snapshot.Stages.Count} етапів OK";
             return new Row(row.Place, row.Name, row.Club, cells, total, status);
         }

@@ -10,19 +10,26 @@ public partial class OverallResultsDialog : Window
     private static readonly ResultScoring[] Methods =
         [ResultScoring.None, ResultScoring.ThousandPoints, ResultScoring.SideBySide, ResultScoring.Military];
     private readonly OverallStageChoice[] _stages;
+    private readonly (ResultScoring Method, ScoringRule? Rule, string Label)[] _methods;
 
     public OverallResultsDialog() : this(new OverallResultsSettings(ResultScoring.None, []))
     {
     }
 
-    internal OverallResultsDialog(OverallResultsSettings settings)
+    internal OverallResultsDialog(OverallResultsSettings settings, IReadOnlyList<ScoringLibraryEntry>? library = null)
     {
         InitializeComponent();
+        var custom = library?.Where(entry => !entry.BuiltIn && entry.Rule.Individual is not null).Select(entry => entry.Rule).ToList() ?? [];
+        if (settings.Rule is { } applied && custom.All(rule => rule.Source != applied.Source))
+            custom.Add(applied);
+        _methods = [..Methods.Select(method => (method, (ScoringRule?)null, OverallResultsReport.MethodLabel(method))),
+            ..custom.Select(rule => (ResultScoring.None, (ScoringRule?)rule, $"Сума балів · {rule.Name}"))];
         _stages = settings.Stages.Select(stage => new OverallStageChoice(stage)).ToArray();
         StageChoices.ItemsSource = _stages;
-        Method.ItemsSource = Methods.Select(OverallResultsReport.MethodLabel).ToArray();
+        Method.ItemsSource = _methods.Select(method => method.Label).ToArray();
         Method.SelectionChanged += (_, _) => UpdateDescription();
-        Method.SelectedIndex = Array.IndexOf(Methods, settings.Scoring);
+        Method.SelectedIndex = settings.Rule is { } selected ? Array.FindIndex(_methods, method => method.Rule?.Source == selected.Source)
+            : Array.IndexOf(Methods, settings.Scoring);
     }
 
     private void UpdateDescription()
@@ -42,7 +49,10 @@ public partial class OverallResultsDialog : Window
             return;
         }
         if (Method.SelectedIndex >= 0)
-            Close(new OverallResultsSettings(Methods[Method.SelectedIndex], _stages.Select(stage => stage.ToSetting()).ToArray()));
+        {
+            var method = _methods[Method.SelectedIndex];
+            Close(new OverallResultsSettings(method.Method, _stages.Select(stage => stage.ToSetting()).ToArray()) { Rule = method.Rule });
+        }
     }
 
     private void Cancel(object? sender, RoutedEventArgs e) => Close();

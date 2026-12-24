@@ -42,6 +42,8 @@ internal static class OverallResultsPdf
 
         if (report.Groups.Count == 0)
             section.AddParagraph("Результатів ще немає.");
+        if (report.ScoringError is { } scoringError)
+            section.AddParagraph($"Помилка нарахування балів · {scoringError}").Format.KeepWithNext = true;
 
         var rowFont = new XFont(FontFamily, BodySize);
         var headerFont = new XFont(FontFamily, BodySize, XFontStyleEx.Bold);

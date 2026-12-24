@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:PunchDesk.Views"
+        x:Class="PunchDesk.Views.ScoringLibraryDialog" Title="Бібліотека правил"
+        Width="780" Height="540" MinWidth="640" MinHeight="380" WindowStartupLocation="CenterOwner">
+  <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="9">
+    <TextBlock Classes="heading" Text="Бібліотека правил" />
+    <WrapPanel Grid.Row="1" Orientation="Horizontal">
+      <Button Margin="0,0,8,4" Content="Нове індивідуальне…" Click="NewIndividual" />
+      <Button Margin="0,0,8,4" Content="Нове командне…" Click="NewTeam" />
+      <Button x:Name="PasteToml" Margin="0,0,8,4" Content="Вставити TOML…" Click="Paste" />
+      <Button Margin="0,0,8,4" Content="Імпортувати…" Click="Import" />
+    </WrapPanel>
+    <WrapPanel Grid.Row="2" Orientation="Horizontal">
+      <Button x:Name="OpenRule" Margin="0,0,8,4" Content="Відкрити…" Click="Open" />
+      <Button x:Name="CopyRule" Margin="0,0,8,4" Content="Створити копію…" Click="Copy" />
+      <Button x:Name="CopyToml" Margin="0,0,8,4" Content="Копіювати TOML" Click="CopyText" />
+      <Button x:Name="ExportRule" Margin="0,0,8,4" Content="Експортувати…" Click="Export" />
+    </WrapPanel>
+    <DataGrid x:Name="Rules" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True"
+              SelectionChanged="SelectedRuleChanged" DoubleTapped="OpenSelectedRow">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Назва" Width="2*" Binding="{Binding Name, DataType=views:ScoringLibraryRow}" />
+        <DataGridTextColumn Header="Тип" Width="*" Binding="{Binding Type, DataType=views:ScoringLibraryRow}" />
+        <DataGridTextColumn Header="Джерело" Width="*" Binding="{Binding Source, DataType=views:ScoringLibraryRow}" />
+        <DataGridTextColumn Header="Редакція" Width="90" Binding="{Binding Revision, DataType=views:ScoringLibraryRow}" />
+      </DataGrid.Columns>
+    </DataGrid>
+    <TextBlock x:Name="Feedback" Grid.Row="4" TextWrapping="Wrap" />
+    <Button Grid.Row="5" HorizontalAlignment="Right" Content="Закрити" IsCancel="True" Click="CloseLibrary" />
+  </Grid>
+</Window>

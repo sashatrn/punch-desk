@@ -1,5 +1,11 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using PunchDesk.Data;
 using PunchDesk.Reports;
+using PunchDesk.Views;
 using Xunit;
 
 namespace PunchDesk.Tests;
@@ -71,6 +77,61 @@ public sealed class ScoringApplicationTests : IDisposable
         Assert.Contains("Ділення на нуль", store.CompareScoring(race, new AppliedScoringRules(invalid, null))!.Value.After.ScoringError);
         Assert.Throws<RegistrationException>(() => store.ApplyScoringRules(race, new AppliedScoringRules(invalid, null)));
         Assert.Null(store.GetAppliedScoringRules(race));
+    }
+
+    [AvaloniaFact]
+    public async Task PastedRuleCanBePreviewedSavedSelectedAndCopied()
+    {
+        var store = new EventStore(DatabasePath);
+        var (race, _) = CreateCompetition(store);
+        store.SetResultScoring(race, ResultScoring.ThousandPoints);
+        var competition = store.GetCompetitions().Single();
+        var parent = new Window();
+        parent.Show();
+        try
+        {
+            var scoring = new ResultScoringDialog(store, competition);
+            _ = scoring.ShowDialog(parent);
+            Click(scoring, "ManageRulesButton");
+            var library = Assert.Single(scoring.OwnedWindows.OfType<ScoringLibraryDialog>());
+            var clipboard = library.Clipboard!;
+            await clipboard.SetTextAsync("""
+                schema_version = 1
+                id = "first-club"
+                name = "Один від клубу"
+                type = "team"
+                take = 1
+                """);
+            Click(library, "PasteToml");
+            await Flush();
+            var editor = Assert.Single(library.OwnedWindows.OfType<ScoringRuleEditor>());
+            Click(editor, "SaveRule");
+            await Flush();
+            Assert.Empty(library.OwnedWindows.OfType<ScoringRuleEditor>());
+            Click(library, "CopyToml");
+            Assert.Equal("first-club", ScoringToml.Parse((await clipboard.TryGetTextAsync())!).Id);
+            library.Close();
+            await Flush();
+
+            scoring.FindControl<ComboBox>("TeamMethod")!.SelectedItem = "Один від клубу";
+            Click(scoring, "PreviewScoring");
+            var preview = Assert.Single(scoring.OwnedWindows.OfType<ScoringPreviewDialog>());
+            var result = Assert.Single(preview.FindControl<DataGrid>("Teams")!.ItemsSource!.Cast<TeamScoringPreview>());
+            Assert.Equal(1000, result.After);
+            Assert.Contains("Лис Олена", result.Counted);
+            preview.Close();
+            await Flush();
+            Click(scoring, "SaveScoring");
+            Assert.Equal("first-club", store.GetAppliedScoringRules(race)!.Team!.Id);
+        }
+        finally
+        {
+            parent.Close();
+        }
+
+        static void Click(Window window, string name) =>
+            window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Flush() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
     }
 
     private static (long Race, RaceClass Group) CreateCompetition(EventStore store)

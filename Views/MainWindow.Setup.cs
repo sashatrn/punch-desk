@@ -73,10 +73,14 @@ public partial class MainWindow
     {
         selectedClass ??= SelectedRaceClass?.Id;
         var counts = _participants.ToLookup(row => row.ClassName, StringComparer.OrdinalIgnoreCase);
-        var method = _event?.TeamScoring ?? TeamScoring.None;
-        ClassTeamMethod.Text = $"Командний залік · {TeamResults.MethodLabel(method)}";
-        ClassesGrid.Columns.First(column => Equals(column.ColumnKey, "team-category")).IsVisible = method != TeamScoring.None;
-        var rows = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method)).ToArray();
+        var applied = _event is { } competition ? _store.GetAppliedScoringRules(competition.Id) : null;
+        var rule = applied?.Team;
+        var method = applied is null ? _event?.TeamScoring ?? TeamScoring.None : TeamScoring.None;
+        var assignments = rule is not null && _event is { } race ? _store.GetScoringCategories(race.Id, rule.Id) : null;
+        ClassTeamMethod.Text = $"Командний залік · {rule?.Name ?? TeamResults.MethodLabel(method)}";
+        ClassesGrid.Columns.First(column => Equals(column.ColumnKey, "team-category")).IsVisible = rule is not null || method != TeamScoring.None;
+        var rows = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method, rule,
+            assignments?.GetValueOrDefault(group.Id))).ToArray();
         ClassesGrid.SelectedIndex = -1;
         ClassesGrid.ItemsSource = rows;
         ClassesEmpty.IsVisible = rows.Length == 0;
@@ -173,12 +177,23 @@ internal sealed record CourseListRow(Course Course, string Groups)
     public int ControlCount { get; } = Course.GetControlCodes().Length;
 }
 
-internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method)
+internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method,
+    ScoringRule? Rule = null, string? CategoryId = null)
 {
     public string TeamCategoryLabel
     {
         get
         {
+            if (Rule is { } rule)
+            {
+                var assigned = CategoryId ?? BuiltInScoringRules.LegacyCategory(rule, Group.TeamCategory);
+                var resolved = rule.Team!.Resolve(Group.Name, assigned);
+                if (assigned == ScoringCategory.Excluded)
+                    return "Поза командним заліком · Вручну";
+                if (resolved is null)
+                    return "Без категорії";
+                return $"{resolved.Name} · {(assigned is null or ScoringCategory.Automatic ? "Автоматично" : "Вручну")}";
+            }
             var category = Group.TeamCategory;
             var manual = category == TeamCategory.Excluded || category != TeamCategory.Automatic &&
                 (Method == TeamScoring.None || TeamResults.CategoryMethod(category) == Method);
@@ -195,6 +210,13 @@ internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamS
         {
             var category = Group.TeamCategory;
             var label = TeamCategoryLabel;
+            if (Rule is not null)
+            {
+                var legacyMethod = TeamResults.CategoryMethod(category);
+                return CategoryId is null && legacyMethod != TeamScoring.None && BuiltInScoringRules.LegacyCategory(Rule, category) is null
+                    ? $"{label} · Вручну для «{TeamResults.MethodLabel(legacyMethod)}» — {TeamResults.CategoryLabel(category)}"
+                    : label;
+            }
             if (category == TeamCategory.Excluded)
                 return label;
 

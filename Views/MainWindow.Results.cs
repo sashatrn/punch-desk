@@ -171,7 +171,7 @@ public partial class MainWindow
             return;
 
         var settings = _rootStore.GetOverallResultsSettings(competition.Id);
-        var dialog = new OverallResultsDialog(settings);
+        var dialog = new OverallResultsDialog(settings, _rootStore.GetScoringLibrary());
         if (await dialog.ShowDialog<OverallResultsSettings?>(this) is { } updated && _event?.Id == competition.Id)
             _rootStore.SetOverallResultsSettings(competition.Id, updated);
     });
@@ -198,13 +198,7 @@ public partial class MainWindow
             return;
         }
 
-        var choice = await new ResultScoringDialog(competition.Scoring, competition.TeamScoring).ShowDialog<ResultScoringSelection?>(this);
-        if (choice is { } scoring && _event?.Id == competition.Id)
-        {
-            _store.SetResultScoring(competition.Id, scoring.Individual, scoring.Team);
-            _event = competition with { Scoring = scoring.Individual, TeamScoring = scoring.Team };
-            if (competition.TeamScoring != scoring.Team)
-                RefreshClassList();
-        }
+        if (await new ResultScoringDialog(_store, competition).ShowDialog<bool>(this) && _event?.Id == competition.Id)
+            RefreshClassList();
     });
 }

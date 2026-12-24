@@ -18,6 +18,8 @@ public partial class RaceClassDialog : Window
     private readonly RaceClass? _raceClass;
     private readonly bool _copy;
     private readonly TeamScoring _teamScoring;
+    private readonly ScoringRule? _rule;
+    private readonly ScoringCategory[] _ruleCategories = [];
 
     public RaceClassDialog(EventStore store, long eventId, RaceClass? raceClass = null, bool copy = false,
         TeamScoring teamScoring = TeamScoring.None, long? defaultCourseId = null)
@@ -27,6 +29,7 @@ public partial class RaceClassDialog : Window
         _raceClass = raceClass;
         _copy = copy;
         _teamScoring = teamScoring;
+        _rule = store.GetAppliedScoringRules(eventId)?.Team;
         InitializeComponent();
 
         var courses = store.GetCourses(eventId);
@@ -43,13 +46,25 @@ public partial class RaceClassDialog : Window
             var count = store.GetParticipantCount(eventId, raceClass.Id);
             Impact.Text = $"Зміна дистанції застосовується до всієї групи. Учасників: {count}.";
             TeamCategorySettings.IsVisible = true;
-            TeamCategoryInput.ItemsSource = Categories.Select(category =>
+            if (_rule is { } rule)
             {
-                var method = TeamResults.CategoryMethod(category);
-                var label = TeamResults.CategoryLabel(category);
-                return method == TeamScoring.None ? label : $"{TeamResults.MethodLabel(method)} · {label}";
-            }).ToArray();
-            TeamCategoryInput.SelectedIndex = Array.IndexOf(Categories, raceClass.TeamCategory);
+                _ruleCategories = [new(ScoringCategory.Automatic, "Автоматично"), ..rule.Team!.Categories,
+                    new(ScoringCategory.Excluded, "Поза командним заліком")];
+                var current = store.GetScoringCategories(eventId, rule.Id).GetValueOrDefault(raceClass.Id)
+                    ?? BuiltInScoringRules.LegacyCategory(rule, raceClass.TeamCategory);
+                TeamCategoryInput.ItemsSource = _ruleCategories.Select(category => category.Name).ToArray();
+                TeamCategoryInput.SelectedIndex = Math.Max(0, Array.FindIndex(_ruleCategories, category => category.Id == current));
+            }
+            else
+            {
+                TeamCategoryInput.ItemsSource = Categories.Select(category =>
+                {
+                    var method = TeamResults.CategoryMethod(category);
+                    var label = TeamResults.CategoryLabel(category);
+                    return method == TeamScoring.None ? label : $"{TeamResults.MethodLabel(method)} · {label}";
+                }).ToArray();
+                TeamCategoryInput.SelectedIndex = Array.IndexOf(Categories, raceClass.TeamCategory);
+            }
             NameInput.TextChanged += (_, _) => UpdateTeamCategoryHint();
             TeamCategoryInput.SelectionChanged += (_, _) => UpdateTeamCategoryHint();
             UpdateTeamCategoryHint();
@@ -67,6 +82,20 @@ public partial class RaceClassDialog : Window
         if (TeamCategoryInput.SelectedIndex < 0)
         {
             TeamCategoryHint.Text = null;
+            return;
+        }
+
+        if (_rule is { } rule)
+        {
+            var selected = _ruleCategories[TeamCategoryInput.SelectedIndex];
+            var resolved = rule.Team!.Resolve(NameInput.Text ?? "", selected.Id);
+            TeamCategoryHint.Text = selected.Id switch
+            {
+                ScoringCategory.Excluded => "Результати групи залишаються в індивідуальному заліку.",
+                ScoringCategory.Automatic when resolved is null => "За назвою групи категорія не визначилась.",
+                ScoringCategory.Automatic => $"За назвою групи — {resolved!.Name}.",
+                _ => $"Вибрано вручну — {selected.Name}."
+            };
             return;
         }
 
@@ -103,7 +132,11 @@ public partial class RaceClassDialog : Window
                 if (TeamCategoryInput.SelectedIndex < 0)
                     throw new RegistrationException("Виберіть категорію командного заліку.");
 
-                _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id, Categories[TeamCategoryInput.SelectedIndex]);
+                var index = TeamCategoryInput.SelectedIndex;
+                if (_rule is { } rule)
+                    _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id, null, (rule.Id, _ruleCategories[index].Id));
+                else
+                    _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id, Categories[index]);
                 SavedClassId = _raceClass.Id;
             }
             Close(true);

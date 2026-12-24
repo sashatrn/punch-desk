@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:PunchDesk.Views"
+        x:Class="PunchDesk.Views.ScoringPreviewDialog" Title="Попередній перегляд балів"
+        Width="890" Height="560" MinWidth="640" MinHeight="375" WindowStartupLocation="CenterOwner">
+  <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
+    <TextBlock Classes="heading" Text="Попередній перегляд балів" />
+    <TextBlock x:Name="Summary" Grid.Row="1" Classes="muted" TextWrapping="Wrap" />
+    <ScrollViewer Grid.Row="2" MaxHeight="68">
+      <TextBlock x:Name="Warnings" Classes="error" TextWrapping="Wrap" />
+    </ScrollViewer>
+    <TabControl Grid.Row="3">
+      <TabItem Header="Учасники">
+        <DataGrid x:Name="Individuals" AutoGenerateColumns="False" IsReadOnly="True">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Група" Width="*" Binding="{Binding Group, DataType=views:IndividualScoringPreview}" />
+            <DataGridTextColumn Header="Учасник" Width="2*" Binding="{Binding Name, DataType=views:IndividualScoringPreview}" />
+            <DataGridTextColumn Header="Місце" Width="62" Binding="{Binding Place, DataType=views:IndividualScoringPreview}" />
+            <DataGridTextColumn Header="Час" Width="82" Binding="{Binding Time, DataType=views:IndividualScoringPreview}" />
+            <DataGridTextColumn Header="Було" Width="80" Binding="{Binding Before, DataType=views:IndividualScoringPreview}" />
+            <DataGridTextColumn Header="Стане" Width="80" Binding="{Binding After, DataType=views:IndividualScoringPreview}" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem Header="Команди">
+        <DataGrid x:Name="Teams" AutoGenerateColumns="False" IsReadOnly="True">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Категорія" Width="*" Binding="{Binding Category, DataType=views:TeamScoringPreview}" />
+            <DataGridTextColumn Header="Клуб" Width="*" Binding="{Binding Club, DataType=views:TeamScoringPreview}" />
+            <DataGridTextColumn Header="Місце раніше" Width="100" Binding="{Binding BeforePlace, DataType=views:TeamScoringPreview}" />
+            <DataGridTextColumn Header="Місце тепер" Width="100" Binding="{Binding AfterPlace, DataType=views:TeamScoringPreview}" />
+            <DataGridTextColumn Header="Бали раніше" Width="95" Binding="{Binding Before, DataType=views:TeamScoringPreview}" />
+            <DataGridTextColumn Header="Бали тепер" Width="95" Binding="{Binding After, DataType=views:TeamScoringPreview}" />
+            <DataGridTemplateColumn Header="Зараховано" Width="2*">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="views:TeamScoringPreview">
+                  <TextBlock Margin="8,4" TextWrapping="Wrap" Text="{Binding Counted}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+    </TabControl>
+    <Button Grid.Row="4" HorizontalAlignment="Right" Content="Закрити" IsCancel="True" Click="ClosePreview" />
+  </Grid>
+</Window>
