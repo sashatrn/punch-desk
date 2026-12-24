@@ -26,30 +26,33 @@
       <TextBlock x:Name="ScoreSummary" FontWeight="SemiBold" IsVisible="False" TextWrapping="Wrap" />
       <TextBlock x:Name="ReadoutIssues" Classes="error" IsVisible="False" MaxLines="3" TextTrimming="CharacterEllipsis" />
     </StackPanel>
-    <Grid x:Name="Comparison" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="4" IsVisible="False">
-      <Border Background="#E9F0EA" CornerRadius="5" Padding="6,4">
-        <Grid ColumnDefinitions="70,1.1*,*" ColumnSpacing="5">
-          <TextBlock x:Name="CourseColumn" Text="Дистанція" FontWeight="SemiBold" />
-          <TextBlock x:Name="RecordedColumn" Grid.Column="1" Text="На чипі" FontWeight="SemiBold" />
-          <TextBlock x:Name="StatusColumn" Grid.Column="2" Text="Звірка" FontWeight="SemiBold" />
-        </Grid>
-      </Border>
-      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-        <ItemsControl x:Name="ComparisonRows" AutomationProperties.Name="Звірка контрольних пунктів">
-          <ItemsControl.ItemTemplate>
+    <DataGrid x:Name="ComparisonRows" Grid.Row="1" IsVisible="False" AutoGenerateColumns="False" IsReadOnly="True"
+              CanUserSortColumns="False" CanUserReorderColumns="True" CanUserResizeColumns="True"
+              HorizontalScrollBarVisibility="Auto" HeadersVisibility="Column" AutomationProperties.Name="Звірка контрольних пунктів">
+      <DataGrid.Columns>
+        <DataGridTemplateColumn ColumnKey="course" Header="Дистанція" Width="96">
+          <DataGridTemplateColumn.CellTemplate>
             <DataTemplate x:DataType="views:PunchComparisonRow">
-              <Border BorderBrush="#E9F0EA" BorderThickness="0,0,0,1" Padding="6,5">
-                <Grid ColumnDefinitions="70,1.1*,*" ColumnSpacing="5">
-                  <TextBlock Text="{Binding Expected}" TextWrapping="Wrap" />
-                  <TextBlock Grid.Column="1" Text="{Binding Recorded}" TextWrapping="Wrap" />
-                  <TextBlock Grid.Column="2" Text="{Binding Status}" TextWrapping="Wrap" Classes.error="{Binding IsIssue}" />
-                </Grid>
-              </Border>
+              <TextBlock Text="{Binding Expected}" TextWrapping="Wrap" Margin="8,4" VerticalAlignment="Center" />
             </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
-    </Grid>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTemplateColumn ColumnKey="recorded" Header="На чипі" Width="1.1*" MinWidth="86">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="views:PunchComparisonRow">
+              <TextBlock Text="{Binding Recorded}" TextWrapping="Wrap" Margin="8,4" VerticalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTemplateColumn ColumnKey="status" Header="Звірка" Width="*" MinWidth="76">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="views:PunchComparisonRow">
+              <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Classes.error="{Binding IsIssue}" Margin="8,4" VerticalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
     <TextBlock x:Name="NoPunches" Grid.Row="1" Classes="muted" Text="На чипі немає відміток КП." IsVisible="False" />
   </Grid>
 </UserControl>

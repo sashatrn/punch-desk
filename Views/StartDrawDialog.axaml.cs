@@ -62,6 +62,8 @@ public partial class StartDrawDialog : Window
         _savedConflicts = StartDraw.FindConflicts(_protocol, [], _protocol.ParallelLimit, _protocol.SeparateSharedFirstControl);
         _automatic = automatic;
         InitializeComponent();
+        GridColumnLayout.Attach(this, Preview, store, automatic ? "automatic-start-draw" : "manual-start-draw");
+        GridColumnLayout.Attach(this, GroupWindows, store, "start-draw-group-windows");
         Title = Heading.Text = automatic ? "Автоматичне жеребкування" : "Ручне жеребкування групи";
         GroupLabel.Text = automatic ? "Групи" : "Група";
         GroupSelectionActions.IsVisible = automatic;

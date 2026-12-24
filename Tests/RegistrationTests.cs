@@ -887,6 +887,82 @@ public sealed class RegistrationTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task OtherTablesRestoreIndependentColumnLayouts()
+    {
+        var store = new EventStore(DatabasePath);
+        CreateRace(store, "Змагання");
+        var competition = Assert.Single(store.GetCompetitions());
+        var layouts = new (string Grid, string Key, double Width)[]
+        {
+            ("ClassesGrid", "participants", 159),
+            ("RogaineTeamsGrid", "participants", 161),
+            ("StartProtocolGrid", "club", 164),
+            ("ClubsGrid", "participants", 165),
+            ("ControlPointsGrid", "code", 167)
+        };
+        var window = new MainWindow(store);
+        window.Show();
+        double lengthWidth;
+        try
+        {
+            ClickField(window, "CoursesNav");
+            await FlushUi();
+            var courses = Field<DataGrid>(window, "CoursesGrid");
+            var length = Column(courses, "length");
+            var header = Header(courses, length);
+            var resize = header.TranslatePoint(new Point(header.Bounds.Width - 2, header.Bounds.Height / 2), window)!.Value;
+            await DragHeader(window, resize, resize + new Vector(40, 0));
+            lengthWidth = length.Width.Value;
+            Assert.True(lengthWidth > 115);
+            header = Header(courses, length);
+            var start = header.TranslatePoint(new Rect(header.Bounds.Size).Center, window)!.Value;
+            var first = Header(courses, Column(courses, "name"));
+            var destination = first.TranslatePoint(new Point(8, first.Bounds.Height / 2), window)!.Value;
+            await DragHeader(window, start, destination);
+            Assert.Equal(0, length.DisplayIndex);
+
+            foreach (var (grid, key, width) in layouts)
+                ChangeColumnLayout(Field<DataGrid>(window, grid), key, 0, width);
+            ChangeColumnLayout(ComparisonGrid(window, "JournalReadoutDetails"), "recorded", 0, 153);
+            ChangeColumnLayout(ComparisonGrid(window, "ParticipantReadoutDetails"), "recorded", 1, 151);
+
+            var draw = new StartDrawDialog(store, competition, automatic: true);
+            draw.Show();
+            ChangeColumnLayout(Field<DataGrid>(draw, "Preview"), "time", 2, 146);
+            ChangeColumnLayout(Field<DataGrid>(draw, "GroupWindows"), "last-start", 0, 150);
+            draw.Close();
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        var reopenedStore = new EventStore(DatabasePath);
+        var reopened = new MainWindow(reopenedStore);
+        reopened.Show();
+        try
+        {
+            AssertColumnLayout(Field<DataGrid>(reopened, "CoursesGrid"), "length", 0, lengthWidth);
+            foreach (var (grid, key, width) in layouts)
+                AssertColumnLayout(Field<DataGrid>(reopened, grid), key, 0, width);
+            AssertColumnLayout(ComparisonGrid(reopened, "JournalReadoutDetails"), "recorded", 0, 153);
+            AssertColumnLayout(ComparisonGrid(reopened, "ParticipantReadoutDetails"), "recorded", 1, 151);
+            var draw = new StartDrawDialog(reopenedStore, competition, automatic: true);
+            draw.Show();
+            AssertColumnLayout(Field<DataGrid>(draw, "Preview"), "time", 2, 146);
+            AssertColumnLayout(Field<DataGrid>(draw, "GroupWindows"), "last-start", 0, 150);
+            draw.Close();
+        }
+        finally
+        {
+            reopened.Close();
+        }
+
+        static DataGrid ComparisonGrid(MainWindow owner, string panel) =>
+            Field<ReadoutDetails>(owner, panel).FindControl<DataGrid>("ComparisonRows")!;
+    }
+
+    [AvaloniaFact]
     public async Task ParticipantHeaderSortsChipNumbersAndKeepsEmptyChipsLastAfterFilteringAndEditing()
     {
         var store = new EventStore(DatabasePath);

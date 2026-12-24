@@ -50,6 +50,15 @@ public partial class MainWindow : Window
         InitializeSiReader();
         GridColumnLayout.Attach(this, ParticipantsGrid, store, "participants");
         GridColumnLayout.Attach(this, ReadoutsGrid, store, "readouts");
+        GridColumnLayout.Attach(this, ClassesGrid, store, "classes");
+        GridColumnLayout.Attach(this, RogaineTeamsGrid, store, "rogaine-teams");
+        GridColumnLayout.Attach(this, CoursesGrid, store, "courses");
+        GridColumnLayout.Attach(this, StartProtocolGrid, store, "start-protocol");
+        GridColumnLayout.Attach(this, ClubsGrid, store, "clubs");
+        GridColumnLayout.Attach(this, ControlPointsGrid, store, "control-points");
+        ParticipantReadoutDetails.RememberColumnLayout(this, store, "participant-punch-comparison");
+        JournalReadoutDetails.RememberColumnLayout(this, store, "journal-punch-comparison");
+        JournalTeamDetails.RememberColumnLayout(this, store);
         if (OperatingSystem.IsMacOS())
         {
             _nativeCompetitionMenu = InstallNativeMenus();

@@ -390,6 +390,65 @@ public sealed class TeamRogaineTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void TeamReadoutMatrixKeepsMemberColumnsWithTheirTeam()
+    {
+        var store = OpenStore();
+        var race = store.AddCompetition("Командний", RaceDate, CompetitionFormat.TeamRogaine);
+        var group = store.AddClass(race, "Група", store.AddCourse(race, "Дистанція", "41"));
+        var members = AddRoster(store, race, "Група", 4);
+        var first = store.SaveRogaineTeam(race, null, 1, "Обрій", group, members[..2]);
+        var second = store.SaveRogaineTeam(race, null, 2, "Компас", group, members[2..]);
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            var matrix = OpenMatrix(window);
+            var column = MemberColumn(matrix);
+            Assert.True(matrix.CanUserResizeColumns);
+            Assert.True(matrix.CanUserReorderColumns);
+            column.DisplayIndex = 3;
+            column.Width = new(174);
+            SelectTeam(window, second);
+            Assert.All(matrix.Columns.Skip(2), item => Assert.Equal(120, item.Width.Value));
+            SelectTeam(window, first);
+            Assert.Equal(3, MemberColumn(matrix).DisplayIndex);
+            Assert.Equal(174, MemberColumn(matrix).Width.Value);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        var reopened = new MainWindow(OpenStore());
+        reopened.Show();
+        try
+        {
+            var matrix = OpenMatrix(reopened);
+            Assert.Equal(3, MemberColumn(matrix).DisplayIndex);
+            Assert.Equal(174, MemberColumn(matrix).Width.Value);
+        }
+        finally
+        {
+            reopened.Close();
+        }
+
+        DataGridColumn MemberColumn(DataGrid matrix) =>
+            Assert.Single(matrix.Columns, item => Equals(item.ColumnKey, $"member-{members[0]}"));
+
+        static DataGrid OpenMatrix(MainWindow owner)
+        {
+            owner.FindControl<Button>("ReadoutsNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return owner.FindControl<TeamRogaineDetails>("JournalTeamDetails")!.FindControl<DataGrid>("TeamControlMatrix")!;
+        }
+
+        static void SelectTeam(MainWindow owner, long id)
+        {
+            var picker = owner.FindControl<ComboBox>("TeamJournalPicker")!;
+            picker.SelectedItem = Assert.Single(picker.Items.OfType<TeamJournalProgress>(), item => item.Team.Id == id);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task CreatesTeamFormatAndSavesStartAndFilteredSelectionInTheDesktopUi()
     {
         var store = OpenStore();

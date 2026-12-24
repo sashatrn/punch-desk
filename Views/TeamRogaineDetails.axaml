@@ -10,11 +10,11 @@
       <TextBlock x:Name="TeamScore" TextWrapping="Wrap" />
     </StackPanel>
     <DataGrid x:Name="TeamControlMatrix" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
-              CanUserSortColumns="False" HorizontalScrollBarVisibility="Auto"
+              CanUserSortColumns="False" CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
               AutomationProperties.Name="Звірка КП по учасниках команди">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="КП" Binding="{Binding Control, DataType=views:TeamMatrixRow}" Width="76" />
-        <DataGridTemplateColumn Header="Залік" Width="124">
+        <DataGridTextColumn ColumnKey="control" Header="КП" Binding="{Binding Control, DataType=views:TeamMatrixRow}" Width="76" />
+        <DataGridTemplateColumn ColumnKey="credit" Header="Залік" Width="124">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate x:DataType="views:TeamMatrixRow">
               <TextBlock Text="{Binding Credit}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,4" />

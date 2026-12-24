@@ -13,13 +13,16 @@ public partial class ReadoutDetails : UserControl
         ShowEmpty("Зчитування чипа", "Виберіть зчитування");
     }
 
+    internal void RememberColumnLayout(Window owner, EventStore store, string key) =>
+        GridColumnLayout.Attach(owner, ComparisonRows, store, key);
+
     internal void ShowEmpty(string heading, string status)
     {
         ReadoutHeading.Text = heading;
         ReadoutCaption.IsVisible = false;
         RentedChipBadge.IsVisible = false;
         SetStatus(status, isIssue: false);
-        Timing.IsVisible = Comparison.IsVisible = NoPunches.IsVisible = ReadoutIssues.IsVisible = false;
+        Timing.IsVisible = ComparisonRows.IsVisible = NoPunches.IsVisible = ReadoutIssues.IsVisible = false;
         ScoreSummary.IsVisible = false;
         ComparisonRows.ItemsSource = null;
     }
@@ -100,15 +103,16 @@ public partial class ReadoutDetails : UserControl
         ReadoutIssues.Text = string.Join(" · ", issues);
         ToolTip.SetTip(ReadoutIssues, ReadoutIssues.Text);
         ReadoutIssues.IsVisible = issues.Count > 0;
-        CourseColumn.IsVisible = freeOrder || comparisonCourse is not null;
-        CourseColumn.Text = freeOrder ? "КП" : "Дистанція";
-        RecordedColumn.Text = freeOrder ? "Час" : "На чипі";
-        StatusColumn.Text = freeOrder ? "Бали" : "Звірка";
+        var courseColumn = ComparisonRows.Columns[0];
+        courseColumn.IsVisible = freeOrder || comparisonCourse is not null;
+        courseColumn.Header = freeOrder ? "КП" : "Дистанція";
+        ComparisonRows.Columns[1].Header = freeOrder ? "Час" : "На чипі";
+        ComparisonRows.Columns[2].Header = freeOrder ? "Бали" : "Звірка";
         ComparisonRows.ItemsSource = rows.Select(row => new PunchComparisonRow(row, freeOrder,
             freeOrder && row.ExpectedCode is int code
                 ? pointsByCode?.GetValueOrDefault(code, RogaineRules.DefaultControlPoints) ?? RogaineRules.DefaultControlPoints
                 : null)).ToArray();
-        Comparison.IsVisible = rows.Count > 0;
+        ComparisonRows.IsVisible = rows.Count > 0;
         NoPunches.IsVisible = rows.Count == 0;
     }
 

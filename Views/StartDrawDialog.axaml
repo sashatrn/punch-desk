@@ -52,23 +52,25 @@
       <TextBlock x:Name="PreviewSummary" Classes="muted" Text="Виберіть групи й розрахуйте стартові часи." TextWrapping="Wrap" />
       <Border x:Name="GroupWindowsPanel" Grid.Row="1" Classes="panel" Padding="0" ClipToBounds="True" IsVisible="False">
         <DataGrid x:Name="GroupWindows" MaxHeight="152" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
                   CanUserSortColumns="False" HeadersVisibility="Column" AutomationProperties.Name="Стартові вікна груп">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="Група" Width="*" Binding="{Binding Group, DataType=views:StartGroupWindow}" />
-            <DataGridTextColumn Header="Перший старт" Width="116" Binding="{Binding FirstLabel, DataType=views:StartGroupWindow}" />
-            <DataGridTextColumn Header="Останній старт" Width="122" Binding="{Binding LastLabel, DataType=views:StartGroupWindow}" />
+            <DataGridTextColumn ColumnKey="group" Header="Група" Width="*" Binding="{Binding Group, DataType=views:StartGroupWindow}" />
+            <DataGridTextColumn ColumnKey="first-start" Header="Перший старт" Width="116" Binding="{Binding FirstLabel, DataType=views:StartGroupWindow}" />
+            <DataGridTextColumn ColumnKey="last-start" Header="Останній старт" Width="122" Binding="{Binding LastLabel, DataType=views:StartGroupWindow}" />
           </DataGrid.Columns>
         </DataGrid>
       </Border>
       <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
         <DataGrid x:Name="Preview" AutoGenerateColumns="False" SelectionMode="Single" CanUserSortColumns="False"
+                  CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
                   ToolTip.Tip="Двічі клацніть клітинку «Час старту», щоб змінити час."
                   HeadersVisibility="Column" AutomationProperties.Name="Попередній перегляд стартів">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="Час старту" Width="110" Binding="{Binding TimeText, DataType=views:StartPreviewRow, Mode=TwoWay}" />
-            <DataGridTextColumn Header="Група" Width="90" IsReadOnly="True" Binding="{Binding Group, DataType=views:StartPreviewRow}" />
-            <DataGridTextColumn Header="Учасник" Width="1.6*" IsReadOnly="True" Binding="{Binding Participant, DataType=views:StartPreviewRow}" />
-            <DataGridTextColumn Header="Клуб" Width="*" IsReadOnly="True" Binding="{Binding Club, DataType=views:StartPreviewRow}" />
+            <DataGridTextColumn ColumnKey="time" Header="Час старту" Width="110" Binding="{Binding TimeText, DataType=views:StartPreviewRow, Mode=TwoWay}" />
+            <DataGridTextColumn ColumnKey="group" Header="Група" Width="90" IsReadOnly="True" Binding="{Binding Group, DataType=views:StartPreviewRow}" />
+            <DataGridTextColumn ColumnKey="participant" Header="Учасник" Width="1.6*" IsReadOnly="True" Binding="{Binding Participant, DataType=views:StartPreviewRow}" />
+            <DataGridTextColumn ColumnKey="club" Header="Клуб" Width="*" IsReadOnly="True" Binding="{Binding Club, DataType=views:StartPreviewRow}" />
           </DataGrid.Columns>
         </DataGrid>
       </Border>
