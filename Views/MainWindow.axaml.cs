@@ -329,25 +329,27 @@ public partial class MainWindow : Window
 
     private void SortParticipants(object? sender, DataGridColumnEventArgs e)
     {
-        if (e.Column.SortMemberPath != nameof(ParticipantRow.Chip))
-            return;
+        if (e.Column.SortMemberPath == nameof(ParticipantRow.Chip))
+            SortNullableColumn(ParticipantsGrid, e, (ParticipantRow row) => EventStore.ParseChip(row.Chip));
+    }
 
+    private static void SortNullableColumn<TRow, TValue>(DataGrid grid, DataGridColumnEventArgs e, Func<TRow, TValue?> value)
+        where TRow : class where TValue : struct
+    {
         e.Handled = true;
         var descending = e.Column.SortDirection == ListSortDirection.Ascending;
         var direction = descending ? ListSortDirection.Descending : ListSortDirection.Ascending;
-        var comparer = Comparer<ParticipantRow>.Create((left, right) => CompareParticipantChips(left, right, descending));
-        ParticipantsGrid.SortingModel.Apply([new SortingDescriptor(e.Column.ColumnKey, direction, e.Column.SortMemberPath, comparer)]);
-    }
+        var comparer = Comparer<TRow>.Create((left, right) =>
+        {
+            var first = left is null ? null : value(left);
+            var second = right is null ? null : value(right);
+            if (first is { } firstValue && second is { } secondValue)
+                return Comparer<TValue>.Default.Compare(firstValue, secondValue);
 
-    private static int CompareParticipantChips(ParticipantRow? left, ParticipantRow? right, bool descending)
-    {
-        var leftChip = EventStore.ParseChip(left?.Chip);
-        var rightChip = EventStore.ParseChip(right?.Chip);
-        if (leftChip is { } leftNumber && rightChip is { } rightNumber)
-            return leftNumber.CompareTo(rightNumber);
-
-        // The grid reverses the comparison for descending order, including the empty values.
-        return descending ? leftChip.HasValue.CompareTo(rightChip.HasValue) : rightChip.HasValue.CompareTo(leftChip.HasValue);
+            // The grid reverses the comparison for descending order, including the empty values.
+            return descending ? first.HasValue.CompareTo(second.HasValue) : second.HasValue.CompareTo(first.HasValue);
+        });
+        grid.SortingModel.Apply([new SortingDescriptor(e.Column.ColumnKey, direction, e.Column.SortMemberPath, comparer)]);
     }
 
     private static string[] SearchTerms(string? query) =>

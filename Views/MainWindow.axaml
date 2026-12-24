@@ -466,12 +466,13 @@
               <Grid>
                 <DataGrid x:Name="ClassesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
+                          CanUserSortColumns="True" IsMultiSortEnabled="False" SortCycleMode="AscendingDescending"
                           SelectionChanged="ClassSelectionChanged"
                           HeadersVisibility="Column" AutomationProperties.Name="Таблиця груп">
                   <DataGrid.Columns>
-                    <DataGridTextColumn ColumnKey="name" Header="Назва групи" Binding="{Binding Group.Name, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
-                    <DataGridTextColumn ColumnKey="course" Header="Дистанція" Binding="{Binding Group.CourseName, DataType=views:ClassListRow}" Width="*" MinWidth="100" />
-                    <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding ParticipantCount, DataType=views:ClassListRow}" Width="105" />
+                    <DataGridTextColumn ColumnKey="name" Header="Назва групи" Binding="{Binding Group.Name, DataType=views:ClassListRow}" SortMemberPath="Group.Name" Width="*" MinWidth="100" />
+                    <DataGridTextColumn ColumnKey="course" Header="Дистанція" Binding="{Binding Group.CourseName, DataType=views:ClassListRow}" SortMemberPath="Group.CourseName" Width="*" MinWidth="100" />
+                    <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding ParticipantCount, DataType=views:ClassListRow}" SortMemberPath="ParticipantCount" Width="105" />
                     <DataGridTemplateColumn ColumnKey="team-category" Header="Категорія командного заліку" IsVisible="False"
                                             SortMemberPath="TeamCategoryLabel" Width="2*" MinWidth="225">
                       <DataGridTemplateColumn.CellTemplate>
@@ -510,13 +511,14 @@
               <Grid>
                 <DataGrid x:Name="RogaineTeamsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
+                          CanUserSortColumns="True" IsMultiSortEnabled="False" SortCycleMode="AscendingDescending"
                           SelectionChanged="RogaineTeamSelectionChanged" HeadersVisibility="Column" AutomationProperties.Name="Таблиця команд">
                   <DataGrid.Columns>
-                    <DataGridTextColumn ColumnKey="number" Header="№" Binding="{Binding Number, DataType=data:RogaineTeam}" Width="60" />
-                    <DataGridTextColumn ColumnKey="name" Header="Команда" Binding="{Binding Name, DataType=data:RogaineTeam}" Width="*" MinWidth="110" />
-                    <DataGridTextColumn ColumnKey="group" Header="Група" Binding="{Binding ClassName, DataType=data:RogaineTeam}" Width="*" MinWidth="85" />
-                    <DataGridTextColumn ColumnKey="course" Header="Дистанція" Binding="{Binding CourseName, DataType=data:RogaineTeam}" Width="*" MinWidth="85" />
-                    <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding MemberCount, DataType=data:RogaineTeam}" Width="90" />
+                    <DataGridTextColumn ColumnKey="number" Header="№" Binding="{Binding Number, DataType=data:RogaineTeam}" SortMemberPath="Number" Width="60" />
+                    <DataGridTextColumn ColumnKey="name" Header="Команда" Binding="{Binding Name, DataType=data:RogaineTeam}" SortMemberPath="Name" Width="*" MinWidth="110" />
+                    <DataGridTextColumn ColumnKey="group" Header="Група" Binding="{Binding ClassName, DataType=data:RogaineTeam}" SortMemberPath="ClassName" Width="*" MinWidth="85" />
+                    <DataGridTextColumn ColumnKey="course" Header="Дистанція" Binding="{Binding CourseName, DataType=data:RogaineTeam}" SortMemberPath="CourseName" Width="*" MinWidth="85" />
+                    <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding MemberCount, DataType=data:RogaineTeam}" SortMemberPath="MemberCount" Width="90" />
                     <DataGridTemplateColumn ColumnKey="roster" Header="Склад" SortMemberPath="MemberNames" Width="2*" MinWidth="160">
                       <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="data:RogaineTeam">
@@ -549,13 +551,15 @@
               <Grid>
                 <DataGrid x:Name="CoursesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
+                          CanUserSortColumns="True" IsMultiSortEnabled="False" SortCycleMode="AscendingDescending"
+                          OwnsSortDescriptions="True" Sorting="SortCourses"
                           SelectionChanged="CourseSelectionChanged"
                           HeadersVisibility="Column" AutomationProperties.Name="Таблиця дистанцій">
                   <DataGrid.Columns>
-                    <DataGridTextColumn ColumnKey="name" Header="Назва дистанції" Binding="{Binding Course.Name, DataType=views:CourseListRow}" Width="*" MinWidth="120" />
+                    <DataGridTextColumn ColumnKey="name" Header="Назва дистанції" Binding="{Binding Course.Name, DataType=views:CourseListRow}" SortMemberPath="Course.Name" Width="*" MinWidth="120" />
                     <DataGridTextColumn ColumnKey="length" Header="Довжина" Binding="{Binding LengthText, DataType=views:CourseListRow}"
                                         SortMemberPath="Course.LengthMeters" Width="115" />
-                    <DataGridTextColumn ColumnKey="controls" Header="Кількість КП" Binding="{Binding ControlCount, DataType=views:CourseListRow}" Width="110" />
+                    <DataGridTextColumn ColumnKey="controls" Header="Кількість КП" Binding="{Binding ControlCount, DataType=views:CourseListRow}" SortMemberPath="ControlCount" Width="110" />
                     <DataGridTemplateColumn ColumnKey="groups" Header="Групи" SortMemberPath="Groups" Width="1.2*" MinWidth="110">
                       <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="views:CourseListRow">
@@ -650,10 +654,11 @@
               <Grid>
                 <DataGrid x:Name="ClubsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
+                          CanUserSortColumns="True" IsMultiSortEnabled="False" SortCycleMode="AscendingDescending"
                           SelectionChanged="ClubSelectionChanged" HeadersVisibility="Column">
                   <DataGrid.Columns>
-                    <DataGridTextColumn ColumnKey="name" Header="Назва клубу" Binding="{Binding Name, DataType=data:Club}" Width="*" MinWidth="130" />
-                    <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding ParticipantCount, DataType=data:Club}" Width="120" />
+                    <DataGridTextColumn ColumnKey="name" Header="Назва клубу" Binding="{Binding Name, DataType=data:Club}" SortMemberPath="Name" Width="*" MinWidth="130" />
+                    <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding ParticipantCount, DataType=data:Club}" SortMemberPath="ParticipantCount" Width="120" />
                   </DataGrid.Columns>
                 </DataGrid>
                 <TextBlock x:Name="ClubsEmpty" Classes="muted empty-state" IsVisible="False"
@@ -674,13 +679,15 @@
               <Grid>
                 <DataGrid x:Name="ControlPointsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
+                          CanUserSortColumns="True" IsMultiSortEnabled="False" SortCycleMode="AscendingDescending"
+                          OwnsSortDescriptions="True" Sorting="SortControlPoints"
                           SelectionChanged="ControlPointSelectionChanged" HeadersVisibility="Column" x:CompileBindings="False">
                   <DataGrid.Columns>
-                    <DataGridTextColumn ColumnKey="name" Header="Назва КП" Binding="{Binding Name}" Width="*" MinWidth="100" />
-                    <DataGridTextColumn ColumnKey="code" Header="Код станції" Binding="{Binding CodeText}" Width="120" />
-                    <DataGridTextColumn ColumnKey="points" Header="Бали" Binding="{Binding Points}" Width="75" IsVisible="False" />
-                    <DataGridTextColumn ColumnKey="geo-position" Header="Широта, довгота" Binding="{Binding PositionText}" Width="1.4*" MinWidth="180" />
-                    <DataGridTextColumn ColumnKey="map-position" Header="X, Y на карті" Binding="{Binding MapPositionText}" Width="*" MinWidth="140" />
+                    <DataGridTextColumn ColumnKey="name" Header="Назва КП" Binding="{Binding Name}" SortMemberPath="Name" Width="*" MinWidth="100" />
+                    <DataGridTextColumn ColumnKey="code" Header="Код станції" Binding="{Binding CodeText}" SortMemberPath="Code" Width="120" />
+                    <DataGridTextColumn ColumnKey="points" Header="Бали" Binding="{Binding Points}" SortMemberPath="Points" Width="75" IsVisible="False" />
+                    <DataGridTextColumn ColumnKey="geo-position" Header="Широта, довгота" Binding="{Binding PositionText}" SortMemberPath="Position.Latitude" CanUserSort="True" Width="1.4*" MinWidth="180" />
+                    <DataGridTextColumn ColumnKey="map-position" Header="X, Y на карті" Binding="{Binding MapPositionText}" SortMemberPath="MapPosition.X" CanUserSort="True" Width="*" MinWidth="140" />
                   </DataGrid.Columns>
                 </DataGrid>
                 <TextBlock x:Name="ControlPointsEmpty" Classes="muted empty-state" IsVisible="False"

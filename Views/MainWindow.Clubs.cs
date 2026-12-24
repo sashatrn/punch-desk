@@ -19,7 +19,7 @@ public partial class MainWindow
         ClubsGrid.SelectedIndex = -1;
         ClubsGrid.ItemsSource = clubs;
         ClubsEmpty.IsVisible = clubs.Length == 0;
-        ClubsGrid.SelectedIndex = Array.FindIndex(clubs, club => club.Id == selectedId);
+        ClubsGrid.SelectedItem = clubs.FirstOrDefault(club => club.Id == selectedId);
         UpdateClubActions();
     }
 

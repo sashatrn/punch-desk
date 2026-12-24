@@ -85,6 +85,12 @@ public partial class MainWindow
         UpdateClassActions();
     }
 
+    private void SortCourses(object? sender, DataGridColumnEventArgs e)
+    {
+        if (Equals(e.Column.ColumnKey, "length"))
+            SortNullableColumn(CoursesGrid, e, (CourseListRow row) => row.Course.LengthMeters);
+    }
+
     private void ClassSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateClassActions();
 
     private void UpdateClassActions() =>

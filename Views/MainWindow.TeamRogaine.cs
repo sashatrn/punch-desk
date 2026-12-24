@@ -53,7 +53,7 @@ public partial class MainWindow
         selectedId ??= (RogaineTeamsGrid.SelectedItem as RogaineTeam)?.Id;
         var teams = _store.GetRogaineTeams(eventId).ToArray();
         RogaineTeamsGrid.ItemsSource = teams;
-        RogaineTeamsGrid.SelectedIndex = Array.FindIndex(teams, team => team.Id == selectedId);
+        RogaineTeamsGrid.SelectedItem = teams.FirstOrDefault(team => team.Id == selectedId);
         RogaineTeamsEmpty.Text = !_classes.Any(group => group.CourseId > 0) ? "Спочатку додайте групу з дистанцією."
             : _participants.Count == 0 ? "Спочатку зареєструйте учасників."
             : "Додайте першу команду.";

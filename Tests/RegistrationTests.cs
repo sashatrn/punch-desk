@@ -963,6 +963,104 @@ public sealed class RegistrationTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task DirectoryHeadersSortNumbersAndCoordinatesAndKeepTheSelectedEntryOnRefresh()
+    {
+        var store = new EventStore(DatabasePath);
+        var race = store.AddCompetition("Рогейн", new DateOnly(2027, 4, 17), CompetitionFormat.TeamRogaine);
+        store.ImportCourses(race,
+        [
+            new CourseImportChange("Альфа", Enumerable.Range(41, 10).Select(code => new CourseControl(code.ToString(), code)).ToArray(),
+                LengthMeters: 10_000),
+            new CourseImportChange("Бета", [new("41", 41), new("42", 42)], LengthMeters: 2_000)
+        ]);
+        store.AddCourse(race, "Гамма", "41");
+        var courses = store.GetCourses(race);
+        var alpha = store.AddClass(race, "Альфа", courses.Single(course => course.Name == "Альфа").Id);
+        var beta = store.AddClass(race, "Бета", courses.Single(course => course.Name == "Бета").Id);
+        store.AddParticipants(race, Enumerable.Range(1, 12).Select(index => new ParticipantRow
+        {
+            FamilyName = $"Учасник {index}",
+            GivenName = "Тест",
+            ClassName = index <= 10 ? "Альфа" : "Бета",
+            Club = index <= 10 ? "Альфа" : "Бета"
+        }).ToArray());
+        var participants = store.GetParticipants(race);
+        var largeTeam = store.SaveRogaineTeam(race, null, 10, "Альфа", alpha,
+            participants.Where(row => row.ClassName == "Альфа").Select(row => row.Id).ToArray());
+        store.SaveRogaineTeam(race, null, 2, "Бета", beta, participants.Where(row => row.ClassName == "Бета").Select(row => row.Id).ToArray());
+        store.UpdateControlPoint(race, new ControlPoint("Бета", 2, Position: new(2, 2), MapPosition: new(2, 2)), 10);
+        store.UpdateControlPoint(race, new ControlPoint("Альфа", 10, Position: new(2, 10), MapPosition: new(2, 10)), 2);
+        store.UpdateControlPoint(race, new ControlPoint("Гамма", 3, Position: new(10, 1), MapPosition: new(10, 1)), 3);
+        store.UpdateControlPoint(race, new ControlPoint("Старт", null, Kind: "Start"));
+
+        var window = new MainWindow(store) { Width = 1450 };
+        window.Show();
+        try
+        {
+            var classes = await Open("ClassesNav", "ClassesGrid");
+            await AssertOrders(classes, "participants", () => classes.CollectionView.Cast<ClassListRow>().Select(row => row.ParticipantCount),
+                [2, 10], [10, 2]);
+            await AssertOrders(classes, "name", () => classes.CollectionView.Cast<ClassListRow>().Select(row => row.Group.Name),
+                ["Альфа", "Бета"], ["Бета", "Альфа"]);
+
+            var teams = await Open("TeamRogaineNav", "RogaineTeamsGrid");
+            await AssertOrders(teams, "number", () => teams.CollectionView.Cast<RogaineTeam>().Select(team => team.Number),
+                [2, 10], [10, 2]);
+            await AssertOrders(teams, "participants", () => teams.CollectionView.Cast<RogaineTeam>().Select(team => team.MemberCount),
+                [2, 10], [10, 2]);
+            await ClickHeader(window, teams, Column(teams, "participants"));
+            teams.SelectedItem = teams.CollectionView.Cast<RogaineTeam>().Single(team => team.Id == largeTeam);
+
+            var clubs = await Open("ClubsNav", "ClubsGrid");
+            await AssertOrders(clubs, "participants", () => clubs.CollectionView.Cast<Club>().Select(club => club.ParticipantCount),
+                [2L, 10L], [10L, 2L]);
+            clubs.SelectedItem = clubs.CollectionView.Cast<Club>().Single(club => club.Name == "Бета");
+
+            var distances = await Open("CoursesNav", "CoursesGrid");
+            await AssertOrders(distances, "length", () => distances.CollectionView.Cast<CourseListRow>().Select(row => row.Course.LengthMeters),
+                [2_000d, 10_000d, null], [10_000d, 2_000d, null]);
+            await AssertOrders(distances, "controls", () => distances.CollectionView.Cast<CourseListRow>().Select(row => row.ControlCount),
+                [1, 2, 10], [10, 2, 1]);
+
+            var points = await Open("ControlPointsNav", "ControlPointsGrid");
+            IEnumerable<ControlPoint> FixturePoints() => points.CollectionView.Cast<ControlPoint>()
+                .Where(point => point.Code is null or 2 or 3 or 10);
+            await AssertOrders(points, "code", () => FixturePoints().Select(point => point.Code), [2, 3, 10, null], [10, 3, 2, null]);
+            await AssertOrders(points, "points", () => FixturePoints().Select(point => point.Points), [2, 3, 10, null], [10, 3, 2, null]);
+            foreach (var key in new[] { "geo-position", "map-position" })
+                await AssertOrders(points, key, () => FixturePoints().Select(point => point.Code), [2, 10, 3, null], [3, 10, 2, null]);
+
+            await Open("ClubsNav", "ClubsGrid");
+            Assert.Equal("Бета", Assert.IsType<Club>(clubs.SelectedItem).Name);
+            await Open("TeamRogaineNav", "RogaineTeamsGrid");
+            Assert.Equal(largeTeam, Assert.IsType<RogaineTeam>(teams.SelectedItem).Id);
+            Assert.Equal([10, 2], teams.CollectionView.Cast<RogaineTeam>().Select(team => team.MemberCount));
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        async Task<DataGrid> Open(string navigation, string grid)
+        {
+            ClickField(window, navigation);
+            await FlushUi();
+            return Field<DataGrid>(window, grid);
+        }
+
+        async Task AssertOrders<T>(DataGrid grid, string key, Func<IEnumerable<T>> values, T[] ascending, T[] descending)
+        {
+            var column = Column(grid, key);
+            await ClickHeader(window, grid, column);
+            Assert.Equal(ascending, values());
+            await ClickHeader(window, grid, column);
+            Assert.Equal(descending, values());
+            await ClickHeader(window, grid, column);
+            Assert.Equal(ascending, values());
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ParticipantHeaderSortsChipNumbersAndKeepsEmptyChipsLastAfterFilteringAndEditing()
     {
         var store = new EventStore(DatabasePath);

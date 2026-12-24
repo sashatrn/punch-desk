@@ -23,6 +23,27 @@ public partial class MainWindow
     private void ControlPointSelectionChanged(object? sender, SelectionChangedEventArgs args) =>
         EditControlPointButton.IsEnabled = DeleteControlPointButton.IsEnabled = ControlPointsGrid.SelectedItem is ControlPoint;
 
+    private void SortControlPoints(object? sender, DataGridColumnEventArgs e)
+    {
+        switch (e.Column.ColumnKey)
+        {
+            case "code":
+                SortNullableColumn(ControlPointsGrid, e, (ControlPoint point) => point.Code);
+                break;
+            case "points":
+                SortNullableColumn(ControlPointsGrid, e, (ControlPoint point) => point.Points);
+                break;
+            case "geo-position":
+                SortNullableColumn<ControlPoint, (double, double)>(ControlPointsGrid, e,
+                    point => point.Position is { } position ? (position.Latitude, position.Longitude) : null);
+                break;
+            case "map-position":
+                SortNullableColumn<ControlPoint, (double, double)>(ControlPointsGrid, e,
+                    point => point.MapPosition is { } position ? (position.X, position.Y) : null);
+                break;
+        }
+    }
+
     private async void AddControlPoint(object? sender, RoutedEventArgs args) => await ShowControlPointDialog(null);
 
     private async void EditControlPoint(object? sender, RoutedEventArgs args)
