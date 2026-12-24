@@ -32,8 +32,8 @@
         <TextBox x:Name="ChiefJudge" Classes="form-control" MaxLength="120" AutomationProperties.Name="Головний суддя" />
       </StackPanel>
       <StackPanel Grid.Column="1" Spacing="6">
-        <TextBlock Text="Секретар" />
-        <TextBox x:Name="Secretary" Classes="form-control" MaxLength="120" AutomationProperties.Name="Секретар" />
+        <TextBlock Text="Головний секретар" />
+        <TextBox x:Name="Secretary" Classes="form-control" MaxLength="120" AutomationProperties.Name="Головний секретар" />
       </StackPanel>
     </Grid>
     <TextBlock x:Name="Error" Classes="error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />

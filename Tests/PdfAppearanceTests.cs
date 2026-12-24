@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.ServerSentEvents;
 using System.Text.Json;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
 using Avalonia.Headless.XUnit;
@@ -41,7 +42,9 @@ public sealed class PdfAppearanceTests : IDisposable
             var draft = OpenDialog();
             Assert.NotNull(draft.FindControl<Avalonia.Controls.Image>("LeftLogo")!.Source);
             Assert.NotNull(draft.FindControl<Button>("PreviewButton"));
-            draft.FindControl<TextBox>("Secretary")!.Text = "Олена Коваль";
+            var secretary = draft.FindControl<TextBox>("Secretary")!;
+            Assert.Equal("Головний секретар", AutomationProperties.GetName(secretary));
+            secretary.Text = "Олена Коваль";
             Click(draft, "RemoveLeft");
             draft.Close();
             await Dispatcher.UIThread.InvokeAsync(() => { });
@@ -117,11 +120,12 @@ public sealed class PdfAppearanceTests : IDisposable
             Assert.True(right.Width < right.Height);
             Assert.Contains("Весняний старт", CellText(heading.Rows[0].Cells[1]));
 
-            var signatures = Assert.IsType<Table>(section.Elements[^1]).Rows[0];
-            Assert.Contains("Головний суддяІван Петренко", CellText(signatures.Cells[0]));
-            Assert.Contains("СекретарОлена Коваль", CellText(signatures.Cells[1]));
-            foreach (var cell in signatures.Cells.OfType<Cell>())
-                Assert.True(cell.Elements.OfType<Paragraph>().Last().Format.Borders.Bottom.Width.Point > 0);
+            var signatures = Assert.IsType<Table>(section.Elements[^1]);
+            Assert.Equal(RowAlignment.Center, signatures.Rows.Alignment);
+            Assert.Collection(signatures.Rows.OfType<Row>(),
+                judge => AssertSignature(judge, "Головний суддя", "Іван Петренко"),
+                secretary => AssertSignature(secretary, "Головний секретар", "Олена Коваль"));
+            Assert.Equal(1, signatures.Rows[0].KeepWith);
 
             using var pdf = PdfReader.Open(new MemoryStream(ReportPdf.Render(document)), PdfDocumentOpenMode.Import);
             Assert.Equal(1, pdf.PageCount);
@@ -130,12 +134,20 @@ public sealed class PdfAppearanceTests : IDisposable
         var oneSide = ResultsPdf.CreateDocument(stage, new PdfAppearance(RightLogo: appearance.RightLogo, Secretary: appearance.Secretary));
         var oneSideHeading = Assert.IsType<Table>(oneSide.Sections[0].Elements[0]);
         Assert.Empty(oneSideHeading.Rows[0].Cells[0].Elements);
-        Assert.Single(Assert.IsType<Table>(oneSide.Sections[0].Elements[^1]).Columns);
+        var secretaryOnly = Assert.Single(Assert.IsType<Table>(oneSide.Sections[0].Elements[^1]).Rows.OfType<Row>());
+        AssertSignature(secretaryOnly, "Головний секретар", "Олена Коваль");
         Assert.IsType<Paragraph>(ResultsPdf.CreateDocument(stage, new PdfAppearance()).Sections[0].Elements[0]);
 
         static PdfImage LogoImage(Cell cell) => Assert.Single(Assert.Single(cell.Elements.OfType<Paragraph>()).Elements.OfType<PdfImage>());
         static string CellText(Cell cell) => string.Concat(cell.Elements.OfType<Paragraph>()
             .SelectMany(paragraph => paragraph.Elements.OfType<Text>()).Select(text => text.Content));
+        static void AssertSignature(Row row, string role, string name)
+        {
+            Assert.Equal(role, CellText(row.Cells[0]));
+            Assert.True(string.IsNullOrWhiteSpace(CellText(row.Cells[1])));
+            Assert.True(Assert.Single(row.Cells[1].Elements.OfType<Paragraph>()).Format.Borders.Bottom.Width.Point > 0);
+            Assert.Equal(name, CellText(row.Cells[2]));
+        }
     }
 
     [Fact]

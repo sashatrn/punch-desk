@@ -129,31 +129,33 @@ internal static class ReportPdf
             return;
 
         var table = section.AddTable();
-        table.Rows.LeftIndent = Unit.Zero;
-        table.LeftPadding = Unit.Zero;
-        table.RightPadding = Unit.FromMillimeter(12);
-        if (!string.IsNullOrWhiteSpace(appearance.ChiefJudge))
-            table.AddColumn(Unit.FromMillimeter(85));
-        if (!string.IsNullOrWhiteSpace(appearance.Secretary))
-            table.AddColumn(Unit.FromMillimeter(85));
+        table.Rows.Alignment = RowAlignment.Center;
+        table.LeftPadding = table.RightPadding = Unit.Zero;
+        table.AddColumn(Unit.FromMillimeter(45));
+        table.AddColumn(Unit.FromMillimeter(35));
+        table.AddColumn(Unit.FromMillimeter(50));
 
-        var row = table.AddRow();
-        row.TopPadding = Unit.FromMillimeter(7);
-        var index = 0;
         AddOfficial("Головний суддя", appearance.ChiefJudge);
-        AddOfficial("Секретар", appearance.Secretary);
+        AddOfficial("Головний секретар", appearance.Secretary);
+        table.Rows[0].KeepWith = table.Rows.Count - 1;
 
         void AddOfficial(string role, string name)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return;
 
-            var cell = row.Cells[index++];
-            cell.AddParagraph(role).Format.Font.Bold = true;
-            AddWrappedText(cell.AddParagraph(), name, Unit.FromMillimeter(73).Point, measure, new XFont(FontFamily, 10));
-            var signature = cell.AddParagraph("\u00a0");
-            signature.Format.RightIndent = Unit.FromMillimeter(32);
-            signature.Format.Borders.Bottom.Width = Unit.FromPoint(0.5);
+            var row = table.AddRow();
+            row.TopPadding = Unit.FromMillimeter(table.Rows.Count == 1 ? 10 : 4);
+            foreach (var cell in row.Cells.OfType<Cell>())
+                cell.VerticalAlignment = VerticalAlignment.Center;
+
+            row.Cells[0].AddParagraph(role);
+            var signature = row.Cells[1].AddParagraph("\u00a0");
+            signature.Format.Borders.Bottom.Width = Unit.FromMillimeter(0.25);
+            var nameParagraph = row.Cells[2].AddParagraph();
+            nameParagraph.Format.LeftIndent = Unit.FromMillimeter(12);
+            var nameWidth = table.Columns[2].Width.Point - nameParagraph.Format.LeftIndent.Point;
+            AddWrappedText(nameParagraph, name, nameWidth, measure, new XFont(FontFamily, 10));
         }
     }
 
