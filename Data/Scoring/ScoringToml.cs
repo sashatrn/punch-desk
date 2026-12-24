@@ -18,12 +18,57 @@ internal static class ScoringToml
         var id = Key(table, "id");
         var name = Text(table, "name");
         var description = Text(table, "description", optional: true) ?? "";
+        if (Text(table, "format", optional: true) is { } format)
+        {
+            if (format != "rogaine")
+                throw new RegistrationException("Поле format приймає rogaine або лишається відсутнім для класичної дистанції.");
+            var type = Text(table, "type") switch
+            {
+                "individual" => ScoringRuleType.Individual,
+                "team" => ScoringRuleType.Team,
+                _ => throw new RegistrationException("Поле type приймає individual або team.")
+            };
+            return new ScoringRule(id, name, description, type, source, Rogaine: ReadRogaine(table, type));
+        }
         return Text(table, "type") switch
         {
             "individual" => new ScoringRule(id, name, description, ScoringRuleType.Individual, source, Individual: ReadIndividual(table)),
             "team" => new ScoringRule(id, name, description, ScoringRuleType.Team, source, Team: ReadTeam(table)),
             _ => throw new RegistrationException("Поле type приймає individual або team.")
         };
+    }
+
+    internal static string CreateRogaine(string name, ScoringRuleType type, RogaineRules rules)
+    {
+        var settings = new TomlTable
+        {
+            ["limit_minutes"] = (long)rules.LimitMinutes, ["penalty_per_minute"] = (long)rules.PenaltyPerMinute
+        };
+        if (rules.MaxOvertimeMinutes is int overtime)
+            settings["max_overtime_minutes"] = (long)overtime;
+        if (type == ScoringRuleType.Team && rules.MaxTeamControlIntervalMinutes is int interval)
+            settings["max_control_interval_minutes"] = (long)interval;
+        return TomlSerializer.Serialize(new TomlTable
+        {
+            ["schema_version"] = 1L, ["id"] = $"rule-{Guid.NewGuid():N}", ["name"] = name,
+            ["type"] = type == ScoringRuleType.Team ? "team" : "individual", ["format"] = "rogaine", ["rogaine"] = settings
+        });
+    }
+
+    private static RogaineRules ReadRogaine(TomlTable table, ScoringRuleType type)
+    {
+        Fields(table, "format", "rogaine");
+        if (!table.TryGetValue("rogaine", out var value) || value is not TomlTable settings)
+            throw new RegistrationException("Додайте секцію [rogaine].");
+        Known(settings, type == ScoringRuleType.Team
+            ? ["limit_minutes", "penalty_per_minute", "max_overtime_minutes", "max_control_interval_minutes"]
+            : ["limit_minutes", "penalty_per_minute", "max_overtime_minutes"]);
+        var limit = Number(settings, "limit_minutes", minimum: 1);
+        var penalty = Number(settings, "penalty_per_minute");
+        var overtime = Number(settings, "max_overtime_minutes");
+        if (limit is null or > RogaineRules.MaxLimitMinutes || penalty is null or > RogaineRules.MaxPoints || overtime > RogaineRules.MaxLimitMinutes)
+            throw new RegistrationException("Перевірте ліміт, штраф та допустиме перевищення в секції [rogaine].");
+        return new RogaineRules(limit.Value, penalty.Value, overtime, Number(settings, "max_control_interval_minutes"));
     }
 
     internal static string Copy(ScoringRule original, string name)
@@ -48,7 +93,8 @@ internal static class ScoringToml
         return (Text(table, "name"), null, null, null, Number(table, "take")?.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    internal static string EditForm(string source, string name, string? formula, string? places, string? otherwise, string? take)
+    internal static string EditForm(string source, string name, string? formula, string? places, string? otherwise, string? take,
+        IReadOnlyDictionary<string, string?> categoryQuotas)
     {
         var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
         var table = Read(source, options);
@@ -71,13 +117,25 @@ internal static class ScoringToml
             else if (formula is not null)
                 points["formula"] = formula.Trim();
         }
-        else if (string.IsNullOrWhiteSpace(take))
-            table.Remove("take");
-        else if (int.TryParse(take.Trim(), out var quota) && quota > 0)
-            table["take"] = (long)quota;
         else
-            throw new RegistrationException("Ліміт результатів має бути цілим додатним числом.");
+        {
+            SetQuota(table, take);
+            if (table.TryGetValue("categories", out var definitions) && definitions is TomlTableArray categories)
+                foreach (var category in categories)
+                    if (categoryQuotas.TryGetValue(Key(category, "id"), out var quota))
+                        SetQuota(category, quota);
+        }
         return TomlSerializer.Serialize(table, options);
+
+        static void SetQuota(TomlTable target, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                target.Remove("take");
+            else if (int.TryParse(text.Trim(), out var quota) && quota > 0)
+                target["take"] = (long)quota;
+            else
+                throw new RegistrationException("Ліміт результатів має бути цілим додатним числом.");
+        }
     }
 
     private static TomlTable Read(string source, TomlSerializerOptions? options = null)

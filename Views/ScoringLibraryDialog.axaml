@@ -5,8 +5,9 @@
   <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="9">
     <TextBlock Classes="heading" Text="Бібліотека правил" />
     <WrapPanel Grid.Row="1" Orientation="Horizontal">
-      <Button Margin="0,0,8,4" Content="Нове індивідуальне…" Click="NewIndividual" />
-      <Button Margin="0,0,8,4" Content="Нове командне…" Click="NewTeam" />
+      <Button x:Name="NewIndividualRule" Margin="0,0,8,4" Content="Нове індивідуальне…" Click="NewIndividual" />
+      <Button x:Name="NewTeamRule" Margin="0,0,8,4" Content="Нове командне…" Click="NewTeam" />
+      <Button x:Name="NewRogaineRule" Margin="0,0,8,4" IsVisible="False" Content="Нове з поточних налаштувань…" Click="NewRogaine" />
       <Button x:Name="PasteToml" Margin="0,0,8,4" Content="Вставити TOML…" Click="Paste" />
       <Button Margin="0,0,8,4" Content="Імпортувати…" Click="Import" />
     </WrapPanel>
@@ -26,6 +27,9 @@
       </DataGrid.Columns>
     </DataGrid>
     <TextBlock x:Name="Feedback" Grid.Row="4" TextWrapping="Wrap" />
-    <Button Grid.Row="5" HorizontalAlignment="Right" Content="Закрити" IsCancel="True" Click="CloseLibrary" />
+    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Закрити" IsCancel="True" Click="CloseLibrary" />
+      <Button x:Name="UseRule" Classes="primary" IsVisible="False" Content="Вибрати правило" Click="UseSelected" />
+    </StackPanel>
   </Grid>
 </Window>

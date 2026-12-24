@@ -60,12 +60,21 @@ public sealed partial class EventStore
             _ => throw new ArgumentOutOfRangeException(nameof(teamScoring))
         };
         using var connection = Open();
-        using var command = Command(connection, """
-            UPDATE competitions SET result_scoring = $scoring, team_scoring = COALESCE($teamScoring, team_scoring)
-            WHERE id = $event AND is_trashed = 0
-            """, ("$scoring", code), ("$teamScoring", teamCode), ("$event", eventId));
-        if (command.ExecuteNonQuery() != 1)
-            throw new RegistrationException("Змагання вже немає в базі.");
+        using var transaction = connection.BeginTransaction();
+        if (ReadAppliedScoringRules(connection, transaction, eventId) is { } active)
+            WriteAppliedScoringRules(connection, transaction, eventId, new AppliedScoringRules(BuiltInScoringRules.Individual(scoring),
+                teamScoring is { } method ? BuiltInScoringRules.Team(method) : active.Team));
+        else
+        {
+            using var command = Command(connection, """
+                UPDATE competitions SET result_scoring = $scoring, team_scoring = COALESCE($teamScoring, team_scoring)
+                WHERE id = $event AND is_trashed = 0
+                """, ("$scoring", code), ("$teamScoring", teamCode), ("$event", eventId));
+            command.Transaction = transaction;
+            if (command.ExecuteNonQuery() != 1)
+                throw new RegistrationException("Змагання вже немає в базі.");
+        }
+        transaction.Commit();
         NotifyResultsChanged(eventId);
     }
 

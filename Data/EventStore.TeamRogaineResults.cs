@@ -11,10 +11,16 @@ public sealed partial class EventStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: true);
-        if (ReadResultsCompetition(connection, transaction, eventId) is not { IsTeamRogaine: true, Rogaine: { } rules } competition)
+        if (ReadResultsCompetition(connection, transaction, eventId) is not { IsTeamRogaine: true, Rogaine: not null } competition)
             return null;
 
-        var stageId = GetStageId(connection, transaction, eventId);
+        return ReadTeamRogaineSnapshot(connection, transaction, competition, GetStageId(connection, transaction, eventId), teamId);
+    }
+
+    private static TeamRogaineSnapshot ReadTeamRogaineSnapshot(SqliteConnection connection, SqliteTransaction transaction,
+        Competition competition, long stageId, long? teamId = null)
+    {
+        var eventId = competition.Id;
         var teams = ReadRogaineTeams(connection, transaction, eventId, stageId, teamId);
         if (teams.Count == 0)
             return new TeamRogaineSnapshot(competition, []);
@@ -37,7 +43,7 @@ public sealed partial class EventStore
         var readouts = ReadLatestTeamReadouts(connection, transaction, eventId, stageId, teamId);
         var points = ReadRogainePoints(connection, transaction, eventId);
         return new TeamRogaineSnapshot(competition, teams.Select(team => TeamRogaineResults.Calculate(team,
-            courses.GetValueOrDefault(team.ClassId), rules, sharedStart, readouts, points)).ToArray());
+            courses.GetValueOrDefault(team.ClassId), competition.Rogaine!, sharedStart, readouts, points)).ToArray());
     }
 
     private static Dictionary<long, TeamMemberReadout> ReadLatestTeamReadouts(SqliteConnection connection,

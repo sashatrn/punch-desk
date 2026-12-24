@@ -9,7 +9,7 @@
       <TextBlock x:Name="Warnings" Classes="error" TextWrapping="Wrap" />
     </ScrollViewer>
     <TabControl Grid.Row="3">
-      <TabItem Header="Учасники">
+      <TabItem x:Name="ResultsTab" Header="Учасники">
         <DataGrid x:Name="Individuals" AutoGenerateColumns="False" IsReadOnly="True">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Група" Width="*" Binding="{Binding Group, DataType=views:IndividualScoringPreview}" />
@@ -18,10 +18,11 @@
             <DataGridTextColumn Header="Час" Width="82" Binding="{Binding Time, DataType=views:IndividualScoringPreview}" />
             <DataGridTextColumn Header="Було" Width="80" Binding="{Binding Before, DataType=views:IndividualScoringPreview}" />
             <DataGridTextColumn Header="Стане" Width="80" Binding="{Binding After, DataType=views:IndividualScoringPreview}" />
+            <DataGridTextColumn ColumnKey="status" Header="Статус" Width="2*" IsVisible="False" Binding="{Binding Status, DataType=views:IndividualScoringPreview}" />
           </DataGrid.Columns>
         </DataGrid>
       </TabItem>
-      <TabItem Header="Команди">
+      <TabItem x:Name="TeamsTab" Header="Команди">
         <DataGrid x:Name="Teams" AutoGenerateColumns="False" IsReadOnly="True">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Категорія" Width="*" Binding="{Binding Category, DataType=views:TeamScoringPreview}" />

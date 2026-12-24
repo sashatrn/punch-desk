@@ -38,7 +38,7 @@ public partial class ResultScoringDialog : Window
         _loading = true;
         try
         {
-            var library = _store.GetScoringLibrary().Select(entry => entry.Rule).ToArray();
+            var library = _store.GetScoringLibrary().Select(entry => entry.Rule).Where(rule => rule.Rogaine is null).ToArray();
             _individual = Fill(Scoring, ScoringRuleType.Individual, "Без балів", selected.Individual);
             _team = Fill(TeamMethod, ScoringRuleType.Team, "Вимкнено", selected.Team);
 

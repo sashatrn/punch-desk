@@ -46,6 +46,16 @@ public sealed class ScoringRuleTests
         Assert.Null(military.Resolve("Ж зсу", null)!.Take);
     }
 
+    [Fact]
+    public void CategoryQuotaCanBeEditedWithoutChangingTheMatchingRule()
+    {
+        var original = BuiltInScoringRules.Team(TeamScoring.SideBySide)!;
+        var updated = ScoringToml.Parse(ScoringToml.EditForm(original.Source, original.Name, null, null, null, null,
+            new Dictionary<string, string?> { ["junior"] = "5" }));
+        Assert.Equal(5, updated.Team!.Resolve("Д 5–6", null)!.Take);
+        Assert.Equal(4, updated.Team.Resolve("Ж11-12", null)!.Take);
+    }
+
     [Theory]
     [InlineData("System(1)")]
     [InlineData("[filename]")]

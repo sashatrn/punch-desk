@@ -56,8 +56,9 @@ public sealed partial class EventStore
         var rule = DecodeRule(source);
         if (BuiltInScoringRules.Contains(rule.Id))
             throw new RegistrationException("Створіть копію вбудованого правила.");
-        if (editing is not null && (editing.Rule.Id != rule.Id || editing.Rule.Type != rule.Type))
-            throw new RegistrationException("Для зміни ідентифікатора або типу створіть нове правило.");
+        if (editing is not null && (editing.Rule.Id != rule.Id || editing.Rule.Type != rule.Type
+            || (editing.Rule.Rogaine is null) != (rule.Rogaine is null)))
+            throw new RegistrationException("Для зміни ідентифікатора, типу або формату створіть нове правило.");
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -100,7 +101,7 @@ public sealed partial class EventStore
 
     internal static void ValidateScoringSelection(AppliedScoringRules rules)
     {
-        if (rules.Individual is { Type: not ScoringRuleType.Individual } || rules.Team is { Type: not ScoringRuleType.Team })
+        if (rules.Individual is { Individual: null } || rules.Team is { Team: null })
             throw new RegistrationException("Виберіть правила відповідних типів.");
         if (rules.Team is not null && rules.Individual is null)
             throw new RegistrationException("Для командного заліку виберіть правило індивідуальних балів.");
@@ -108,9 +109,17 @@ public sealed partial class EventStore
 
     internal void ApplyScoringRules(long eventId, AppliedScoringRules rules)
     {
-        ValidateScoringSelection(rules);
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        WriteAppliedScoringRules(connection, transaction, eventId, rules);
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+    }
+
+    private static void WriteAppliedScoringRules(SqliteConnection connection, SqliteTransaction transaction, long eventId,
+        AppliedScoringRules rules)
+    {
+        ValidateScoringSelection(rules);
         if (ReadResultsCompetition(connection, transaction, eventId) is not { Rogaine: null } competition)
             throw new RegistrationException("Правила балів застосовуються до класичних змагань.");
 
@@ -127,8 +136,6 @@ public sealed partial class EventStore
             """, ("$id", eventId), ("$individual", rules.Individual?.Source), ("$team", rules.Team?.Source));
         save.Transaction = transaction;
         save.ExecuteNonQuery();
-        transaction.Commit();
-        NotifyResultsChanged(eventId);
     }
 
     internal (ResultSnapshot Before, ResultSnapshot After)? CompareScoring(long eventId, AppliedScoringRules proposed)

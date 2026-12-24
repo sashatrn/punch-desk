@@ -5,7 +5,8 @@ using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
-internal sealed record IndividualScoringPreview(string Group, string Name, int? Place, string? Time, int? Before, int? After);
+internal sealed record IndividualScoringPreview(string Group, string Name, int? Place, string? Time, long? Before, long? After,
+    string? Status = null);
 internal sealed record TeamScoringPreview(string Category, string Club, int? BeforePlace, int? AfterPlace,
     long? Before, long? After, string Counted);
 
@@ -55,6 +56,26 @@ public partial class ScoringPreviewDialog : Window
 
     private static Dictionary<(string Category, string Club), TeamResult> TeamRows(ResultSnapshot snapshot) => TeamResults.Build(snapshot)
         .SelectMany(group => group.Teams.Select(team => ((group.Name, team.Name), team))).ToDictionary(row => row.Item1, row => row.team);
+
+    internal ScoringPreviewDialog(EventStore store, long eventId, ScoringRule rule)
+    {
+        InitializeComponent();
+        var (before, after) = store.CompareRogaineScoring(eventId, rule)
+            ?? throw new RegistrationException("Результати рогейну недоступні.");
+        var previous = before.Groups.SelectMany(group => group.Rows).ToDictionary(row => row.ResultId);
+        Individuals.ItemsSource = after.Groups.SelectMany(group => group.Rows.Select(row =>
+        {
+            var old = previous.GetValueOrDefault(row.ResultId);
+            var status = old?.Status == row.Status || old is null ? row.Status : $"{old.Status} → {row.Status}";
+            return new IndividualScoringPreview(group.Name, row.Name, row.Place, row.Time, old?.Net, row.Net, status);
+        })).ToArray();
+        TeamsTab.IsVisible = false;
+        Individuals.Columns.Single(column => Equals(column.ColumnKey, "status")).IsVisible = true;
+        if (after.IsTeamRogaine)
+            ResultsTab.Header = "Команди";
+        Summary.Text = after.Groups.Count == 0 ? "Результатів для перегляду ще немає." : $"Правило · {rule.Name}";
+        Warnings.IsVisible = false;
+    }
 
     private void ClosePreview(object? sender, RoutedEventArgs e) => Close();
 }

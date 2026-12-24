@@ -5,7 +5,7 @@ namespace PunchDesk.Data;
 internal enum ScoringRuleType { Individual, Team }
 
 internal sealed record ScoringRule(string Id, string Name, string Description, ScoringRuleType Type,
-    string Source, IndividualScoringRule? Individual = null, ClubScoringRule? Team = null)
+    string Source, IndividualScoringRule? Individual = null, ClubScoringRule? Team = null, RogaineRules? Rogaine = null)
 {
     public override string ToString() => Name;
 }

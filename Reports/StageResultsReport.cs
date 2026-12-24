@@ -13,6 +13,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
 
     internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status)
     {
+        internal long ResultId { get; init; }
         public long? Collected { get; init; }
         public long? Penalty { get; init; }
         public long? Net { get; init; }
@@ -49,7 +50,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         RogaineRules = snapshot.Competition.Rogaine is { } rules ? FormatRogaineRules(rules) : null
     };
 
-    private static StageResultsReport From(TeamRogaineSnapshot snapshot) => new StageResultsReport(
+    internal static StageResultsReport From(TeamRogaineSnapshot snapshot) => new StageResultsReport(
         snapshot.Competition.DisplayName,
         snapshot.Competition.DisplayDate,
         snapshot.Teams.Any(team => team.Members.Any(member => member.Readout?.Simulated == true)),
@@ -82,6 +83,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         result.Behind > TimeSpan.Zero ? $"+{FormatDuration(result.Behind)}" : null,
         result.Rogaine?.Overdue > TimeSpan.Zero ? "Понад ліміт" : StatusLabel(result.Status))
     {
+        ResultId = result.ParticipantId,
         Collected = result.Rogaine?.Collected,
         Penalty = result.Rogaine?.Penalty,
         Net = result.Rogaine?.Net
@@ -90,6 +92,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
     private static Row FormatTeamRow(TeamRogaineResult result, int? place) => new(
         place, $"№ {result.Team.Number} · {result.Team.Name}", "", null, FormatDuration(result.Elapsed), null, TeamStatusLabel(result))
     {
+        ResultId = result.Team.Id,
         Members = result.Team.Members.Select(member => member.Name).ToArray(),
         Collected = result.Score?.Collected ?? (result.Status == TeamRogaineStatus.OverTime ? result.CollectedPoints : null),
         Penalty = result.Score?.Penalty,

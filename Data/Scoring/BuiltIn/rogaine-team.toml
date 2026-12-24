@@ -1,0 +1,11 @@
+schema_version = 1
+id = "rogaine-team"
+name = "Командний рогейн"
+type = "team"
+format = "rogaine"
+description = "КП зараховується після відмітки всіх учасників. Фініш команди визначається за останнім учасником."
+
+[rogaine]
+limit_minutes = 60
+penalty_per_minute = 1
+max_overtime_minutes = 10

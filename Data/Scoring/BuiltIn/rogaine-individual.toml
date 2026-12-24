@@ -1,0 +1,11 @@
+schema_version = 1
+id = "rogaine-individual"
+name = "Індивідуальний рогейн"
+type = "individual"
+format = "rogaine"
+description = "Кожен взятий КП із дистанції зараховується один раз. Штраф нараховується за кожну розпочату хвилину понад ліміт."
+
+[rogaine]
+limit_minutes = 60
+penalty_per_minute = 1
+max_overtime_minutes = 10

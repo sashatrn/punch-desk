@@ -24,13 +24,18 @@ public partial class ScoringLibraryDialog : Window
     private readonly EventStore _store;
     private readonly long _eventId;
     private readonly AppliedScoringRules _selection;
+    private readonly (ScoringRuleType Type, RogaineRules Settings)? _rogaine;
 
-    internal ScoringLibraryDialog(EventStore store, long eventId, AppliedScoringRules selection)
+    internal ScoringLibraryDialog(EventStore store, long eventId, AppliedScoringRules selection,
+        (ScoringRuleType Type, RogaineRules Settings)? rogaine = null)
     {
         _store = store;
         _eventId = eventId;
         _selection = selection;
+        _rogaine = rogaine;
         InitializeComponent();
+        NewIndividualRule.IsVisible = NewTeamRule.IsVisible = !rogaine.HasValue;
+        NewRogaineRule.IsVisible = UseRule.IsVisible = rogaine.HasValue;
         Load();
     }
 
@@ -39,16 +44,19 @@ public partial class ScoringLibraryDialog : Window
     private void Load(string? selected = null)
     {
         selected ??= Selected?.Rule.Id;
-        var rows = _store.GetScoringLibrary().Select(entry => new ScoringLibraryRow(entry)).ToArray();
+        var rows = _store.GetScoringLibrary().Where(entry => FitsFormat(entry.Rule)).Select(entry => new ScoringLibraryRow(entry)).ToArray();
         Rules.ItemsSource = rows;
-        Rules.SelectedItem = rows.FirstOrDefault(row => row.Entry.Rule.Id == selected) ?? rows.FirstOrDefault();
+        Rules.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows, row => row.Entry.Rule.Id == selected));
         RefreshButtons();
     }
 
     private void SelectedRuleChanged(object? sender, SelectionChangedEventArgs e) => RefreshButtons();
 
     private void RefreshButtons() =>
-        OpenRule.IsEnabled = CopyRule.IsEnabled = CopyToml.IsEnabled = ExportRule.IsEnabled = Selected is not null;
+        OpenRule.IsEnabled = CopyRule.IsEnabled = CopyToml.IsEnabled = ExportRule.IsEnabled = UseRule.IsEnabled = Selected is not null;
+
+    private bool FitsFormat(ScoringRule rule) => _rogaine is { } context
+        ? rule.Rogaine is not null && rule.Type == context.Type : rule.Rogaine is null;
 
     private async void NewIndividual(object? sender, RoutedEventArgs e) => await Run(() =>
         Edit(ScoringToml.Copy(BuiltInScoringRules.Individual(ResultScoring.ThousandPoints)!, "Нові індивідуальні бали")));
@@ -60,6 +68,12 @@ public partial class ScoringLibraryDialog : Window
             type = "team"
             take = 4
             """));
+
+    private async void NewRogaine(object? sender, RoutedEventArgs e)
+    {
+        if (_rogaine is { } context)
+            await Run(() => Edit(ScoringToml.CreateRogaine("Мій рогейн", context.Type, context.Settings), codeFirst: true));
+    }
 
     private async void Open(object? sender, RoutedEventArgs e) => await Run(OpenSelected);
     private async void OpenSelectedRow(object? sender, TappedEventArgs e)
@@ -110,6 +124,8 @@ public partial class ScoringLibraryDialog : Window
     private Task ImportDraft(string source)
     {
         var parsed = ScoringToml.Parse(source);
+        if (!FitsFormat(parsed))
+            throw new RegistrationException("Це правило належить до іншого формату змагань.");
         if (_store.GetScoringLibrary().Any(entry => entry.Rule.Id == parsed.Id))
             source = ScoringToml.Copy(parsed, $"{parsed.Name} · копія");
         return Edit(source, codeFirst: true);
@@ -155,4 +171,10 @@ public partial class ScoringLibraryDialog : Window
     }
 
     private void CloseLibrary(object? sender, RoutedEventArgs e) => Close();
+
+    private void UseSelected(object? sender, RoutedEventArgs e)
+    {
+        if (Selected is { } entry && _rogaine.HasValue)
+            Close(entry.Rule);
+    }
 }

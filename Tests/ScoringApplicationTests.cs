@@ -39,6 +39,8 @@ public sealed class ScoringApplicationTests : IDisposable
         var reopened = new EventStore(DatabasePath);
         Assert.Equal(1000, StageResultsReport.Load(reopened, race)!.TeamGroups.Single().Teams.Single().Points);
         Assert.Throws<RegistrationException>(() => store.ApplyScoringRules(race, new AppliedScoringRules(null, team)));
+        reopened.SetResultScoring(race, ResultScoring.Military);
+        Assert.Equal(45, StageResultsReport.Load(reopened, race)!.TeamGroups.Single().Teams.Single().Points);
     }
 
     [Fact]
@@ -59,6 +61,31 @@ public sealed class ScoringApplicationTests : IDisposable
 
         store.ApplyScoringRules(race, new AppliedScoringRules(individual, next.Rule));
         Assert.Equal("Старша категорія", TeamResults.Build(store.GetResults(race)!).Single().Name);
+    }
+
+    [Fact]
+    public void ClubQuotaUsesScoresBeforePlacesAndSumsOnlyTheCountedAthletes()
+    {
+        var rule = ScoringToml.Parse("""
+            schema_version = 1
+            id = "four"
+            name = "Четвірка"
+            type = "team"
+            take = 4
+            """);
+        var competition = new Competition(1, "Тест", DateOnly.FromDateTime(Start.DateTime))
+        {
+            Rules = new AppliedScoringRules(BuiltInScoringRules.Individual(ResultScoring.ThousandPoints), rule)
+        };
+        var snapshot = new ResultSnapshot(competition, false,
+            [new ResultGroup("Ж21", [Result(1, 1, 1000), Result(2, 2, 650), Result(3, 3, 580)]),
+             new ResultGroup("Ч21", [Result(4, 1, 1000), Result(5, 2, 970), Result(6, 3, 810)])]);
+        var club = Assert.Single(Assert.Single(TeamResults.Build(snapshot)).Teams);
+        Assert.Equal(3780, club.Points);
+        Assert.Equal([1L, 4L, 5L, 6L], Assert.IsType<long[]>(club.CountedParticipantIds));
+
+        static IndividualResult Result(long id, int place, int points) => new($"Учасник {id}", "Компас", ReadoutStatus.Ok,
+            TimeSpan.FromMinutes(20), place, Points: points) { ParticipantId = id };
     }
 
     [Fact]

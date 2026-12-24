@@ -8,6 +8,7 @@ internal static class BuiltInScoringRules
         new() { [TeamScoring.SideBySide] = "side-by-side-team", [TeamScoring.Military] = "military-team" };
 
     private static readonly IReadOnlyDictionary<string, ScoringRule> Rules = IndividualIds.Values.Concat(TeamIds.Values)
+        .Concat(["rogaine-individual", "rogaine-team"])
         .ToDictionary(id => id, Load);
 
     internal static IEnumerable<ScoringRule> All => Rules.Values;
