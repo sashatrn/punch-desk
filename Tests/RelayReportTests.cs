@@ -47,6 +47,7 @@ public sealed partial class RelayTests
             Assert.Equal(row.Time ?? "-", Text(match.Cells[3]));
             Assert.Equal(row.Status, Text(match.Cells[4]));
             Assert.Equal(2, row.Legs!.Count);
+            Assert.All(row.Legs, leg => Assert.Equal("Коваль", leg.FamilyName));
         }
         Assert.Single(table.Rows.OfType<Row>(), row => Text(row.Cells[2]) == "Коваль 2 · Друга");
         using var resultsPdf = PdfReader.Open(new MemoryStream(ResultsPdf.Create(report)), PdfDocumentOpenMode.Import);
@@ -60,11 +61,14 @@ public sealed partial class RelayTests
         Assert.Null(changed.Place);
         Assert.Equal("1/2 зчиток", changed.Progress);
         Assert.Contains("Очікує зчитку", changed.Status);
+        Assert.All(changed.Legs!, leg => Assert.Null(leg.Time));
 
         store.SetReadoutDeleted(race, first.Legs[0].ReadoutId!.Value, false);
         Assert.True(await events.MoveNextAsync());
         live = JsonSerializer.Deserialize<StageResultsReport>(events.Current.Data, options)!;
-        Assert.Equal(1, Assert.Single(Assert.Single(live.Groups).Rows, row => row.Name.StartsWith("№ 1")).Place);
+        var restored = Assert.Single(Assert.Single(live.Groups).Rows, row => row.Name.StartsWith("№ 1"));
+        Assert.Equal(1, restored.Place);
+        Assert.All(restored.Legs!, leg => Assert.NotNull(leg.Time));
     }
 
     [Fact]

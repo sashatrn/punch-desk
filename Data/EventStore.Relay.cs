@@ -8,7 +8,10 @@ internal sealed record RelayGroup(long Id, string Name, TimeOnly? Start, IReadOn
     public int LegCount => CourseIds.Count;
 }
 
-internal sealed record RelayMember(int Leg, long ParticipantId, string Name);
+internal sealed record RelayMember(int Leg, long ParticipantId, string FamilyName, string GivenName)
+{
+    public string Name => $"{FamilyName} {GivenName}";
+}
 
 internal sealed record RelayTeam(long Id, int Number, string Name, long GroupId, string Group, IReadOnlyList<RelayMember> Members)
 {
@@ -146,7 +149,7 @@ public sealed partial class EventStore
     private static RelayTeam[] ReadRelayTeams(SqliteConnection connection, SqliteTransaction transaction, long eventId)
     {
         using var query = Command(connection, """
-            SELECT t.id, t.team_number, t.name, t.class_id, g.name, m.leg_number, m.participant_id, p.family_name || ' ' || p.given_name
+            SELECT t.id, t.team_number, t.name, t.class_id, g.name, m.leg_number, m.participant_id, p.family_name, p.given_name
             FROM relay_teams t JOIN race_classes g ON g.competition_id = t.competition_id AND g.id = t.class_id
             LEFT JOIN relay_members m ON m.competition_id = t.competition_id AND m.team_id = t.id
             LEFT JOIN participants p ON p.competition_id = m.competition_id AND p.id = m.participant_id
@@ -165,7 +168,7 @@ public sealed partial class EventStore
                 teams.Add(id, entry);
             }
             if (!reader.IsDBNull(5))
-                entry.Roster.Add(new RelayMember(reader.GetInt32(5), reader.GetInt64(6), reader.GetString(7)));
+                entry.Roster.Add(new RelayMember(reader.GetInt32(5), reader.GetInt64(6), reader.GetString(7), reader.GetString(8)));
         }
         return teams.Values.Select(entry => entry.Team).ToArray();
     }

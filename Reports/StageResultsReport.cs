@@ -22,7 +22,8 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         public string? Progress { get; init; }
     }
 
-    internal sealed record RelayLeg(int Number, string? Name, string? Course, string? Time, string? Total, string Status, bool IsIssue);
+    internal sealed record RelayLeg(int Number, string? Name, string? FamilyName, string? Course, string? Time, string? Total,
+        string Status, bool IsIssue);
 
     public IReadOnlyList<ResultsTab> Navigation { get; init; } = [];
     public ResultsLogos? Logos { get; init; }
@@ -62,7 +63,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
                 {
                     ResultId = result.Team.Id,
                     Progress = $"{result.ReadCount}/{result.Legs.Count} зчиток",
-                    Legs = result.Legs.Select(leg => new RelayLeg(leg.Number, leg.Member?.Name, leg.Course?.Name,
+                    Legs = result.Legs.Select(leg => new RelayLeg(leg.Number, leg.Member?.Name, leg.Member?.FamilyName, leg.Course?.Name,
                         FormatDuration(leg.Elapsed), FormatDuration(leg.Total), leg.Status, leg.IsIssue)).ToArray()
                 };
             }).ToArray();

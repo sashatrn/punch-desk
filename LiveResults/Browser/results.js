@@ -19,7 +19,6 @@ const eventsUrl = location.pathname.replace(/\/$/, "") + "/events";
 const clock = new Intl.DateTimeFormat("uk-UA", { timeStyle: "medium" });
 let lastSnapshot;
 let showTeams = true;
-const openRelayRosters = new Set();
 
 function makeCell(tag, value, className) {
   const cell = document.createElement(tag);
@@ -42,26 +41,30 @@ function buildTable(group, snapshot) {
   const table = document.createElement("table");
   table.setAttribute("aria-label", group.name);
   const header = table.createTHead().insertRow();
-  const headings = isRelay ? ["Місце", "Команда", "Склад і етапи"]
-    : isTeamRogaine ? ["Місце", "Команда", "Склад"] : ["Місце", "Учасник", "Клуб"];
+  const legCount = isRelay ? group.rows[0]?.legs.length ?? 0 : 0;
+  const headings = isRelay || isTeamRogaine ? ["Місце", "Команда", "Склад"] : ["Місце", "Учасник", "Клуб"];
   if (overall) headings.push(...stages, totalLabel);
   else if (rogaineRules) headings.push("Час", "Бали за КП", "Штраф", "Підсумок");
-  else if (isRelay) headings.push("Час");
+  else if (isRelay) headings.push(...Array.from({ length: legCount }, (_, index) => `Етап ${index + 1}`), "Час");
   else {
     headings.push("Час", "Відставання");
     if (showPoints) headings.push("Бали");
   }
   headings.push("Статус");
-  for (const label of headings) header.append(makeCell("th", label));
+  for (const [index, label] of headings.entries()) {
+    const legHeader = isRelay && index >= 3 && index < 3 + legCount;
+    header.append(makeCell("th", label, legHeader ? "numeric relay-leg" : ""));
+  }
 
   const body = table.createTBody();
   for (const result of group.rows) {
     const row = body.insertRow();
+    const roster = isRelay ? result.legs.map(leg => leg.familyName ?? "—").join(", ")
+      : isTeamRogaine ? result.members.join(", ") : result.club;
     row.append(
       makeCell("td", result.place, "numeric"),
       makeCell("td", result.name),
-      isRelay ? buildRelayRoster(result) : makeCell("td", (isTeamRogaine ? result.members.join(", ") : result.club) || "—",
-        isTeamRogaine ? "team-roster" : "")
+      makeCell("td", roster || "—", isRelay ? "relay-roster" : isTeamRogaine ? "team-roster" : "")
     );
     if (overall) {
       for (const stage of result.stageResults) {
@@ -73,6 +76,9 @@ function buildTable(group, snapshot) {
       row.append(makeCell("td", result.time, "numeric"), makeCell("td", result.collected, "numeric"),
         makeCell("td", result.penalty, "numeric"), makeCell("td", result.net, "numeric"));
     } else if (isRelay) {
+      for (const leg of result.legs) {
+        row.append(makeCell("td", leg.time, leg.isIssue ? "numeric relay-leg result-issue" : "numeric relay-leg"));
+      }
       row.append(makeCell("td", result.time, "numeric"));
     } else {
       row.append(makeCell("td", result.time, "numeric"), makeCell("td", result.behind, "numeric"));
@@ -84,29 +90,6 @@ function buildTable(group, snapshot) {
   wrap.append(table);
   section.append(heading, wrap);
   return section;
-}
-
-function buildRelayRoster(result) {
-  const cell = document.createElement("td");
-  const details = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.textContent = result.progress;
-  const legs = document.createElement("ol");
-  for (const leg of result.legs) {
-    const item = document.createElement("li");
-    item.textContent = [leg.name ?? "Учасника не призначено", leg.course, leg.time,
-      leg.total ? `разом ${leg.total}` : null, leg.status].filter(Boolean).join(" · ");
-    if (leg.isIssue) item.classList.add("result-issue");
-    legs.append(item);
-  }
-  details.open = openRelayRosters.has(result.name);
-  details.addEventListener("toggle", () => {
-    if (details.open) openRelayRosters.add(result.name);
-    else openRelayRosters.delete(result.name);
-  });
-  details.append(summary, legs);
-  cell.append(details);
-  return cell;
 }
 
 function renderNavigation(tabs) {
@@ -151,6 +134,7 @@ function render(snapshot) {
   const scrollTop = window.scrollY;
   const individualScroll = tableScrollPositions(groups);
   const teamScroll = tableScrollPositions(teamGroups);
+  document.body.classList.toggle("relay-view", Boolean(snapshot.isRelay));
   document.title = `${snapshot.title} · Живі результати`;
   document.getElementById("event-name").textContent = snapshot.title;
   setLogo(leftLogo, snapshot.logos?.left);
