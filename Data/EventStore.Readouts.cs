@@ -218,13 +218,18 @@ public sealed partial class EventStore
             : participantId.HasValue ? " AND r.participant_id = $participant" : "";
         return Read($"""
             SELECT r.id, r.chip, r.received_at, r.start_at, r.finish_at, r.participant_id,
-                   p.family_name || ' ' || p.given_name, g.name, sc.course_id,
+                   p.family_name || ' ' || p.given_name, g.name,
+                   CASE WHEN relay.competition_id IS NOT NULL THEN rl.course_id ELSE sc.course_id END,
                    (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id, r.chip_rented, r.is_deleted
             FROM card_readouts r
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
             LEFT JOIN rogaine_team_members m ON m.participant_id = p.id AND m.competition_id = p.competition_id
             LEFT JOIN rogaine_teams t ON t.id = m.team_id AND t.competition_id = m.competition_id
-            LEFT JOIN race_classes g ON g.id = COALESCE(t.class_id, p.class_id) AND g.competition_id = r.competition_id
+            LEFT JOIN relay_competitions relay ON relay.competition_id = r.competition_id
+            LEFT JOIN relay_members rm ON rm.participant_id = p.id AND rm.competition_id = p.competition_id
+            LEFT JOIN relay_teams rt ON rt.id = rm.team_id AND rt.competition_id = rm.competition_id
+            LEFT JOIN relay_legs rl ON rl.competition_id = rt.competition_id AND rl.class_id = rt.class_id AND rl.leg_number = rm.leg_number
+            LEFT JOIN race_classes g ON g.id = COALESCE(t.class_id, rt.class_id, p.class_id) AND g.competition_id = r.competition_id
             LEFT JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
             LEFT JOIN simulated_readouts s ON s.readout_id = r.id
             WHERE r.competition_id = $event AND r.stage_id = $stage{filter} AND ($includeDeleted OR r.is_deleted = 0)

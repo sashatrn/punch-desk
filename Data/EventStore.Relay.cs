@@ -96,7 +96,14 @@ public sealed partial class EventStore
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         EnsureActiveRelay(connection, transaction, eventId);
-        var stage = GetStageId(connection, transaction, eventId);
+        WriteRelayGroup(connection, transaction, eventId, GetStageId(connection, transaction, eventId), groupId, start, courses);
+        transaction.Commit();
+        NotifyResultsChanged(eventId);
+    }
+
+    private static void WriteRelayGroup(SqliteConnection connection, SqliteTransaction transaction, long eventId, long stage,
+        long groupId, TimeOnly? start, IReadOnlyList<long> courses)
+    {
         using var group = Command(connection, """
             INSERT INTO relay_groups(competition_id, class_id, start_second)
             SELECT $event, id, $start FROM race_classes WHERE competition_id = $event AND id = $class
@@ -127,8 +134,6 @@ public sealed partial class EventStore
             if (insert.ExecuteNonQuery() != 1)
                 throw new RegistrationException($"Виберіть дистанцію для етапу {index + 1}.");
         }
-        transaction.Commit();
-        NotifyResultsChanged(eventId);
     }
 
     internal IReadOnlyList<RelayTeam> GetRelayTeams(long eventId)

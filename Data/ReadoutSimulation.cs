@@ -3,10 +3,16 @@ using System.Globalization;
 namespace PunchDesk.Data;
 
 internal sealed record SimulationSample(int Chip, int[] Controls, bool UseUnregisteredChip = false, int? TimeLimitMinutes = null,
-    DateTimeOffset? SharedStart = null, int? TeamVariation = null)
+    DateTimeOffset? SharedStart = null, int? TeamVariation = null, (DateTimeOffset Start, DateTimeOffset Finish)? RelayWindow = null)
 {
     public CardReadoutInput CreateReadout(DateTimeOffset receivedAt, int sequence, RogaineRules? rogaine = null)
     {
+        if (RelayWindow is { } relay)
+        {
+            var intervals = (relay.Finish - relay.Start).Ticks / (Controls.Length + 1);
+            return new CardReadoutInput(Chip, receivedAt, null, relay.Finish,
+                Controls.Select((code, index) => new CardPunch(code, relay.Start.AddTicks(intervals * (index + 1)))).ToArray());
+        }
         if (rogaine is not null)
             return CreateRogaineReadout(receivedAt, sequence, rogaine.WithCourseLimit(TimeLimitMinutes));
 
@@ -66,6 +72,38 @@ internal static class ReadoutSimulation
 {
     private const int FirstUnregisteredChip = 8_900_001;
     private const int UnregisteredChipOdds = 40;
+
+    internal static Queue<SimulationSample> CreateRelaySamples(RelaySnapshot snapshot, IReadOnlyList<ParticipantRow> participants)
+    {
+        var chips = participants.ToDictionary(row => row.Id, row => EventStore.ParseChip(row.Chip));
+        var samples = new List<SimulationSample>();
+        for (var teamIndex = 0; teamIndex < snapshot.Teams.Count; teamIndex++)
+        {
+            var result = snapshot.Teams[teamIndex];
+            var start = result.Legs.FirstOrDefault()?.Start;
+            foreach (var leg in result.Legs)
+            {
+                if (start is not { } from || leg.Course is not { } course)
+                    break;
+                var duration = TimeSpan.FromSeconds(260 + 37 * course.GetControlCodes().Length + 13 * (teamIndex % 7));
+                if (course.TimeLimitMinutes is int limit && duration > TimeSpan.FromMinutes(limit))
+                    duration = TimeSpan.FromMinutes(limit);
+                var finish = from + duration;
+                if (leg.Member is { } member && chips.GetValueOrDefault(member.ParticipantId) is int chip)
+                {
+                    var controls = course.GetControlCodes();
+                    if (teamIndex % 4 == 2 && leg.Number == 2)
+                        controls = controls.Skip(1).ToArray();
+                    samples.Add(new SimulationSample(chip, controls, RelayWindow: (from, finish)));
+                }
+                start = finish;
+            }
+        }
+        if (samples.Count == 0)
+            throw new RegistrationException("Для симуляції задайте старт групи й прив’яжіть чип учаснику естафети.");
+        samples.Reverse();
+        return new Queue<SimulationSample>(samples);
+    }
 
     internal static Queue<SimulationSample> CreateTeamSamples(IReadOnlyList<RogaineTeam> teams, IReadOnlyList<RaceClass> groups,
         IReadOnlyList<Course> courses, IReadOnlyList<ParticipantRow> participants, DateTimeOffset sharedStart)

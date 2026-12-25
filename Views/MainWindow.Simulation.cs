@@ -73,9 +73,13 @@ public partial class MainWindow
         Run(() =>
         {
             var entrants = _participants.Where(participant => !_excludedFromStage.Contains(participant.Id)).ToArray();
-            var pending = competition.IsTeamRogaine
-                ? CreateTeamSimulationSamples(competition, entrants)
-                : ReadoutSimulation.CreateSamples(_courses, _classes, entrants, Random.Shared);
+            var pending = competition switch
+            {
+                { IsTeamRogaine: true } => CreateTeamSimulationSamples(competition, entrants),
+                { IsRelay: true } => ReadoutSimulation.CreateRelaySamples(_store.GetRelaySnapshot(competition.Id)
+                    ?? throw new RegistrationException("Естафета вже недоступна."), entrants),
+                _ => ReadoutSimulation.CreateSamples(_courses, _classes, entrants, Random.Shared)
+            };
             var total = pending.Count;
             var first = pending.Dequeue();
             var (runId, readoutId) = _store.StartReadoutSimulation(competition.Id,

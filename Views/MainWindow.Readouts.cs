@@ -14,6 +14,7 @@ public partial class MainWindow
     private GridLength _journalReadoutWidth = new(3, GridUnitType.Star);
     private IReadOnlyList<CardReadout> _readouts = [];
     private bool _refreshingJournalSelection;
+    private readonly Dictionary<long, (RelayResult Result, RelayLegResult Leg)> _relayJournal = [];
 
     private void SetParticipantReadoutPanelVisible(bool visible) =>
         SetReadoutPanelVisible(ParticipantReadoutLayout, ParticipantReadoutPanel, visible, ref _participantReadoutWidth);
@@ -39,6 +40,7 @@ public partial class MainWindow
     private void ResetReadouts(bool hasReadouts = false, bool hasSimulatedReadouts = false)
     {
         _readouts = [];
+        _relayJournal.Clear();
         ClearTeamJournal();
         _simulationReadoutAvailability = (hasReadouts, hasSimulatedReadouts);
         EndReadoutSimulation();
@@ -56,6 +58,12 @@ public partial class MainWindow
         _simulationReadoutAvailability = (_readouts.Count > 0, _readouts.Any(readout => readout.SimulationRunId.HasValue));
         if (ReadoutsPage.IsVisible)
         {
+            _relayJournal.Clear();
+            if (_event?.IsRelay == true && _store.GetRelaySnapshot(eventId) is { } snapshot)
+                foreach (var result in snapshot.Teams)
+                    foreach (var leg in result.Legs)
+                        if (leg.Member is { } member)
+                            _relayJournal.Add(member.ParticipantId, (result, leg));
             RefreshTeamJournal(eventId);
             ApplyReadoutFilters(select);
         }
@@ -73,8 +81,8 @@ public partial class MainWindow
             .Where(readout => showDeleted || !readout.IsDeleted)
             .Where(readout => !onlyUnlinked || readout.ParticipantId is null)
             .Select(readout => new ReadoutListRow(readout,
-                _event?.IsTeamRogaine != true && readout.CourseId is long id ? timeCutoffs.GetValueOrDefault(id) : null,
-                FindJournalTeam(readout)))
+                _event?.HasTeams != true && readout.CourseId is long id ? timeCutoffs.GetValueOrDefault(id) : null,
+                FindJournalTeam(readout), RelayProgressLabel(readout)))
             .Where(row => MatchesParticipantSearch(terms, row.Readout.ParticipantName, chip: row.ChipLabel))
             .ToArray();
 
@@ -118,6 +126,11 @@ public partial class MainWindow
 
     private void UpdateJournalDetails(ReadoutListRow? row)
     {
+        var relay = row?.Readout.ParticipantId is long memberId && _relayJournal.TryGetValue(memberId, out var value)
+            ? value.Result : null;
+        RelayJournalStatus.IsVisible = relay is not null;
+        RelayJournalStatus.Text = relay is null ? null : $"№ {relay.Team.Number} · {relay.Team.Name} · {relay.ReadCount}/{relay.Legs.Count}\n{relay.Status}\n" +
+            string.Join("\n", relay.Legs.Select(leg => $"{leg.Number}. {leg.Member?.Name ?? "—"} · {leg.Status}"));
         if (row is null)
         {
             ShowEmptyJournalDetails();
@@ -147,6 +160,10 @@ public partial class MainWindow
                 : $"Чип {row.Readout.Chip} не зареєстровано.";
         }
     }
+
+    private string? RelayProgressLabel(CardReadout readout) =>
+        readout.ParticipantId is long id && _relayJournal.TryGetValue(id, out var entry)
+            ? $"№ {entry.Result.Team.Number} · етап {entry.Leg.Number} · {entry.Result.ReadCount}/{entry.Result.Legs.Count}" : null;
 
     private async void MoveSelectedReadoutToStage(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
     {
@@ -263,7 +280,7 @@ public partial class MainWindow
             if (classes.Count == 0)
                 throw new RegistrationException("Щоб створити учасника, спочатку додайте групу.");
 
-            var dialog = new ParticipantDialog(_store, competition.Id, classes, readout, competition.IsTeamRogaine);
+            var dialog = new ParticipantDialog(_store, competition.Id, classes, readout, competition.HasTeams);
             if (await dialog.ShowDialog<bool>(this) && _event?.Id == competition.Id)
                 RefreshLinkedReadout(competition.Id, readout.Id);
         });
@@ -346,6 +363,8 @@ public partial class MainWindow
         {
             var punches = _store.GetReadoutPunches(competition.Id, readout.Id);
             var course = _courses.FirstOrDefault(course => course.Id == readout.CourseId);
+            if (competition.IsRelay)
+                readout = _store.WithRelayStart(competition.Id, readout);
             var points = competition.Rogaine is null ? null : _store.GetRogainePoints(competition.Id);
             details.ShowReadout(readout, punches, course, competition.Rogaine, points, teamMode: competition.IsTeamRogaine);
         }
@@ -359,7 +378,8 @@ public partial class MainWindow
     private static string ParticipantName(ParticipantRow participant) => $"{participant.FamilyName} {participant.GivenName}";
 }
 
-internal sealed class ReadoutListRow(CardReadout readout, TimeSpan? timeCutoff = null, TeamJournalProgress? team = null)
+internal sealed class ReadoutListRow(CardReadout readout, TimeSpan? timeCutoff = null, TeamJournalProgress? team = null,
+    string? relayProgress = null)
 {
     public CardReadout Readout { get; } = readout;
     public string ReceivedLabel => Readout.ReceivedAt.ToLocalTime().ToString("dd.MM HH:mm:ss", CultureInfo.InvariantCulture);
@@ -367,7 +387,7 @@ internal sealed class ReadoutListRow(CardReadout readout, TimeSpan? timeCutoff =
     public string SourceLabel => Readout.SimulationRunId.HasValue ? "Тестове" : "Реальне";
     public string ParticipantLabel => Readout.ParticipantName ?? "Без учасника";
     public TeamJournalProgress? Team { get; } = team;
-    public string? TeamProgressLabel => Team?.Label;
+    public string? TeamProgressLabel => Team?.Label ?? relayProgress;
     public string? DisqualificationLabel => Readout is { ParticipantId: not null, CourseId: not null }
         && Readout.Finish - Readout.Start > timeCutoff
         ? StageResultsReport.StatusLabel(ReadoutStatus.Disqualified) : null;

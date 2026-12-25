@@ -310,9 +310,29 @@ public sealed partial class EventStore
         {
             var courses = TestCompetitionData.Courses.ToDictionary(course => course.Name,
                 course => InsertCourse(connection, eventId, course.Name, ParseControls(course.Controls), transaction, codesOnly: true));
-            foreach (var group in TestCompetitionData.Groups)
-                InsertClass(connection, eventId, group.Name, courses[group.Course], transaction);
-            SaveParticipants(connection, transaction, eventId, TestCompetitionData.CreateParticipants(), update: false);
+            var groups = TestCompetitionData.Groups.ToDictionary(group => group.Name,
+                group => InsertClass(connection, eventId, group.Name, courses[group.Course], transaction));
+            var participants = TestCompetitionData.CreateParticipants();
+            var ids = SaveParticipants(connection, transaction, eventId, participants, update: false);
+            if (format == CompetitionFormat.Relay)
+            {
+                var stageId = GetStageId(connection, transaction, eventId);
+                var relayCourses = courses.Values.ToArray();
+                var number = 1;
+                foreach (var (groupName, groupId) in groups)
+                {
+                    WriteRelayGroup(connection, transaction, eventId, stageId, groupId, new TimeOnly(10, 0), relayCourses);
+                    var members = participants.Select((row, index) => (row.ClassName, Id: ids[index]))
+                        .Where(row => row.ClassName == groupName).Select(row => row.Id);
+                    foreach (var roster in members.Chunk(relayCourses.Length))
+                    {
+                        var teamId = WriteRelayTeam(connection, transaction, eventId, null, number, $"Команда {number}", groupId);
+                        for (var index = 0; index < roster.Length; index++)
+                            InsertRelayMember(connection, transaction, eventId, teamId, groupId, index + 1, roster[index]);
+                        number++;
+                    }
+                }
+            }
         }
 
         transaction.Commit();

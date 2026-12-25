@@ -420,18 +420,23 @@
                             AutomationProperties.Name="Змінити ширину деталей журналу" />
               <Border Grid.Column="2" x:Name="JournalReadoutPanel" Classes="panel" Padding="12">
                 <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="10">
-                  <Grid x:Name="TeamJournalBar" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="False">
-                    <ComboBox x:Name="TeamJournalPicker" Classes="form-control" HorizontalAlignment="Stretch"
-                              AutomationProperties.Name="Команда в журналі" SelectionChanged="TeamJournalSelectionChanged">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="views:TeamJournalProgress">
-                          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                        </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <ToggleButton x:Name="TeamJournalToggle" Grid.Column="1" IsChecked="True" Content="Команда"
-                                  IsCheckedChanged="TeamJournalModeChanged" AutomationProperties.Name="Показувати деталі команди" />
-                  </Grid>
+                  <StackPanel Spacing="6">
+                    <Grid x:Name="TeamJournalBar" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="False">
+                      <ComboBox x:Name="TeamJournalPicker" Classes="form-control" HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Команда в журналі" SelectionChanged="TeamJournalSelectionChanged">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="views:TeamJournalProgress">
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <ToggleButton x:Name="TeamJournalToggle" Grid.Column="1" IsChecked="True" Content="Команда"
+                                    IsCheckedChanged="TeamJournalModeChanged" AutomationProperties.Name="Показувати деталі команди" />
+                    </Grid>
+                    <ScrollViewer MaxHeight="132" IsVisible="{Binding #RelayJournalStatus.IsVisible}">
+                      <TextBlock x:Name="RelayJournalStatus" TextWrapping="Wrap" IsVisible="False" />
+                    </ScrollViewer>
+                  </StackPanel>
                   <Grid Grid.Row="1">
                     <views:ReadoutDetails x:Name="JournalReadoutDetails" />
                     <views:TeamRogaineDetails x:Name="JournalTeamDetails" IsVisible="False" />

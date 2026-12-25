@@ -146,6 +146,8 @@ public partial class MainWindow
     private ReceiptPrintout RenderReadoutReceipt(EventStore store, Competition competition, CardReadout readout, IReadOnlyList<Course> courses,
         bool includeStandings)
     {
+        if (competition.IsRelay)
+            readout = store.WithRelayStart(competition.Id, readout);
         var course = courses.FirstOrDefault(course => course.Id == readout.CourseId);
         var punches = store.GetReadoutPunches(competition.Id, readout.Id);
         var receipt = SplitReceipt.From(competition, readout, course, punches, store.GetReceiptControlPoints(competition.Id));
