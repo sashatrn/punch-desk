@@ -5,7 +5,7 @@
   <Grid Margin="20" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="10">
     <TextBlock x:Name="Heading" Classes="heading" />
     <TabControl x:Name="EditorTabs" Grid.Row="1" SelectionChanged="TabChanged">
-      <TabItem Header="Поля">
+      <TabItem Header="Поля" FontSize="14">
         <ScrollViewer>
           <StackPanel Spacing="8" Margin="8">
             <TextBlock Text="Назва" />
@@ -40,7 +40,7 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="Код">
+      <TabItem Header="Код" FontSize="14">
         <Grid RowDefinitions="*,Auto" RowSpacing="4">
           <TextBox x:Name="Code" AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap"
                    FontFamily="monospace" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
