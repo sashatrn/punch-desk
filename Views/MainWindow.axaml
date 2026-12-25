@@ -617,7 +617,7 @@
                         </DataTemplate>
                       </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn ColumnKey="relay-team-numbers" Header="№ команди" SortMemberPath="FirstTeamNumber"
+                    <DataGridTemplateColumn ColumnKey="relay-team-numbers" Header="№ команд" SortMemberPath="FirstTeamNumber"
                                             Width="1.2*" MinWidth="130" IsVisible="False">
                       <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="views:CourseListRow">

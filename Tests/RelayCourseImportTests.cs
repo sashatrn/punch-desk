@@ -147,7 +147,7 @@ public sealed partial class RelayTests
             var teams = grid.Columns.Single(column => Equals(column.ColumnKey, "relay-team-numbers"));
             Assert.True(teams.IsVisible);
             Assert.Equal(groups.DisplayIndex + 1, teams.DisplayIndex);
-            Assert.Equal("№ команди", teams.Header);
+            Assert.Equal("№ команд", teams.Header);
             var rows = grid.ItemsSource!.Cast<CourseListRow>().ToDictionary(row => row.Course.Name);
             Assert.Equal("Відкрита, Юніори", rows["Основна"].Groups);
             Assert.Equal("Відкрита, Юніори", rows["Варіант"].Groups);
