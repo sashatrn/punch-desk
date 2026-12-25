@@ -38,7 +38,7 @@ internal static class RelayResults
                 (_, null, _, _, _) => ("Дистанцію не призначено", true),
                 (_, _, null, _, _) => ("Очікує зчитку", false),
                 (_, _, _, null, _) => ("Бракує фінішу", true),
-                _ when errors.Length > 0 => ($"Помилки КП: {string.Join(", ", errors)}", true),
+                _ when errors.Length > 0 => ($"Помилки КП · {string.Join(", ", errors)}", true),
                 (_, _, _, _, null) when groupStart is null => ("Спільний старт не задано", false),
                 (_, _, _, _, null) => ("Очікує передачу естафети", false),
                 _ when assessment.Status == ReadoutStatus.InvalidTime => ("Фініш має бути після старту етапу", true),

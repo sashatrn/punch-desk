@@ -72,6 +72,7 @@ public sealed partial class EventStore
             DELETE FROM rogaine_teams WHERE competition_id = $event;
             DELETE FROM relay_teams WHERE competition_id = $event;
             UPDATE team_rogaine_settings SET start_second = NULL WHERE competition_id = $event;
+            UPDATE relay_groups SET start_second = NULL WHERE competition_id = $event;
             DELETE FROM participants WHERE competition_id = $event;
             """, ("$event", eventId));
         delete.Transaction = transaction;

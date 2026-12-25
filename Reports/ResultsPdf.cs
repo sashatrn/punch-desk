@@ -19,7 +19,8 @@ internal static class ResultsPdf
     // See LiveResults/Browser/iof-reports.LICENSE.
     internal static Document CreateDocument(StageResultsReport report, PdfAppearance? appearance = null)
     {
-        var subtitleText = report.IsTeamRogaine ? "Результати командного рогейну" : "Індивідуальні результати";
+        var subtitleText = report.IsRelay ? "Результати естафети"
+            : report.IsTeamRogaine ? "Результати командного рогейну" : "Індивідуальні результати";
         var document = ReportPdf.CreateDocument(report.Title, subtitleText);
         var section = document.Sections[0];
 
@@ -131,7 +132,7 @@ internal static class ResultsPdf
     {
         var isRogaine = report.RogaineRules is not null;
         var showPoints = report.ShowPoints;
-        var isTeam = report.IsTeamRogaine;
+        var isTeam = report.IsTeamRogaine || report.IsRelay;
         var table = section.AddTable();
         table.Rows.LeftIndent = Unit.Zero;
         table.LeftPadding = table.RightPadding = Unit.FromMillimeter(1);
@@ -140,8 +141,9 @@ internal static class ResultsPdf
         var headers = new List<string>(8);
 
         AddColumn("Місце", 12, ParagraphAlignment.Center);
-        AddColumn(isTeam ? "Команда" : "Учасник", isTeam ? 30 : isRogaine ? 40 : showPoints ? 42 : 48);
-        AddColumn(isTeam ? "Склад" : "Клуб", isTeam ? 44 : isRogaine ? 24 : showPoints ? 35 : 40);
+        AddColumn(isTeam ? "Команда" : "Учасник", report.IsRelay ? 35 : isTeam ? 30 : isRogaine ? 40 : showPoints ? 42 : 48);
+        AddColumn(report.IsRelay ? "Склад і етапи" : isTeam ? "Склад" : "Клуб",
+            report.IsRelay ? 77 : isTeam ? 44 : isRogaine ? 24 : showPoints ? 35 : 40);
         AddColumn("Час", isTeam ? 18 : 21, ParagraphAlignment.Right);
         if (isRogaine)
         {
@@ -149,13 +151,13 @@ internal static class ResultsPdf
             AddColumn("Штраф", 14, ParagraphAlignment.Center);
             AddColumn("Підсумок", 16, ParagraphAlignment.Center);
         }
-        else
+        else if (!report.IsRelay)
         {
             AddColumn("Відст.", 22, ParagraphAlignment.Right);
             if (showPoints)
                 AddColumn("Бали", 11, ParagraphAlignment.Center);
         }
-        AddColumn("Статус", isTeam ? 30 : 37);
+        AddColumn("Статус", report.IsRelay ? 38 : isTeam ? 30 : 37);
 
         var groupHeading = table.AddRow();
         groupHeading.HeadingFormat = true;
@@ -181,6 +183,16 @@ internal static class ResultsPdf
 
         foreach (var result in group.Rows)
         {
+            if (result.Legs is { } legs)
+            {
+                var row = AddResultRow([result.Place?.ToString(CultureInfo.InvariantCulture), result.Name, result.Progress, result.Time, result.Status]);
+                row.Format.Font.Bold = true;
+                row.KeepWith = legs.Count > 0 ? 1 : 0;
+                foreach (var leg in legs)
+                    AddResultRow([" ", $"Етап {leg.Number}", $"{leg.Name ?? "—"} · {leg.Course ?? "—"}", leg.Time,
+                        $"{leg.Status} · Разом {leg.Total ?? "—"}"], "—");
+                continue;
+            }
             var rosterParts = result.Members?.Chunk(MembersPerRow).ToArray() ?? [];
             var values = new List<string?>
             {
@@ -207,7 +219,7 @@ internal static class ResultsPdf
                 AddResultRow(["", $"{result.Name} (продовження)", string.Join(", ", members), "", "", "", "", ""], "");
         }
 
-        void AddResultRow(IReadOnlyList<string?> values, string emptyText = EmptyCell)
+        Row AddResultRow(IReadOnlyList<string?> values, string emptyText = EmptyCell)
         {
             var row = table.AddRow();
             row.TopPadding = row.BottomPadding = Unit.FromMillimeter(0.5);
@@ -218,6 +230,7 @@ internal static class ResultsPdf
                 AddWrappedText(row.Cells[index].AddParagraph(), string.IsNullOrEmpty(value) ? emptyText : value,
                     available, measure, rowFont);
             }
+            return row;
         }
 
         void AddColumn(string label, double width, ParagraphAlignment alignment = ParagraphAlignment.Left)

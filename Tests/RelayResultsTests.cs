@@ -53,6 +53,7 @@ public sealed partial class RelayTests
         Assert.Equal(first.Legs[1].Finish - first.Legs[0].Start, first.Elapsed);
         Assert.Null(store.GetReadouts(race).Single(row => row.Chip == 8_000_002).Start);
         Assert.Equal("Друга", first.Legs[1].Course!.Name);
+        Assert.True(Assert.Single(store.GetCourseImportTargets(race), item => item.Course.Name == "Друга").HasReadouts);
         Assert.Null(snapshot.Teams[2].Elapsed);
         Assert.Contains("40", snapshot.Teams[2].Status);
 

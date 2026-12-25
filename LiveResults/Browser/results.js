@@ -19,6 +19,7 @@ const eventsUrl = location.pathname.replace(/\/$/, "") + "/events";
 const clock = new Intl.DateTimeFormat("uk-UA", { timeStyle: "medium" });
 let lastSnapshot;
 let showTeams = true;
+const openRelayRosters = new Set();
 
 function makeCell(tag, value, className) {
   const cell = document.createElement(tag);
@@ -29,7 +30,7 @@ function makeCell(tag, value, className) {
 }
 
 function buildTable(group, snapshot) {
-  const { showPoints, stages, totalLabel, rogaineRules } = snapshot;
+  const { showPoints, stages, totalLabel, rogaineRules, isRelay, isTeamRogaine } = snapshot;
   const overall = Boolean(stages);
   const section = document.createElement("section");
   section.className = "class-block";
@@ -41,9 +42,11 @@ function buildTable(group, snapshot) {
   const table = document.createElement("table");
   table.setAttribute("aria-label", group.name);
   const header = table.createTHead().insertRow();
-  const headings = snapshot.isTeamRogaine ? ["Місце", "Команда", "Склад"] : ["Місце", "Учасник", "Клуб"];
+  const headings = isRelay ? ["Місце", "Команда", "Склад і етапи"]
+    : isTeamRogaine ? ["Місце", "Команда", "Склад"] : ["Місце", "Учасник", "Клуб"];
   if (overall) headings.push(...stages, totalLabel);
   else if (rogaineRules) headings.push("Час", "Бали за КП", "Штраф", "Підсумок");
+  else if (isRelay) headings.push("Час");
   else {
     headings.push("Час", "Відставання");
     if (showPoints) headings.push("Бали");
@@ -57,8 +60,8 @@ function buildTable(group, snapshot) {
     row.append(
       makeCell("td", result.place, "numeric"),
       makeCell("td", result.name),
-      makeCell("td", (snapshot.isTeamRogaine ? result.members.join(", ") : result.club) || "—",
-        snapshot.isTeamRogaine ? "team-roster" : "")
+      isRelay ? buildRelayRoster(result) : makeCell("td", (isTeamRogaine ? result.members.join(", ") : result.club) || "—",
+        isTeamRogaine ? "team-roster" : "")
     );
     if (overall) {
       for (const stage of result.stageResults) {
@@ -69,6 +72,8 @@ function buildTable(group, snapshot) {
     } else if (rogaineRules) {
       row.append(makeCell("td", result.time, "numeric"), makeCell("td", result.collected, "numeric"),
         makeCell("td", result.penalty, "numeric"), makeCell("td", result.net, "numeric"));
+    } else if (isRelay) {
+      row.append(makeCell("td", result.time, "numeric"));
     } else {
       row.append(makeCell("td", result.time, "numeric"), makeCell("td", result.behind, "numeric"));
       if (showPoints) row.append(makeCell("td", result.points, "numeric"));
@@ -79,6 +84,29 @@ function buildTable(group, snapshot) {
   wrap.append(table);
   section.append(heading, wrap);
   return section;
+}
+
+function buildRelayRoster(result) {
+  const cell = document.createElement("td");
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = result.progress;
+  const legs = document.createElement("ol");
+  for (const leg of result.legs) {
+    const item = document.createElement("li");
+    item.textContent = [leg.name ?? "Учасника не призначено", leg.course, leg.time,
+      leg.total ? `разом ${leg.total}` : null, leg.status].filter(Boolean).join(" · ");
+    if (leg.isIssue) item.classList.add("result-issue");
+    legs.append(item);
+  }
+  details.open = openRelayRosters.has(result.name);
+  details.addEventListener("toggle", () => {
+    if (details.open) openRelayRosters.add(result.name);
+    else openRelayRosters.delete(result.name);
+  });
+  details.append(summary, legs);
+  cell.append(details);
+  return cell;
 }
 
 function renderNavigation(tabs) {

@@ -34,7 +34,7 @@ public partial class MainWindow
 
         var preview = _store.GetParticipantListRemoval(competition.Id);
         var archived = preview.ArchivedCount > 0 ? $" З них в архіві — {preview.ArchivedCount}." : "";
-        var teamConsequences = competition.IsTeamRogaine ? " Команди й спільний старт також буде видалено." : "";
+        var teamConsequences = competition.HasTeams ? " Команди й спільні стартові часи також буде видалено." : "";
         var confirmation = new ReadoutConfirmationDialog("Видалити всіх учасників",
             $"Назавжди видалити всіх учасників змагання? Усього — {preview.Count}.{archived}\n\n"
             + $"Чипи звільняться, а призначені стартові часи буде видалено.{teamConsequences}\n"

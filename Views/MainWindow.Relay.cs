@@ -1,7 +1,9 @@
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
@@ -21,6 +23,43 @@ public partial class MainWindow
 
     private void RelayTeamSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         EditRelayTeamButton.IsEnabled = DeleteRelayTeamButton.IsEnabled = RelayTeamsGrid.SelectedItem is RelayTeam;
+
+    private async void ExportRelayStart(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { IsRelay: true } competition)
+            return;
+        var store = _store;
+        if (store.GetRelayTeams(competition.Id).Count == 0)
+            throw new RegistrationException("Додайте хоча б одну команду до стартового протоколу.");
+        using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Зберегти стартовий протокол естафети",
+            SuggestedFileName = $"Стартовий протокол естафети {StageDateFileLabel(competition)}.pdf",
+            DefaultExtension = "pdf",
+            FileTypeChoices = [new FilePickerFileType("PDF") { Patterns = ["*.pdf"], MimeTypes = ["application/pdf"] }],
+            ShowOverwritePrompt = true
+        });
+        if (file is null || _event?.Id != competition.Id)
+            return;
+        try
+        {
+            var pdf = await Task.Run(() =>
+            {
+                var snapshot = store.GetRelaySnapshot(competition.Id)
+                    ?? throw new RegistrationException("Естафета вже недоступна.");
+                var chips = store.GetParticipants(competition.Id).ToDictionary(row => row.Id, row => row.Chip);
+                return RelayStartPdf.Create(snapshot, chips, store.GetPdfAppearance(competition.Id));
+            });
+            await using var output = await file.OpenWriteAsync();
+            if (output.CanSeek)
+                output.SetLength(0);
+            await output.WriteAsync(pdf);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowError($"Не вдалося зберегти PDF. {error.Message}");
+        }
+    });
 
     private async void ConfigureRelayGroup(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
     {
@@ -52,7 +91,8 @@ public partial class MainWindow
                 selectors.Select(picker => _courses[picker.SelectedIndex].Id).ToArray());
             return 0;
         });
-        editor.Fields.Children.AddRange([groupPicker, start, legs, new WrapPanel { ItemSpacing = 8, Children = { add, remove } }]);
+        editor.Fields.Children.AddRange([RelayEditorDialog.Field("Група", groupPicker), RelayEditorDialog.Field("Спільний старт", start),
+            legs, new WrapPanel { ItemSpacing = 8, Children = { add, remove } }]);
         groupPicker.SelectionChanged += (_, _) =>
         {
             var group = groups[groupPicker.SelectedIndex];
@@ -80,7 +120,7 @@ public partial class MainWindow
             var picker = RelayEditorDialog.Picker(courseNames, label);
             picker.SelectedIndex = Array.FindIndex(_courses.ToArray(), course => course.Id == courseId);
             selectors.Add(picker);
-            legs.Children.Add(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label }, picker } });
+            legs.Children.Add(RelayEditorDialog.Field(label, picker));
             remove.IsEnabled = selectors.Count > 2;
         }
     });
@@ -124,7 +164,8 @@ public partial class MainWindow
                 .Where(entry => entry.Choice > 0).ToDictionary(entry => entry.Leg, entry => eligible[entry.Choice - 1].Id);
             return _store.SaveRelayTeam(competition.Id, team?.Id, bib, name.Text ?? "", groups[groupPicker.SelectedIndex].Id, members);
         });
-        editor.Fields.Children.AddRange([number, name, groupPicker, roster]);
+        editor.Fields.Children.AddRange([RelayEditorDialog.Field("№ команди", number), RelayEditorDialog.Field("Назва команди", name),
+            RelayEditorDialog.Field("Група", groupPicker), roster]);
         groupPicker.SelectionChanged += (_, _) =>
         {
             var group = groups[groupPicker.SelectedIndex];
@@ -140,7 +181,7 @@ public partial class MainWindow
                 var previous = team?.Members.FirstOrDefault(member => member.Leg == leg)?.ParticipantId;
                 picker.SelectedIndex = Array.FindIndex(eligible, row => row.Id == previous) + 1;
                 selectors.Add(picker);
-                roster.Children.Add(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label }, picker } });
+                roster.Children.Add(RelayEditorDialog.Field(label, picker));
             }
         };
         groupPicker.SelectedIndex = team is null ? 0 : Array.FindIndex(groups, group => group.Id == team.GroupId);

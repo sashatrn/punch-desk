@@ -18,7 +18,11 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         public long? Penalty { get; init; }
         public long? Net { get; init; }
         public IReadOnlyList<string>? Members { get; init; }
+        public IReadOnlyList<RelayLeg>? Legs { get; init; }
+        public string? Progress { get; init; }
     }
+
+    internal sealed record RelayLeg(int Number, string? Name, string? Course, string? Time, string? Total, string Status, bool IsIssue);
 
     public IReadOnlyList<ResultsTab> Navigation { get; init; } = [];
     public ResultsLogos? Logos { get; init; }
@@ -27,10 +31,42 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
     public string? RogaineRules { get; init; }
     public string? ScoringError { get; init; }
     public bool IsTeamRogaine { get; init; }
+    public bool IsRelay { get; init; }
 
     internal static StageResultsReport? Load(EventStore store, long eventId) =>
         store.GetResults(eventId) is { } individual ? From(individual) :
-        store.GetTeamRogaineSnapshot(eventId) is { } teams ? From(teams) : null;
+        store.GetTeamRogaineSnapshot(eventId) is { } teams ? From(teams) :
+        store.GetRelaySnapshot(eventId) is { } relay ? From(relay) : null;
+
+    internal static StageResultsReport From(RelaySnapshot snapshot) => new StageResultsReport(
+        snapshot.Competition.DisplayName, snapshot.Competition.DisplayDate, snapshot.Simulated, false,
+        snapshot.Teams.GroupBy(result => result.Team.GroupId)
+            .OrderBy(group => group.First().Team.Group, StringComparer.CurrentCultureIgnoreCase)
+            .Select(group => new Group(group.First().Team.Group, RankRelayGroup(group))).ToArray()) { IsRelay = true };
+
+    private static Row[] RankRelayGroup(IEnumerable<RelayResult> results)
+    {
+        var place = 0;
+        long? previous = null;
+        return results.Select(result => (Result: result, Seconds: result.Elapsed is { } time ? IndividualResults.RoundSeconds(time) : (long?)null))
+            .OrderBy(entry => entry.Seconds is null).ThenBy(entry => entry.Seconds)
+            .ThenByDescending(entry => entry.Result.ReadCount).ThenBy(entry => entry.Result.Team.Number)
+            .Select((entry, index) =>
+            {
+                var result = entry.Result;
+                if (entry.Seconds is not null && entry.Seconds != previous)
+                    place = index + 1;
+                previous = entry.Seconds;
+                return new Row(entry.Seconds is null ? null : place, $"№ {result.Team.Number} · {result.Team.Name}", "", null,
+                    FormatDuration(result.Elapsed), null, result.Status)
+                {
+                    ResultId = result.Team.Id,
+                    Progress = $"{result.ReadCount}/{result.Legs.Count} зчиток",
+                    Legs = result.Legs.Select(leg => new RelayLeg(leg.Number, leg.Member?.Name, leg.Course?.Name,
+                        FormatDuration(leg.Elapsed), FormatDuration(leg.Total), leg.Status, leg.IsIssue)).ToArray()
+                };
+            }).ToArray();
+    }
 
     public static StageResultsReport From(ResultSnapshot snapshot) => new StageResultsReport(
         snapshot.Competition.DisplayName,

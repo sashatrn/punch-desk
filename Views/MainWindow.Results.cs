@@ -36,7 +36,9 @@ public partial class MainWindow
     private void UpdateResultsMenu(bool enabled)
     {
         OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = enabled;
-        ResultScoringMenu.IsEnabled = enabled;
+        var showScoring = _event?.IsRelay != true;
+        ResultScoringMenu.IsEnabled = enabled && showScoring;
+        ResultScoringMenu.IsVisible = showScoring;
         var scoringHeader = _event switch
         {
             { IsTeamRogaine: true } => "Правила командного рогейну…",
@@ -47,7 +49,8 @@ public partial class MainWindow
         if (_nativeResultsMenu is { } native)
         {
             native.Open.IsEnabled = native.Export.IsEnabled = enabled;
-            native.Scoring.IsEnabled = enabled;
+            native.Scoring.IsEnabled = enabled && showScoring;
+            native.Scoring.IsVisible = showScoring;
             native.Scoring.Header = scoringHeader;
         }
         UpdateOverallResultsMenu(enabled);

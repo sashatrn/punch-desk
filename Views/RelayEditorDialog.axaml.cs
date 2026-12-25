@@ -34,6 +34,12 @@ public partial class RelayEditorDialog : Window
         return input;
     }
 
+    internal static StackPanel Field(string label, Control input) => new()
+    {
+        Spacing = 4,
+        Children = { new TextBlock { Text = label }, input }
+    };
+
     private void Save(object? sender, RoutedEventArgs e)
     {
         try

@@ -177,6 +177,12 @@ public sealed partial class EventStore
                 JOIN participants p ON p.competition_id = g.competition_id AND p.class_id = g.id
                 JOIN card_readouts r ON r.competition_id = p.competition_id AND r.participant_id = p.id
                 WHERE g.competition_id = c.competition_id AND sc.course_id = c.id AND r.stage_id = $stage
+            ) OR EXISTS (
+                SELECT 1 FROM relay_legs l
+                JOIN relay_teams t ON t.competition_id = l.competition_id AND t.class_id = l.class_id
+                JOIN relay_members m ON m.competition_id = t.competition_id AND m.team_id = t.id AND m.leg_number = l.leg_number
+                JOIN card_readouts r ON r.competition_id = m.competition_id AND r.participant_id = m.participant_id
+                WHERE l.competition_id = c.competition_id AND l.course_id = c.id AND r.stage_id = $stage
             )
             FROM course_sequences c JOIN courses d ON d.id = c.id WHERE c.competition_id = $event AND d.stage_id = $stage
             """, ("$event", eventId), ("$stage", GetStageId(connection, transaction, eventId)));
