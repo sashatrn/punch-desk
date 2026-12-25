@@ -5,14 +5,17 @@
   <StackPanel Margin="22" Spacing="11">
     <TextBlock Text="Назва групи" />
     <TextBox x:Name="NameInput" Classes="form-control" AutomationProperties.Name="Назва групи" />
-    <TextBlock Text="Дистанція" />
-    <ComboBox x:Name="CourseInput" Classes="form-control" HorizontalAlignment="Stretch" PlaceholderText="Виберіть дистанцію"
-              AutomationProperties.Name="Дистанція" SelectionChanged="CourseChanged">
-      <ComboBox.ItemTemplate>
-        <DataTemplate x:DataType="data:Course"><TextBlock Text="{Binding Name}" /></DataTemplate>
-      </ComboBox.ItemTemplate>
-    </ComboBox>
-    <TextBlock x:Name="Impact" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+    <StackPanel x:Name="CourseSettings" Spacing="11">
+      <TextBlock Text="Дистанція" />
+      <ComboBox x:Name="CourseInput" Classes="form-control" HorizontalAlignment="Stretch" PlaceholderText="Виберіть дистанцію"
+                AutomationProperties.Name="Дистанція" SelectionChanged="CourseChanged">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="data:Course"><TextBlock Text="{Binding Name}" /></DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBlock x:Name="Impact" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+    </StackPanel>
+    <TextBlock x:Name="RelayAssignmentSummary" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
     <StackPanel x:Name="TeamCategorySettings" Spacing="6" IsVisible="False">
       <TextBlock Text="Категорія командного заліку" />
       <ComboBox x:Name="TeamCategoryInput" Classes="form-control" HorizontalAlignment="Stretch"

@@ -32,19 +32,34 @@ public partial class RaceClassDialog : Window
         _rule = store.GetAppliedScoringRules(eventId)?.Team;
         InitializeComponent();
 
-        var courses = store.GetCourses(eventId);
+        var reservations = raceClass is not null && !copy
+            ? store.GetRelayCourseReservations(eventId).Where(row => row.GroupId == raceClass.Id).ToArray() : [];
         Title = raceClass is null ? "Нова група" : copy ? "Копія групи" : "Редагування групи";
         SaveButton.Content = raceClass is null ? "Додати" : copy ? "Створити копію" : "Зберегти";
         NameInput.Text = copy && raceClass is not null
             ? SetupCopyName.Suggest(raceClass.Name, store.GetClasses(eventId).Select(group => group.Name)) : raceClass?.Name;
-        CourseInput.ItemsSource = courses;
-        CourseInput.SelectedItem = raceClass is null
-            ? courses.FirstOrDefault(course => course.Id == defaultCourseId) ?? courses.FirstOrDefault()
-            : courses.FirstOrDefault(course => course.Id == raceClass.CourseId);
+        CourseSettings.IsVisible = reservations.Length == 0;
+        if (CourseSettings.IsVisible)
+        {
+            var courses = store.GetCourses(eventId);
+            CourseInput.ItemsSource = courses;
+            CourseInput.SelectedItem = raceClass is null
+                ? courses.FirstOrDefault(course => course.Id == defaultCourseId) ?? courses.FirstOrDefault()
+                : courses.FirstOrDefault(course => course.Id == raceClass.CourseId);
+        }
+        else
+        {
+            var variants = reservations.SelectMany(reservation => reservation.CourseIds).Distinct().Count();
+            RelayAssignmentSummary.Text = $"Варіантів · {variants}\nЗарезервованих № команд · {reservations.Length}";
+            RelayAssignmentSummary.IsVisible = true;
+        }
         if (raceClass is not null && !copy)
         {
-            var count = store.GetParticipantCount(eventId, raceClass.Id);
-            Impact.Text = $"Зміна дистанції застосовується до всієї групи. Учасників: {count}.";
+            if (CourseSettings.IsVisible)
+            {
+                var count = store.GetParticipantCount(eventId, raceClass.Id);
+                Impact.Text = $"Зміна дистанції застосовується до всієї групи. Учасників: {count}.";
+            }
             TeamCategorySettings.IsVisible = true;
             if (_rule is { } rule)
             {
@@ -122,11 +137,12 @@ public partial class RaceClassDialog : Window
     {
         try
         {
-            if (CourseInput.SelectedItem is not Course course)
+            var courseId = CourseSettings.IsVisible ? (CourseInput.SelectedItem as Course)?.Id : null;
+            if (CourseSettings.IsVisible && courseId is null)
                 throw new RegistrationException("Виберіть дистанцію для групи.");
 
             if (_raceClass is null || _copy)
-                SavedClassId = _store.AddClass(_eventId, NameInput.Text ?? "", course.Id);
+                SavedClassId = _store.AddClass(_eventId, NameInput.Text ?? "", courseId!.Value);
             else
             {
                 if (TeamCategoryInput.SelectedIndex < 0)
@@ -134,9 +150,9 @@ public partial class RaceClassDialog : Window
 
                 var index = TeamCategoryInput.SelectedIndex;
                 if (_rule is { } rule)
-                    _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id, null, (rule.Id, _ruleCategories[index].Id));
+                    _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", courseId, null, (rule.Id, _ruleCategories[index].Id));
                 else
-                    _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", course.Id, Categories[index]);
+                    _store.UpdateClass(_eventId, _raceClass.Id, NameInput.Text ?? "", courseId, Categories[index]);
                 SavedClassId = _raceClass.Id;
             }
             Close(true);

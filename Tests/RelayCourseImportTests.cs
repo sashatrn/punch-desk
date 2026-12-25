@@ -2,6 +2,7 @@ using System.Text;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using PdfSharp.Pdf.IO;
 using PunchDesk.Data;
 using PunchDesk.Reports;
@@ -180,7 +181,7 @@ public sealed partial class RelayTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ClassesGridReplacesCourseWithCountsWhenRelayAssignmentsExist(bool hasForking)
+    public async Task ClassGridAndEditorShowCountsWhenRelayAssignmentsExist(bool hasForking)
     {
         var store = Open();
         var race = store.AddCompetition("Естафета", Date, CompetitionFormat.Relay);
@@ -210,11 +211,35 @@ public sealed partial class RelayTests
             var plain = Assert.Single(rows, row => row.Group.Id == shared);
             Assert.Equal(0, plain.RelayVariantCount);
             Assert.Equal(0, plain.ReservedRelayNumberCount);
+            grid.SelectedItem = plain;
+            var edit = window.FindControl<Button>("EditClassButton")!;
+            edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var plainDialog = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
+            Assert.True(plainDialog.FindControl<ComboBox>("CourseInput")!.IsEffectivelyVisible);
+            Assert.False(plainDialog.FindControl<TextBlock>("RelayAssignmentSummary")!.IsVisible);
+            plainDialog.Close(false);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
             if (hasForking)
             {
                 var forked = Assert.Single(rows, row => row.Group.Name == "Відкрита");
                 Assert.Equal(2, forked.RelayVariantCount);
                 Assert.Equal(3, forked.ReservedRelayNumberCount);
+                grid.SelectedItem = forked;
+                edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var dialog = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
+                Assert.False(dialog.FindControl<ComboBox>("CourseInput")!.IsEffectivelyVisible);
+                var summary = dialog.FindControl<TextBlock>("RelayAssignmentSummary")!;
+                Assert.True(summary.IsVisible);
+                Assert.Equal("Варіантів · 2\nЗарезервованих № команд · 3", summary.Text);
+
+                dialog.FindControl<TextBox>("NameInput")!.Text = "Оновлена";
+                dialog.FindControl<Button>("SaveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(dialog.IsVisible);
+                var saved = Assert.Single(store.GetClasses(race), row => row.Id == forked.Group.Id);
+                Assert.Equal("Оновлена", saved.Name);
+                Assert.Equal(forked.Group.CourseId, saved.CourseId);
+                Assert.Equal(new[] { 1, 2, 3 }, store.GetRelayCourseReservations(race).Select(row => row.Bib));
             }
         }
         finally

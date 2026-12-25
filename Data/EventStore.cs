@@ -473,7 +473,7 @@ public sealed partial class EventStore
     public void UpdateClass(long eventId, long classId, string name, long courseId) =>
         UpdateClass(eventId, classId, name, courseId, teamCategory: null);
 
-    internal void UpdateClass(long eventId, long classId, string name, long courseId, TeamCategory? teamCategory,
+    internal void UpdateClass(long eventId, long classId, string name, long? courseId, TeamCategory? teamCategory,
         (string RuleId, string CategoryId)? assignment = null)
     {
         name = Required(name, "Введіть назву групи.");
@@ -493,7 +493,8 @@ public sealed partial class EventStore
         {
             throw new RegistrationException("Група з такою назвою вже є.");
         }
-        AssignStageCourse(connection, transaction, eventId, GetStageId(connection, transaction, eventId), classId, courseId);
+        if (courseId is long selectedCourse)
+            AssignStageCourse(connection, transaction, eventId, GetStageId(connection, transaction, eventId), classId, selectedCourse);
         if (assignment is { } category)
             WriteScoringCategory(connection, transaction, eventId, classId, category);
         transaction.Commit();
