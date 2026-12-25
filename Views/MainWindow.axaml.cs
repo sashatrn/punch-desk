@@ -182,6 +182,10 @@ public partial class MainWindow : Window
 
     private static string RecentCompetitionHeader(Competition competition) => $"{competition.DisplayName} · {competition.DisplayDate}";
 
+    private async void ShowAbout(object? sender, RoutedEventArgs e) => await ShowAboutAsync();
+
+    internal Task ShowAboutAsync() => ShowRegistrationDialog(() => new AboutDialog().ShowDialog(this));
+
     private async void ChooseCompetition(object? sender, RoutedEventArgs e) => await ChooseCompetitionAsync();
 
     private Task ChooseCompetitionAsync() =>

@@ -98,6 +98,9 @@
           <Separator />
           <MenuItem x:Name="RollbackSimulationMenu" Header="Відкотити тестові зчитування…" Click="RollbackSimulation" IsEnabled="False" />
         </MenuItem>
+        <MenuItem Header="Довідка">
+          <MenuItem x:Name="AboutMenu" Header="Про Відмітку…" Click="ShowAbout" />
+        </MenuItem>
       </Menu>
     </Border>
 

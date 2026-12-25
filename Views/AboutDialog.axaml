@@ -1,0 +1,14 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.AboutDialog" Title="Про Відмітку" Width="320" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Icon="avares://PunchDesk/Assets/AppIcon.png">
+  <StackPanel Margin="28" Spacing="18">
+    <Image x:Name="AppLogo" Source="avares://PunchDesk/Assets/AppIcon.png" Width="80" Height="80" />
+    <StackPanel Spacing="4" HorizontalAlignment="Center">
+      <TextBlock x:Name="AppTitle" Text="Відмітка" Classes="heading" TextAlignment="Center" />
+      <TextBlock x:Name="AppVersion" Classes="muted" TextAlignment="Center" />
+    </StackPanel>
+    <Button x:Name="CloseButton" Content="Закрити" Click="CloseDialog" IsDefault="True" IsCancel="True"
+            HorizontalAlignment="Center" />
+  </StackPanel>
+</Window>
