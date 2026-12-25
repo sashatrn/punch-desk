@@ -60,6 +60,21 @@ PUNCHDESK_DATABASE=/tmp/punchdesk-demo.db dotnet run --project PunchDesk.csproj
 dotnet test Tests/PunchDesk.Tests.csproj
 ```
 
+### Архіви для macOS, Windows і Linux
+
+На macOS запустіть з кореня репозиторію команду `./scripts/package.sh`. У каталозі `artifacts/` з’являться чотири архіви.
+
+| Платформа | Архів |
+| --- | --- |
+| macOS Apple Silicon | `PunchDesk-macos-arm64.zip` |
+| macOS Intel | `PunchDesk-macos-x64.zip` |
+| Windows x64 | `PunchDesk-windows-x64.zip` |
+| Linux x64 | `PunchDesk-linux-x64.tar.gz` |
+
+Щоб зібрати одну платформу, передайте її ідентифікатор, наприклад `./scripts/package.sh osx-arm64`. Кожна збірка містить середовище виконання .NET. Архіви macOS містять `Відмітка.app` без нотаризації Apple.
+
+На GitHub виберіть **Actions → Package PunchDesk → Run workflow**. Після завершення збірок архіви доступні в розділі **Artifacts** цього запуску.
+
 ## Структура репозиторію
 
 | Каталог | Вміст |

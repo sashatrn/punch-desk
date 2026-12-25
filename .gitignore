@@ -1,5 +1,6 @@
 bin/
 obj/
+/artifacts/
 TestResults/
 .DS_Store
 *.db

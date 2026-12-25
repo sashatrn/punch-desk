@@ -1,0 +1,45 @@
+name: Package PunchDesk
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: osx-arm64
+            runner: macos-15
+            archive: PunchDesk-macos-arm64.zip
+          - rid: osx-x64
+            runner: macos-15-intel
+            archive: PunchDesk-macos-x64.zip
+          - rid: win-x64
+            runner: windows-2025
+            archive: PunchDesk-windows-x64.zip
+          - rid: linux-x64
+            runner: ubuntu-24.04
+            archive: PunchDesk-linux-x64.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build archive
+        shell: bash
+        run: ./scripts/package.sh "$PACKAGE_RID"
+        env:
+          PACKAGE_RID: ${{ matrix.rid }}
+      - name: Upload archive
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/${{ matrix.archive }}
+          if-no-files-found: error
+          archive: false
