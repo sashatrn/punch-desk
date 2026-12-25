@@ -58,7 +58,16 @@ public partial class MainWindow
             : "Подвійне клацання відкриває клітинку для редагування. Enter зберігає зміну.";
 
         selectedCourse ??= SelectedCourse?.Id;
-        var groupNames = classes.ToLookup(group => group.CourseId, group => group.Name);
+        var courseGroups = classes.Select(group => (group.CourseId, group.Name));
+        if (_event is { IsRelay: true } competition)
+        {
+            var relayGroups = from raceClass in classes
+                              join reservation in _store.GetRelayCourseReservations(competition.Id) on raceClass.Id equals reservation.GroupId
+                              from courseId in reservation.CourseIds
+                              select (CourseId: courseId, raceClass.Name);
+            courseGroups = courseGroups.Concat(relayGroups);
+        }
+        var groupNames = courseGroups.Distinct().ToLookup(link => link.CourseId, link => link.Name);
         var rows = courses.Select(course => new CourseListRow(course,
             groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—")).ToArray();
         CoursesGrid.SelectedIndex = -1;

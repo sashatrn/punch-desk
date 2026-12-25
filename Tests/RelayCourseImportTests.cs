@@ -115,4 +115,38 @@ public sealed partial class RelayTests
         Assert.Contains(file.RelayAssignmentErrors, error => error.Contains("Невідома"));
         Assert.Equal(2, file.Courses.Count);
     }
+
+    [AvaloniaFact]
+    public void CoursesGridShowsDistinctGroupsUsingEachReservedRelayVariant()
+    {
+        var store = Open();
+        var race = store.AddCompetition("Розсіювання", Date, CompetitionFormat.Relay);
+        var open = new RelayCourseImportGroup(null, "Відкрита");
+        var juniors = new RelayCourseImportGroup(null, "Юніори");
+        var courses = new[] { "Основна", "Варіант", "Вільна" }
+            .Select(name => new CourseImportChange(name, [new CourseControl("31", 31)])).ToArray();
+        store.ImportCourses(race, courses, relay: new RelayCourseImportPlan([
+            new(1, open, ["Основна", "Варіант"]),
+            new(2, open, ["Варіант", "Основна"]),
+            new(3, juniors, ["Основна", "Варіант"])
+        ]));
+        Assert.Empty(store.GetRelayTeams(race));
+
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            window.FindControl<Button>("CoursesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var grid = window.FindControl<DataGrid>("CoursesGrid")!;
+            Assert.True(grid.IsVisible);
+            var rows = grid.ItemsSource!.Cast<CourseListRow>().ToDictionary(row => row.Course.Name, row => row.Groups);
+            Assert.Equal("Відкрита, Юніори", rows["Основна"]);
+            Assert.Equal("Відкрита, Юніори", rows["Варіант"]);
+            Assert.Equal("—", rows["Вільна"]);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }
