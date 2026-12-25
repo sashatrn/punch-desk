@@ -484,6 +484,10 @@
                   <DataGrid.Columns>
                     <DataGridTextColumn ColumnKey="name" Header="Назва групи" Binding="{Binding Group.Name, DataType=views:ClassListRow}" SortMemberPath="Group.Name" Width="*" MinWidth="100" />
                     <DataGridTextColumn ColumnKey="course" Header="Дистанція" Binding="{Binding Group.CourseName, DataType=views:ClassListRow}" SortMemberPath="Group.CourseName" Width="*" MinWidth="100" />
+                    <DataGridTextColumn ColumnKey="relay-variants" Header="Варіантів" IsVisible="False" Width="110"
+                                        Binding="{Binding RelayVariantCount, DataType=views:ClassListRow}" SortMemberPath="RelayVariantCount" />
+                    <DataGridTextColumn ColumnKey="relay-reserved-numbers" Header="Зарезервованих № команд" IsVisible="False" Width="200"
+                                        Binding="{Binding ReservedRelayNumberCount, DataType=views:ClassListRow}" SortMemberPath="ReservedRelayNumberCount" />
                     <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding ParticipantCount, DataType=views:ClassListRow}" SortMemberPath="ParticipantCount" Width="105" />
                     <DataGridTemplateColumn ColumnKey="team-category" Header="Категорія командного заліку" IsVisible="False"
                                             SortMemberPath="TeamCategoryLabel" Width="2*" MinWidth="225">

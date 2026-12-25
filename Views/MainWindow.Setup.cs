@@ -78,13 +78,19 @@ public partial class MainWindow
         if (rows.FirstOrDefault(row => row.Course.Id == selectedCourse) is { } selection)
             CoursesGrid.SelectedItem = selection;
         UpdateCourseSelection();
-        RefreshClassList(selectedClass);
+        RefreshClassList(selectedClass, reservations);
     }
 
-    private void RefreshClassList(long? selectedClass = null)
+    private void RefreshClassList(long? selectedClass = null, IReadOnlyList<RelayCourseReservation>? reservations = null)
     {
         selectedClass ??= SelectedRaceClass?.Id;
         var counts = _participants.ToLookup(row => row.ClassName, StringComparer.OrdinalIgnoreCase);
+        reservations ??= _event is { IsRelay: true } relay ? _store.GetRelayCourseReservations(relay.Id) : [];
+        var byGroup = reservations.ToLookup(reservation => reservation.GroupId);
+        var hasForking = reservations.Count > 0;
+        ClassesGrid.Columns.First(column => Equals(column.ColumnKey, "course")).IsVisible = !hasForking;
+        ClassesGrid.Columns.First(column => Equals(column.ColumnKey, "relay-variants")).IsVisible = hasForking;
+        ClassesGrid.Columns.First(column => Equals(column.ColumnKey, "relay-reserved-numbers")).IsVisible = hasForking;
         var applied = _event is { } competition ? _store.GetAppliedScoringRules(competition.Id) : null;
         var rule = applied?.Team;
         var method = applied is null ? _event?.TeamScoring ?? TeamScoring.None : TeamScoring.None;
@@ -92,7 +98,9 @@ public partial class MainWindow
         ClassTeamMethod.Text = $"Командний залік · {rule?.Name ?? TeamResults.MethodLabel(method)}";
         ClassesGrid.Columns.First(column => Equals(column.ColumnKey, "team-category")).IsVisible = rule is not null || method != TeamScoring.None;
         var rows = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method, rule,
-            assignments?.GetValueOrDefault(group.Id))).ToArray();
+            assignments?.GetValueOrDefault(group.Id),
+            byGroup[group.Id].SelectMany(reservation => reservation.CourseIds).Distinct().Count(),
+            byGroup[group.Id].Count())).ToArray();
         ClassesGrid.SelectedIndex = -1;
         ClassesGrid.ItemsSource = rows;
         ClassesEmpty.IsVisible = rows.Length == 0;
@@ -194,7 +202,7 @@ internal sealed record CourseListRow(Course Course, string Groups, int[] TeamNum
 }
 
 internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method,
-    ScoringRule? Rule = null, string? CategoryId = null)
+    ScoringRule? Rule = null, string? CategoryId = null, int RelayVariantCount = 0, int ReservedRelayNumberCount = 0)
 {
     public string TeamCategoryLabel
     {

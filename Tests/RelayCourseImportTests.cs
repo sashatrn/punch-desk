@@ -176,4 +176,50 @@ public sealed partial class RelayTests
         var teams = grid.Columns.Single(column => Equals(column.ColumnKey, "relay-team-numbers"));
         Assert.False(teams.IsVisible);
     }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClassesGridReplacesCourseWithCountsWhenRelayAssignmentsExist(bool hasForking)
+    {
+        var store = Open();
+        var race = store.AddCompetition("Естафета", Date, CompetitionFormat.Relay);
+        var mainCourse = store.AddCourse(race, "Основна", "31");
+        var shared = store.AddClass(race, "Без розсіювання", mainCourse);
+        if (hasForking)
+        {
+            var group = new RelayCourseImportGroup(null, "Відкрита");
+            store.ImportCourses(race, [new("Варіант", [new CourseControl("32", 32)])], relay: new RelayCourseImportPlan([
+                new(1, group, ["Основна", "Варіант"]), new(2, group, ["Варіант", "Варіант"]), new(3, group, ["Варіант", "Основна"])
+            ]));
+            var groupId = store.GetRelayGroups(race).Single(row => row.Name == group.Name).Id;
+            store.SaveRelayTeam(race, null, 2, "Команда 2", groupId, new Dictionary<int, long>());
+        }
+
+        var window = new MainWindow(store);
+        window.Show();
+        try
+        {
+            window.FindControl<Button>("ClassesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var grid = window.FindControl<DataGrid>("ClassesGrid")!;
+            Assert.True(grid.IsVisible);
+            Assert.Equal(!hasForking, grid.Columns.Single(column => Equals(column.ColumnKey, "course")).IsVisible);
+            Assert.Equal(hasForking, grid.Columns.Single(column => Equals(column.ColumnKey, "relay-variants")).IsVisible);
+            Assert.Equal(hasForking, grid.Columns.Single(column => Equals(column.ColumnKey, "relay-reserved-numbers")).IsVisible);
+            var rows = grid.ItemsSource!.Cast<ClassListRow>().ToArray();
+            var plain = Assert.Single(rows, row => row.Group.Id == shared);
+            Assert.Equal(0, plain.RelayVariantCount);
+            Assert.Equal(0, plain.ReservedRelayNumberCount);
+            if (hasForking)
+            {
+                var forked = Assert.Single(rows, row => row.Group.Name == "Відкрита");
+                Assert.Equal(2, forked.RelayVariantCount);
+                Assert.Equal(3, forked.ReservedRelayNumberCount);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }
