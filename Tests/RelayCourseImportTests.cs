@@ -117,7 +117,7 @@ public sealed partial class RelayTests
     }
 
     [AvaloniaFact]
-    public void CoursesGridShowsDistinctGroupsUsingEachReservedRelayVariant()
+    public void CoursesGridShowsGroupsAndSortedTeamNumbersUsingEachRelayVariant()
     {
         var store = Open();
         var race = store.AddCompetition("Розсіювання", Date, CompetitionFormat.Relay);
@@ -128,9 +128,12 @@ public sealed partial class RelayTests
         store.ImportCourses(race, courses, relay: new RelayCourseImportPlan([
             new(1, open, ["Основна", "Варіант"]),
             new(2, open, ["Варіант", "Основна"]),
-            new(3, juniors, ["Основна", "Варіант"])
+            new(3, juniors, ["Основна", "Варіант"]),
+            new(10, open, ["Варіант", "Варіант"])
         ]));
-        Assert.Empty(store.GetRelayTeams(race));
+        var openId = store.GetRelayGroups(race).Single(group => group.Name == open.Name).Id;
+        store.SaveRelayTeam(race, null, 2, "Команда 2", openId, new Dictionary<int, long>());
+        Assert.Equal(2, Assert.Single(store.GetRelayTeams(race)).Number);
 
         var window = new MainWindow(store);
         window.Show();
@@ -139,14 +142,38 @@ public sealed partial class RelayTests
             window.FindControl<Button>("CoursesNav")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var grid = window.FindControl<DataGrid>("CoursesGrid")!;
             Assert.True(grid.IsVisible);
-            var rows = grid.ItemsSource!.Cast<CourseListRow>().ToDictionary(row => row.Course.Name, row => row.Groups);
-            Assert.Equal("Відкрита, Юніори", rows["Основна"]);
-            Assert.Equal("Відкрита, Юніори", rows["Варіант"]);
-            Assert.Equal("—", rows["Вільна"]);
+            var groups = grid.Columns.Single(column => Equals(column.ColumnKey, "groups"));
+            var teams = grid.Columns.Single(column => Equals(column.ColumnKey, "relay-team-numbers"));
+            Assert.True(teams.IsVisible);
+            Assert.Equal(groups.DisplayIndex + 1, teams.DisplayIndex);
+            Assert.Equal("№ команди", teams.Header);
+            var rows = grid.ItemsSource!.Cast<CourseListRow>().ToDictionary(row => row.Course.Name);
+            Assert.Equal("Відкрита, Юніори", rows["Основна"].Groups);
+            Assert.Equal("Відкрита, Юніори", rows["Варіант"].Groups);
+            Assert.Equal("—", rows["Вільна"].Groups);
+            Assert.Equal("1, 2, 3", rows["Основна"].TeamNumbersText);
+            Assert.Equal("1, 2, 3, 10", rows["Варіант"].TeamNumbersText);
+            Assert.Equal("—", rows["Вільна"].TeamNumbersText);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CoursesGridHidesTeamNumbersWithoutRelayAssignments(bool isRelay)
+    {
+        var store = Open();
+        var format = isRelay ? CompetitionFormat.Relay : CompetitionFormat.Classic;
+        var race = store.AddCompetition("Змагання", Date, format);
+        store.AddCourse(race, "Основна", "31");
+
+        var window = new MainWindow(store);
+        var grid = window.FindControl<DataGrid>("CoursesGrid")!;
+        var teams = grid.Columns.Single(column => Equals(column.ColumnKey, "relay-team-numbers"));
+        Assert.False(teams.IsVisible);
     }
 }

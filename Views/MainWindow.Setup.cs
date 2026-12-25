@@ -58,18 +58,20 @@ public partial class MainWindow
             : "Подвійне клацання відкриває клітинку для редагування. Enter зберігає зміну.";
 
         selectedCourse ??= SelectedCourse?.Id;
-        var courseGroups = classes.Select(group => (group.CourseId, group.Name));
-        if (_event is { IsRelay: true } competition)
-        {
-            var relayGroups = from raceClass in classes
-                              join reservation in _store.GetRelayCourseReservations(competition.Id) on raceClass.Id equals reservation.GroupId
-                              from courseId in reservation.CourseIds
-                              select (CourseId: courseId, raceClass.Name);
-            courseGroups = courseGroups.Concat(relayGroups);
-        }
-        var groupNames = courseGroups.Distinct().ToLookup(link => link.CourseId, link => link.Name);
+        var reservations = _event is { IsRelay: true } competition ? _store.GetRelayCourseReservations(competition.Id) : [];
+        var relayCourses = from reservation in reservations
+                           from courseId in reservation.CourseIds
+                           select (CourseId: courseId, reservation.GroupId, reservation.Bib);
+        var relayGroups = from raceClass in classes
+                          join link in relayCourses on raceClass.Id equals link.GroupId
+                          select (link.CourseId, raceClass.Name);
+        var groupNames = classes.Select(group => (group.CourseId, group.Name)).Concat(relayGroups)
+            .Distinct().ToLookup(link => link.CourseId, link => link.Name);
+        var teamNumbers = relayCourses.ToLookup(link => link.CourseId, link => link.Bib);
+        CoursesGrid.Columns.First(column => Equals(column.ColumnKey, "relay-team-numbers")).IsVisible = reservations.Count > 0;
         var rows = courses.Select(course => new CourseListRow(course,
-            groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—")).ToArray();
+            groupNames.Contains(course.Id) ? string.Join(", ", groupNames[course.Id]) : "—",
+            teamNumbers[course.Id].Distinct().Order().ToArray())).ToArray();
         CoursesGrid.SelectedIndex = -1;
         CoursesGrid.ItemsSource = rows;
         CoursesEmpty.IsVisible = rows.Length == 0;
@@ -103,6 +105,8 @@ public partial class MainWindow
     {
         if (Equals(e.Column.ColumnKey, "length"))
             SortNullableColumn(CoursesGrid, e, (CourseListRow row) => row.Course.LengthMeters);
+        else if (Equals(e.Column.ColumnKey, "relay-team-numbers"))
+            SortNullableColumn(CoursesGrid, e, (CourseListRow row) => row.FirstTeamNumber);
     }
 
     private void ClassSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateClassActions();
@@ -181,10 +185,12 @@ public partial class MainWindow
     });
 }
 
-internal sealed record CourseListRow(Course Course, string Groups)
+internal sealed record CourseListRow(Course Course, string Groups, int[] TeamNumbers)
 {
     public string LengthText => Course.LengthMeters is double meters ? Course.FormatLength(meters) : "—";
     public int ControlCount { get; } = Course.GetControlCodes().Length;
+    public string TeamNumbersText { get; } = TeamNumbers.Length == 0 ? "—" : string.Join(", ", TeamNumbers);
+    public int? FirstTeamNumber => TeamNumbers.Length == 0 ? null : TeamNumbers[0];
 }
 
 internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method,

@@ -606,6 +606,14 @@
                         </DataTemplate>
                       </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
+                    <DataGridTemplateColumn ColumnKey="relay-team-numbers" Header="№ команди" SortMemberPath="FirstTeamNumber"
+                                            Width="1.2*" MinWidth="130" IsVisible="False">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="views:CourseListRow">
+                          <TextBlock Text="{Binding TeamNumbersText}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,4" />
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                   </DataGrid.Columns>
                 </DataGrid>
                 <TextBlock x:Name="CoursesEmpty" Classes="muted empty-state" IsVisible="False"
