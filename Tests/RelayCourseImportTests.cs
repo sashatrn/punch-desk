@@ -181,7 +181,7 @@ public sealed partial class RelayTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ClassGridAndEditorShowCountsWhenRelayAssignmentsExist(bool hasForking)
+    public async Task ClassGridShowsReservedNumberRangesAndEditorShowsCountsWhenRelayAssignmentsExist(bool hasForking)
     {
         var store = Open();
         var race = store.AddCompetition("Естафета", Date, CompetitionFormat.Relay);
@@ -191,7 +191,9 @@ public sealed partial class RelayTests
         {
             var group = new RelayCourseImportGroup(null, "Відкрита");
             store.ImportCourses(race, [new("Варіант", [new CourseControl("32", 32)])], relay: new RelayCourseImportPlan([
-                new(1, group, ["Основна", "Варіант"]), new(2, group, ["Варіант", "Варіант"]), new(3, group, ["Варіант", "Основна"])
+                new(12, group, ["Варіант", "Основна"]), new(1, group, ["Основна", "Варіант"]),
+                new(7, group, ["Варіант", "Варіант"]), new(2, group, ["Варіант", "Основна"]),
+                new(8, group, ["Основна", "Варіант"]), new(3, group, ["Варіант", "Варіант"])
             ]));
             var groupId = store.GetRelayGroups(race).Single(row => row.Name == group.Name).Id;
             store.SaveRelayTeam(race, null, 2, "Команда 2", groupId, new Dictionary<int, long>());
@@ -206,11 +208,13 @@ public sealed partial class RelayTests
             Assert.True(grid.IsVisible);
             Assert.Equal(!hasForking, grid.Columns.Single(column => Equals(column.ColumnKey, "course")).IsVisible);
             Assert.Equal(hasForking, grid.Columns.Single(column => Equals(column.ColumnKey, "relay-variants")).IsVisible);
-            Assert.Equal(hasForking, grid.Columns.Single(column => Equals(column.ColumnKey, "relay-reserved-numbers")).IsVisible);
+            var reservedColumn = grid.Columns.Single(column => Equals(column.ColumnKey, "relay-reserved-numbers"));
+            Assert.Equal(hasForking, reservedColumn.IsVisible);
+            Assert.Equal("Зарезервовані № команд", reservedColumn.Header);
             var rows = grid.ItemsSource!.Cast<ClassListRow>().ToArray();
             var plain = Assert.Single(rows, row => row.Group.Id == shared);
             Assert.Equal(0, plain.RelayVariantCount);
-            Assert.Equal(0, plain.ReservedRelayNumberCount);
+            Assert.Equal("—", plain.ReservedRelayNumbersText);
             grid.SelectedItem = plain;
             var edit = window.FindControl<Button>("EditClassButton")!;
             edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -224,14 +228,14 @@ public sealed partial class RelayTests
             {
                 var forked = Assert.Single(rows, row => row.Group.Name == "Відкрита");
                 Assert.Equal(2, forked.RelayVariantCount);
-                Assert.Equal(3, forked.ReservedRelayNumberCount);
+                Assert.Equal("1–3, 7–8, 12", forked.ReservedRelayNumbersText);
                 grid.SelectedItem = forked;
                 edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var dialog = Assert.Single(window.OwnedWindows.OfType<RaceClassDialog>());
                 Assert.False(dialog.FindControl<ComboBox>("CourseInput")!.IsEffectivelyVisible);
                 var summary = dialog.FindControl<TextBlock>("RelayAssignmentSummary")!;
                 Assert.True(summary.IsVisible);
-                Assert.Equal("Варіантів · 2\nЗарезервованих № команд · 3", summary.Text);
+                Assert.Equal("Варіантів · 2\nЗарезервованих № команд · 6", summary.Text);
 
                 dialog.FindControl<TextBox>("NameInput")!.Text = "Оновлена";
                 dialog.FindControl<Button>("SaveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -239,7 +243,7 @@ public sealed partial class RelayTests
                 var saved = Assert.Single(store.GetClasses(race), row => row.Id == forked.Group.Id);
                 Assert.Equal("Оновлена", saved.Name);
                 Assert.Equal(forked.Group.CourseId, saved.CourseId);
-                Assert.Equal(new[] { 1, 2, 3 }, store.GetRelayCourseReservations(race).Select(row => row.Bib));
+                Assert.Equal(new[] { 1, 2, 3, 7, 8, 12 }, store.GetRelayCourseReservations(race).Select(row => row.Bib));
             }
         }
         finally

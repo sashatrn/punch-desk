@@ -479,6 +479,7 @@
                 <DataGrid x:Name="ClassesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" HorizontalScrollBarVisibility="Auto"
                           CanUserSortColumns="True" IsMultiSortEnabled="False" SortCycleMode="AscendingDescending"
+                          OwnsSortDescriptions="True" Sorting="SortClasses"
                           SelectionChanged="ClassSelectionChanged"
                           HeadersVisibility="Column" AutomationProperties.Name="Таблиця груп">
                   <DataGrid.Columns>
@@ -486,8 +487,14 @@
                     <DataGridTextColumn ColumnKey="course" Header="Дистанція" Binding="{Binding Group.CourseName, DataType=views:ClassListRow}" SortMemberPath="Group.CourseName" Width="*" MinWidth="100" />
                     <DataGridTextColumn ColumnKey="relay-variants" Header="Варіантів" IsVisible="False" Width="110"
                                         Binding="{Binding RelayVariantCount, DataType=views:ClassListRow}" SortMemberPath="RelayVariantCount" />
-                    <DataGridTextColumn ColumnKey="relay-reserved-numbers" Header="Зарезервованих № команд" IsVisible="False" Width="200"
-                                        Binding="{Binding ReservedRelayNumberCount, DataType=views:ClassListRow}" SortMemberPath="ReservedRelayNumberCount" />
+                    <DataGridTemplateColumn ColumnKey="relay-reserved-numbers" Header="Зарезервовані № команд" IsVisible="False"
+                                            Width="200" SortMemberPath="FirstReservedRelayNumber">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate x:DataType="views:ClassListRow">
+                          <TextBlock Text="{Binding ReservedRelayNumbersText}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,4" />
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn ColumnKey="participants" Header="Учасників" Binding="{Binding ParticipantCount, DataType=views:ClassListRow}" SortMemberPath="ParticipantCount" Width="105" />
                     <DataGridTemplateColumn ColumnKey="team-category" Header="Категорія командного заліку" IsVisible="False"
                                             SortMemberPath="TeamCategoryLabel" Width="2*" MinWidth="225">

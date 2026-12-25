@@ -100,7 +100,7 @@ public partial class MainWindow
         var rows = _classes.Select(group => new ClassListRow(group, counts[group.Name].Count(), method, rule,
             assignments?.GetValueOrDefault(group.Id),
             byGroup[group.Id].SelectMany(reservation => reservation.CourseIds).Distinct().Count(),
-            byGroup[group.Id].Count())).ToArray();
+            byGroup[group.Id].Select(reservation => reservation.Bib).Distinct().Order().ToArray())).ToArray();
         ClassesGrid.SelectedIndex = -1;
         ClassesGrid.ItemsSource = rows;
         ClassesEmpty.IsVisible = rows.Length == 0;
@@ -115,6 +115,12 @@ public partial class MainWindow
             SortNullableColumn(CoursesGrid, e, (CourseListRow row) => row.Course.LengthMeters);
         else if (Equals(e.Column.ColumnKey, "relay-team-numbers"))
             SortNullableColumn(CoursesGrid, e, (CourseListRow row) => row.FirstTeamNumber);
+    }
+
+    private void SortClasses(object? sender, DataGridColumnEventArgs e)
+    {
+        if (Equals(e.Column.ColumnKey, "relay-reserved-numbers"))
+            SortNullableColumn(ClassesGrid, e, (ClassListRow row) => row.FirstReservedRelayNumber);
     }
 
     private void ClassSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateClassActions();
@@ -202,8 +208,34 @@ internal sealed record CourseListRow(Course Course, string Groups, int[] TeamNum
 }
 
 internal sealed record ClassListRow(RaceClass Group, int ParticipantCount, TeamScoring Method,
-    ScoringRule? Rule = null, string? CategoryId = null, int RelayVariantCount = 0, int ReservedRelayNumberCount = 0)
+    ScoringRule? Rule, string? CategoryId, int RelayVariantCount, int[] ReservedRelayNumbers)
 {
+    public string ReservedRelayNumbersText { get; } = FormatNumberRanges(ReservedRelayNumbers);
+    public int? FirstReservedRelayNumber => ReservedRelayNumbers.Length == 0 ? null : ReservedRelayNumbers[0];
+
+    private static string FormatNumberRanges(int[] numbers)
+    {
+        if (numbers.Length == 0)
+            return "—";
+
+        var ranges = new List<string>();
+        var start = numbers[0];
+        var end = start;
+        foreach (var number in numbers.AsSpan(1))
+        {
+            if (number - end != 1)
+            {
+                ranges.Add(FormatRange(start, end));
+                start = number;
+            }
+            end = number;
+        }
+        ranges.Add(FormatRange(start, end));
+        return string.Join(", ", ranges);
+
+        static string FormatRange(int start, int end) => start == end ? $"{start}" : $"{start}–{end}";
+    }
+
     public string TeamCategoryLabel
     {
         get
