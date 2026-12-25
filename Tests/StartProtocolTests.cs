@@ -349,11 +349,17 @@ public sealed class StartProtocolTests : IDisposable
             Click(window, "AutomaticStartDrawButton");
             var automatic = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
             var groups = automatic.FindControl<ItemsControl>("AutomaticGroups")!;
-            for (var move = 0; move < 2; move++)
-            {
-                await FlushUi();
-                MoveGroupPriority(groups, "Б", "RaiseGroupPriorityButton");
-            }
+            await FlushUi();
+            var insertionLine = automatic.FindControl<Border>("GroupInsertionLine")!;
+            var source = DrawGroupHandle(groups, "Б");
+            var target = DrawGroupHandle(groups, "А");
+            var from = source.TranslatePoint(new Rect(source.Bounds.Size).Center, automatic)!.Value;
+            var to = target.TranslatePoint(new Point(target.Bounds.Width / 2, 2), automatic)!.Value;
+            automatic.MouseDown(from, MouseButton.Left);
+            automatic.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            Assert.True(insertionLine.IsVisible);
+            automatic.MouseUp(to, MouseButton.Left);
+            Assert.False(insertionLine.IsVisible);
 
             var savedGroups = groups.Items.Cast<StartDrawGroup>().ToArray();
             Assert.Equal(["Б", "А", "В", "Раніше"], savedGroups.Select(group => group.Name));
@@ -376,7 +382,8 @@ public sealed class StartProtocolTests : IDisposable
             var reopenedGroups = reopened.FindControl<ItemsControl>("AutomaticGroups")!;
             Assert.Equal(["Б", "А", "В", "Раніше", "Нова група"], reopenedGroups.Items.Cast<StartDrawGroup>().Select(group => group.Name));
             await FlushUi();
-            MoveGroupPriority(reopenedGroups, "Б", "LowerGroupPriorityButton");
+            Assert.True(DrawGroupHandle(reopenedGroups, "Б").Focus());
+            reopened.KeyPress(Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, null);
             Assert.Equal("А", reopenedGroups.Items.Cast<StartDrawGroup>().First().Name);
             Click(reopened, "CancelButton");
             await FlushUi();
@@ -398,6 +405,63 @@ public sealed class StartProtocolTests : IDisposable
             foreach (var dialog in window.OwnedWindows.ToArray())
                 dialog.Close();
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DraggingAGroupScrollsTheListAndKeepsItsCheckmark()
+    {
+        var (store, race) = CreateCompetition();
+        var course = store.GetCourses(race).First();
+        for (var number = 1; number <= 8; number++)
+        {
+            var name = $"Група {number}";
+            store.AddClass(race, name, course.Id);
+            store.AddParticipants(race, [new ParticipantRow { FamilyName = "Новий", GivenName = "Учасник", ClassName = name }]);
+        }
+
+        var dialog = new StartDrawDialog(store, store.GetCompetitions().Single(), automatic: true);
+        dialog.Show();
+        try
+        {
+            await FlushUi();
+            var groups = dialog.FindControl<ItemsControl>("AutomaticGroups")!;
+            var scroll = dialog.FindControl<ScrollViewer>("GroupScroll")!;
+            var dropArea = dialog.FindControl<Grid>("GroupDropArea")!;
+            var line = dialog.FindControl<Border>("GroupInsertionLine")!;
+            var original = groups.Items.Cast<StartDrawGroup>().ToArray();
+            ToggleDrawGroup(dialog, groups, original[0].Name);
+            var handle = DrawGroupHandle(groups, original[0].Name);
+            var from = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, dialog)!.Value;
+            var edge = dropArea.TranslatePoint(new Point(dropArea.Bounds.Width / 2, dropArea.Bounds.Height - 2), dialog)!.Value;
+
+            dialog.MouseDown(from, MouseButton.Left);
+            dialog.MouseMove(edge, RawInputModifiers.LeftMouseButton);
+            Assert.True(line.IsVisible);
+            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            dialog.MouseUp(edge, MouseButton.Left);
+            Assert.True(dialog.IsVisible);
+            Assert.False(line.IsVisible);
+            Assert.Equal(original, groups.Items.Cast<StartDrawGroup>());
+
+            dialog.MouseDown(from, MouseButton.Left);
+            dialog.MouseMove(edge, RawInputModifiers.LeftMouseButton);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            while (scroll.Offset.Y < scroll.Extent.Height - scroll.Viewport.Height - 1)
+                await Task.Delay(30, deadline.Token);
+            Assert.True(scroll.Offset.Y > 0);
+            dialog.MouseUp(edge, MouseButton.Left);
+
+            var reordered = groups.Items.Cast<StartDrawGroup>().ToArray();
+            Assert.Equal(original[0], reordered[^1]);
+            Assert.Equal(original.Skip(1), reordered.SkipLast(1));
+            Assert.Same(original[0], Assert.Single(reordered, group => group.IsSelected));
+            Assert.False(line.IsVisible);
+            Assert.Empty(store.GetStartProtocol(race).GroupPriority);
+        }
+        finally
+        {
+            dialog.Close();
         }
     }
 
@@ -484,10 +548,11 @@ public sealed class StartProtocolTests : IDisposable
             var compact = automatic.FindControl<CheckBox>("CompactStart")!;
             Assert.False(compact.IsChecked);
             compact.IsChecked = true;
+            Assert.True(DrawGroupCheckBox(autoGroups, "Б").Focus());
             for (var move = 0; move < 2; move++)
             {
+                automatic.KeyPress(Key.Up, RawInputModifiers.Alt, PhysicalKey.ArrowUp, null);
                 await FlushUi();
-                MoveGroupPriority(autoGroups, "Б", "RaiseGroupPriorityButton");
             }
             Assert.Equal("Б", autoGroups.Items.Cast<StartDrawGroup>().First().Name);
             Assert.Equal(["А", "Б"], autoGroups.Items.Cast<StartDrawGroup>().Where(group => group.IsSelected).Select(group => group.Name).Order());
@@ -578,20 +643,19 @@ public sealed class StartProtocolTests : IDisposable
 
     private static void ToggleDrawGroup(Window dialog, ItemsControl groups, string groupName)
     {
-        var checkBox = Assert.Single(groups.GetVisualDescendants().OfType<CheckBox>(),
-            control => control.Name == "DrawGroupCheckBox" && control.DataContext is StartDrawGroup group && group.Name == groupName);
+        var checkBox = DrawGroupCheckBox(groups, groupName);
         var point = checkBox.TranslatePoint(new Rect(checkBox.Bounds.Size).Center, dialog)!.Value;
         dialog.MouseDown(point, MouseButton.Left);
         dialog.MouseUp(point, MouseButton.Left);
     }
 
-    private static void MoveGroupPriority(ItemsControl groups, string groupName, string buttonName)
-    {
-        var button = Assert.Single(groups.GetVisualDescendants().OfType<Button>(),
-            control => control.Name == buttonName && control.CommandParameter is StartDrawGroup group && group.Name == groupName);
-        Assert.True(button.IsEnabled);
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    }
+    private static CheckBox DrawGroupCheckBox(ItemsControl groups, string groupName) =>
+        Assert.Single(groups.GetVisualDescendants().OfType<CheckBox>(),
+            control => control.Name == "DrawGroupCheckBox" && control.DataContext is StartDrawGroup group && group.Name == groupName);
+
+    private static Border DrawGroupHandle(ItemsControl groups, string groupName) =>
+        Assert.Single(groups.GetVisualDescendants().OfType<Border>(),
+            control => control.Name == "GroupDragHandle" && control.DataContext is StartDrawGroup group && group.Name == groupName);
 
     private static async Task FlushUi() => await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 

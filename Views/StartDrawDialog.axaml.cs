@@ -16,8 +16,6 @@ internal sealed class StartDrawGroup(long id, string name, int count) : INotifyP
     public string Name { get; } = name;
     public int Count { get; } = count;
     public string Label => $"{Name} · {Count}";
-    public bool CanRaisePriority { get; private set; }
-    public bool CanLowerPriority { get; private set; }
 
     public bool IsSelected
     {
@@ -29,14 +27,6 @@ internal sealed class StartDrawGroup(long id, string name, int count) : INotifyP
             _isSelected = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
         }
-    }
-
-    internal void SetPriorityLimits(bool canRaise, bool canLower)
-    {
-        CanRaisePriority = canRaise;
-        CanLowerPriority = canLower;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanRaisePriority)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanLowerPriority)));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -118,9 +108,9 @@ public partial class StartDrawDialog : Window
                 _groupPriority.Add(group);
                 group.PropertyChanged += GroupSelectionChanged;
             }
-            UpdatePriorityButtons();
             AutomaticGroups.ItemsSource = _groupPriority;
             ToggleAllGroups.IsEnabled = _groupPriority.Count > 0;
+            InitializeGroupReordering();
         }
         else
         {
@@ -174,31 +164,6 @@ public partial class StartDrawDialog : Window
     }
 
     private long[] GroupPriority() => _groupPriority.Select(group => group.Id).ToArray();
-
-    private void RaiseGroupPriority(object? sender, RoutedEventArgs args) => MoveGroupPriority(sender, -1);
-
-    private void LowerGroupPriority(object? sender, RoutedEventArgs args) => MoveGroupPriority(sender, 1);
-
-    private void MoveGroupPriority(object? sender, int offset)
-    {
-        if (sender is not Button { CommandParameter: StartDrawGroup group })
-            return;
-
-        var index = _groupPriority.IndexOf(group);
-        var destination = index + offset;
-        if (index < 0 || destination < 0 || destination >= _groupPriority.Count)
-            return;
-
-        _groupPriority.Move(index, destination);
-        UpdatePriorityButtons();
-        ResetPreview();
-    }
-
-    private void UpdatePriorityButtons()
-    {
-        for (var index = 0; index < _groupPriority.Count; index++)
-            _groupPriority[index].SetPriorityLimits(index > 0, index < _groupPriority.Count - 1);
-    }
 
     private void ResetPreview()
     {
