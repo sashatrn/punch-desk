@@ -551,6 +551,7 @@
             <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6">
               <Button Content="Налаштувати групу…" Click="ConfigureRelayGroup" />
               <Button Content="Стартовий PDF…" Click="ExportRelayStart" />
+              <Button x:Name="RelayMapsPdfButton" Content="Відомість карт PDF…" Click="ExportRelayMaps" IsVisible="False" />
               <Button Content="Додати команду…" Classes="primary" Click="AddRelayTeam" />
               <Button x:Name="EditRelayTeamButton" Content="Редагувати…" Click="EditRelayTeam" IsEnabled="False" />
               <Button x:Name="DeleteRelayTeamButton" Content="Видалити…" Click="DeleteRelayTeam" IsEnabled="False" />

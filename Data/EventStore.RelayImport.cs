@@ -42,6 +42,7 @@ public sealed partial class EventStore
         EnsureActiveRelay(connection, transaction, eventId);
         var teams = ReadRelayTeams(connection, transaction, eventId);
         var groups = ReadRelayGroups(connection, transaction, eventId);
+        var reservations = ReadRelayCourseReservations(connection, transaction, eventId).ToDictionary(row => row.Bib);
         var groupNames = groups.ToDictionary(group => group.Name, StringComparer.OrdinalIgnoreCase);
         var planned = new RelayImportEntry?[rows.Count];
         var errors = new string?[rows.Count];
@@ -93,19 +94,32 @@ public sealed partial class EventStore
                 Reject("Назва або група не збігається з наявною командою.");
                 continue;
             }
-            var group = selectedGroup ?? groups.SingleOrDefault(candidate => candidate.Id == existing?.GroupId);
+            var importedBib = existing?.Number ?? number;
+            var reservation = importedBib is int requested ? reservations.GetValueOrDefault(requested) : null;
+            var group = selectedGroup ?? groups.SingleOrDefault(candidate => candidate.Id == (existing?.GroupId ?? reservation?.GroupId));
             name ??= existing?.Name;
             if (name is null || group is not { LegCount: >= 2 })
             {
                 Reject("Вкажіть назву команди і групу з налаштованими етапами.");
                 continue;
             }
+            if (reservation is not null && reservation.GroupId != group.Id)
+            {
+                Reject($"Номер команди {reservation.Bib} зарезервовано для іншої групи.");
+                continue;
+            }
             if (!number.HasValue && existing is null)
             {
-                var next = 1;
-                while (!reserved.Add(next))
-                    next++;
-                number = next;
+                number = reservations.Values.Where(item => item.GroupId == group.Id && !reserved.Contains(item.Bib))
+                    .Select(item => (int?)item.Bib).Min();
+                if (number is null)
+                {
+                    var next = 1;
+                    while (reserved.Contains(next) || reservations.ContainsKey(next))
+                        next++;
+                    number = next;
+                }
+                reserved.Add(number.Value);
             }
             var bib = existing?.Number ?? number!.Value;
             foreach (var item in items)

@@ -23,6 +23,9 @@ public sealed partial class EventStore
         var stageId = GetStageId(connection, transaction, eventId);
         var groups = ReadRelayGroups(connection, transaction, eventId);
         var teams = ReadRelayTeams(connection, transaction, eventId);
+        var reservations = ReadRelayCourseReservations(connection, transaction, eventId);
+        var byBib = reservations.ToDictionary(row => row.Bib);
+        var forkedGroups = reservations.Select(row => row.GroupId).ToHashSet();
         var courses = ReadRelayCourses(connection, transaction, eventId, stageId);
         var readouts = ReadRelayReadouts(connection, transaction, eventId, stageId);
         var byGroup = groups.ToDictionary(group => group.Id);
@@ -30,7 +33,10 @@ public sealed partial class EventStore
         {
             var group = byGroup[team.GroupId];
             var start = TeamRogaineResults.ResolveStart(competition.Date, group.Start);
-            return RelayResults.Calculate(team, group.CourseIds.Select(id => courses.GetValueOrDefault(id)).ToArray(), start, readouts);
+            var missingAssignment = forkedGroups.Contains(group.Id) && !byBib.ContainsKey(team.Number);
+            var courseIds = byBib.GetValueOrDefault(team.Number)?.CourseIds ?? group.CourseIds;
+            return RelayResults.Calculate(team, courseIds.Select(id => missingAssignment ? null : courses.GetValueOrDefault(id)).ToArray(),
+                start, readouts, missingAssignment);
         }).ToArray();
 
         using var simulated = Command(connection, """

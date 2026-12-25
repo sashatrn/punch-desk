@@ -46,6 +46,8 @@ public partial class MainWindow
                     var feedback = $"Додано дистанцій: {result.Added} · Замінено: {result.Replaced} · Додано груп: {result.GroupsAdded}";
                     if (result.GroupConflicts > 0)
                         feedback += $" · Збережено наявних прив’язок однойменних груп: {result.GroupConflicts}";
+                    if (result.RelayReservations > 0)
+                        feedback += $" · Номерів команд із розсіюванням: {result.RelayReservations}";
                     CourseImportFeedback.Text = feedback;
                     CourseImportFeedback.IsVisible = true;
                 }

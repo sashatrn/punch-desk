@@ -2,7 +2,10 @@ using Microsoft.Data.Sqlite;
 
 namespace PunchDesk.Data;
 
-internal sealed record ClassRemoval(RaceClass Group, long ActiveParticipants, long ArchivedParticipants);
+internal sealed record ClassRemoval(RaceClass Group, long ActiveParticipants, long ArchivedParticipants)
+{
+    internal long ReservedRelayNumbers { get; init; }
+}
 internal sealed record CourseRemoval(Course Course, IReadOnlyList<RaceClass> Groups, bool HasReadouts);
 internal sealed record ControlPointRemoval(ControlPoint Point, IReadOnlyList<string> Courses, long ReadoutCount);
 
@@ -115,7 +118,10 @@ public sealed partial class EventStore
 
     private static void EnsureCourseHasNoRelayLegs(SqliteConnection connection, SqliteTransaction transaction, long eventId, long courseId)
     {
-        using var command = Command(connection, "SELECT 1 FROM relay_legs WHERE competition_id = $event AND course_id = $course LIMIT 1",
+        using var command = Command(connection, """
+            SELECT 1 FROM relay_legs WHERE competition_id = $event AND course_id = $course
+            UNION ALL SELECT 1 FROM relay_course_assignments WHERE competition_id = $event AND course_id = $course LIMIT 1
+            """,
             ("$event", eventId), ("$course", courseId));
         command.Transaction = transaction;
         if (command.ExecuteScalar() is 1L)
@@ -150,7 +156,9 @@ public sealed partial class EventStore
     {
         using var command = Command(connection, """
             SELECT g.id, g.name, COALESCE(c.id, 0), COALESCE(c.name, '—'), g.team_category,
-                   COUNT(p.id) FILTER (WHERE p.is_archived = 0), COUNT(p.id) FILTER (WHERE p.is_archived = 1)
+                   COUNT(p.id) FILTER (WHERE p.is_archived = 0), COUNT(p.id) FILTER (WHERE p.is_archived = 1),
+                   (SELECT COUNT(DISTINCT a.team_number) FROM relay_course_assignments a
+                    WHERE a.competition_id = g.competition_id AND a.class_id = g.id)
             FROM race_classes g LEFT JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = $stage
             LEFT JOIN courses c ON c.id = sc.course_id
             LEFT JOIN participants p ON p.competition_id = g.competition_id AND p.class_id = g.id
@@ -160,7 +168,7 @@ public sealed partial class EventStore
         using var row = command.ExecuteReader();
         if (!row.Read())
             throw new RegistrationException("Групи немає в цьому змаганні.");
-        return new ClassRemoval(ReadRaceClass(row), row.GetInt64(5), row.GetInt64(6));
+        return new ClassRemoval(ReadRaceClass(row), row.GetInt64(5), row.GetInt64(6)) { ReservedRelayNumbers = row.GetInt64(7) };
     }
 
     private CourseRemoval ReadCourseRemoval(SqliteConnection connection, SqliteTransaction transaction, long eventId, long courseId)

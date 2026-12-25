@@ -219,7 +219,9 @@ public sealed partial class EventStore
         return Read($"""
             SELECT r.id, r.chip, r.received_at, r.start_at, r.finish_at, r.participant_id,
                    p.family_name || ' ' || p.given_name, g.name,
-                   CASE WHEN relay.competition_id IS NOT NULL THEN rl.course_id ELSE sc.course_id END,
+                   CASE WHEN relay.competition_id IS NULL THEN sc.course_id
+                        WHEN EXISTS (SELECT 1 FROM relay_course_assignments a WHERE a.competition_id = rt.competition_id AND a.class_id = rt.class_id)
+                        THEN ra.course_id ELSE rl.course_id END,
                    (SELECT COUNT(*) FROM card_punches WHERE readout_id = r.id), s.run_id, r.chip_rented, r.is_deleted
             FROM card_readouts r
             LEFT JOIN participants p ON p.id = r.participant_id AND p.competition_id = r.competition_id
@@ -229,6 +231,8 @@ public sealed partial class EventStore
             LEFT JOIN relay_members rm ON rm.participant_id = p.id AND rm.competition_id = p.competition_id
             LEFT JOIN relay_teams rt ON rt.id = rm.team_id AND rt.competition_id = rm.competition_id
             LEFT JOIN relay_legs rl ON rl.competition_id = rt.competition_id AND rl.class_id = rt.class_id AND rl.leg_number = rm.leg_number
+            LEFT JOIN relay_course_assignments ra ON ra.competition_id = rt.competition_id AND ra.team_number = rt.team_number
+                AND ra.class_id = rt.class_id AND ra.leg_number = rm.leg_number
             LEFT JOIN race_classes g ON g.id = COALESCE(t.class_id, rt.class_id, p.class_id) AND g.competition_id = r.competition_id
             LEFT JOIN stage_group_courses sc ON sc.class_id = g.id AND sc.stage_id = r.stage_id
             LEFT JOIN simulated_readouts s ON s.readout_id = r.id

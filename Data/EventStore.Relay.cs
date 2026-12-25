@@ -54,6 +54,14 @@ public sealed partial class EventStore
                 FOREIGN KEY(competition_id, team_id) REFERENCES relay_teams(competition_id, id) ON DELETE CASCADE,
                 FOREIGN KEY(competition_id, participant_id) REFERENCES participants(competition_id, id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS relay_course_assignments (
+                competition_id INTEGER NOT NULL, team_number INTEGER NOT NULL CHECK(team_number > 0),
+                class_id INTEGER NOT NULL, leg_number INTEGER NOT NULL CHECK(leg_number > 0), course_id INTEGER NOT NULL,
+                PRIMARY KEY(competition_id, team_number, leg_number),
+                FOREIGN KEY(competition_id, class_id) REFERENCES relay_groups(competition_id, class_id) ON DELETE CASCADE,
+                FOREIGN KEY(competition_id, course_id) REFERENCES courses(competition_id, id)
+            );
+            CREATE INDEX IF NOT EXISTS relay_course_assignments_group ON relay_course_assignments(competition_id, class_id);
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
@@ -119,10 +127,13 @@ public sealed partial class EventStore
             SELECT EXISTS (SELECT 1 FROM relay_members m JOIN relay_teams t
                 ON t.competition_id = m.competition_id AND t.id = m.team_id
                 WHERE t.competition_id = $event AND t.class_id = $class AND m.leg_number > $count)
+                OR EXISTS (SELECT 1 FROM relay_course_assignments a
+                    WHERE a.competition_id = $event AND a.class_id = $class
+                    GROUP BY a.class_id HAVING MAX(a.leg_number) <> $count)
             """, ("$event", eventId), ("$class", groupId), ("$count", courses.Count));
         overflow.Transaction = transaction;
         if (overflow.ExecuteScalar() is 1L)
-            throw new RegistrationException("Перед скороченням естафети звільніть учасників з етапів, які видаляються.");
+            throw new RegistrationException("Для зміни кількості етапів перевірте склад команд та імпортовані призначення карт.");
         using var clear = Command(connection, "DELETE FROM relay_legs WHERE competition_id = $event AND class_id = $class",
             ("$event", eventId), ("$class", groupId));
         clear.Transaction = transaction;
@@ -189,6 +200,13 @@ public sealed partial class EventStore
         var assigned = teams.Where(team => team.Id != teamId).SelectMany(team => team.Members).Select(member => member.ParticipantId).ToHashSet();
         if (roster.Values.Any(assigned.Contains))
             throw new RegistrationException("Учасник уже входить до іншої команди.");
+        if (teamId is long existingId && teams.FirstOrDefault(team => team.Id == existingId) is { } existing &&
+            (existing.Number != number || existing.GroupId != groupId))
+        {
+            var state = ReadRelayCourseImportState(connection, transaction, eventId);
+            if (state.TeamsWithReadouts.Contains(existingId) && state.Reservations.Any(item => item.GroupId == groupId || item.GroupId == existing.GroupId))
+                throw new RegistrationException("Команда має зчитки. Зміна номера або групи змінить призначені карти.");
+        }
         var id = WriteRelayTeam(connection, transaction, eventId, teamId, number, name, groupId);
         using var clear = Command(connection, "DELETE FROM relay_members WHERE competition_id = $event AND team_id = $id",
             ("$event", eventId), ("$id", id));
@@ -205,6 +223,12 @@ public sealed partial class EventStore
         long eventId, long? teamId, int number, string name, long groupId)
     {
         name = Required(name, "Введіть назву команди.");
+        using var reservation = Command(connection, """
+            SELECT class_id FROM relay_course_assignments WHERE competition_id = $event AND team_number = $number LIMIT 1
+            """, ("$event", eventId), ("$number", number));
+        reservation.Transaction = transaction;
+        if (reservation.ExecuteScalar() is long reservedGroup && reservedGroup != groupId)
+            throw new RegistrationException($"Номер команди {number} зарезервовано для іншої групи.");
         using var write = Command(connection, teamId.HasValue
             ? """
               UPDATE relay_teams SET team_number = $number, name = $name, class_id = $group

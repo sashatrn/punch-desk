@@ -11,9 +11,18 @@ internal sealed record IofControl(string Name, string Kind, GeoPosition? Positio
 }
 
 internal sealed record IofCourse(string Name, IReadOnlyList<IofControl> Points, IReadOnlyList<IofControl> OtherPoints,
-    string? Race, string? Issue = null, double? LengthMeters = null);
+    string? Race, string? Issue = null, double? LengthMeters = null)
+{
+    internal string? Family { get; init; }
+}
 
-internal sealed record IofCourseFile(IReadOnlyList<IofCourse> Courses, bool HasClassAssignments);
+internal sealed record IofRelayCourseAssignment(int Bib, string Group, IReadOnlyList<IofCourse> Legs);
+
+internal sealed record IofCourseFile(IReadOnlyList<IofCourse> Courses, bool HasClassAssignments)
+{
+    internal IReadOnlyList<IofRelayCourseAssignment> RelayAssignments { get; init; } = [];
+    internal IReadOnlyList<string> RelayAssignmentErrors { get; init; } = [];
+}
 
 internal static class IofCourseImport
 {
@@ -41,20 +50,81 @@ internal static class IofCourseImport
 
         var races = root.Elements(Iof + "RaceCourseData").ToArray();
         var courses = new List<IofCourse>();
+        var relayAssignments = new List<IofRelayCourseAssignment>();
+        var relayErrors = new List<string>();
         for (var index = 0; index < races.Length; index++)
         {
             var race = races[index];
             var raceNumber = (string?)race.Attribute("raceNumber");
             var raceLabel = races.Length > 1 || raceNumber is not null ? raceNumber ?? (index + 1).ToString() : null;
             var controls = race.Elements(Iof + "Control").Select(ReadControl).ToLookup(item => item.Name, StringComparer.Ordinal);
-            foreach (var course in race.Elements(Iof + "Course"))
-                courses.Add(ReadCourse(course, raceLabel, controls, courses.Count + 1, isRogaine));
+            var raceCourses = race.Elements(Iof + "Course").Select((course, position) =>
+                ReadCourse(course, raceLabel, controls, courses.Count + position + 1, isRogaine) with
+                { Family = course.Element(Iof + "CourseFamily")?.Value.Trim() }).ToArray();
+            courses.AddRange(raceCourses);
+            ReadRelayAssignments(race, raceCourses, relayAssignments, relayErrors);
         }
 
         if (courses.Count == 0)
             throw new RegistrationException("Файл IOF XML містить опис змагання, але в ньому немає дистанцій.");
 
-        return new IofCourseFile(courses, races.Any(race => race.Elements(Iof + "ClassCourseAssignment").Any()));
+        foreach (var duplicate in relayAssignments.GroupBy(assignment => assignment.Bib).Where(group => group.Count() > 1))
+            relayErrors.Add($"Номер команди {duplicate.Key} трапляється у файлі кілька разів.");
+
+        return new IofCourseFile(courses, races.Any(race => race.Elements(Iof + "ClassCourseAssignment").Any()))
+        {
+            RelayAssignments = relayAssignments,
+            RelayAssignmentErrors = relayErrors
+        };
+    }
+
+    private static void ReadRelayAssignments(XElement race, IReadOnlyList<IofCourse> courses,
+        List<IofRelayCourseAssignment> assignments, List<string> errors)
+    {
+        var byName = courses.ToLookup(course => course.Name, StringComparer.Ordinal);
+        foreach (var team in race.Elements(Iof + "TeamCourseAssignment"))
+        {
+            var bib = EventStore.ParsePositiveNumber(team.Element(Iof + "BibNumber")?.Value.Trim());
+            if (bib is null)
+            {
+                errors.Add("У TeamCourseAssignment бракує додатного номера команди.");
+                continue;
+            }
+
+            var legs = new SortedDictionary<int, IofCourse>();
+            var families = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var leg in team.Elements(Iof + "TeamMemberCourseAssignment"))
+            {
+                var number = EventStore.ParsePositiveNumber(leg.Element(Iof + "Leg")?.Value.Trim());
+                var name = leg.Element(Iof + "CourseName")?.Value.Trim() ?? "";
+                var matches = byName[name].Take(2).ToArray();
+                if (number is not int legNumber || matches is not [var course] || course.Issue is not null || !legs.TryAdd(legNumber, course))
+                {
+                    errors.Add($"Команда № {bib} · некоректний етап або невідома чи неоднозначна дистанція «{name}».");
+                    continue;
+                }
+
+                var family = leg.Element(Iof + "CourseFamily")?.Value.Trim();
+                if (string.IsNullOrWhiteSpace(family))
+                    family = course.Family;
+                if (!string.IsNullOrWhiteSpace(family))
+                    families.Add(family);
+                if (!string.IsNullOrWhiteSpace(course.Family) && !string.IsNullOrWhiteSpace(family) &&
+                    !string.Equals(course.Family, family, StringComparison.OrdinalIgnoreCase))
+                    errors.Add($"Команда № {bib} · група дистанції «{name}» не збігається з CourseFamily призначення.");
+            }
+
+            var group = team.Element(Iof + "ClassName")?.Value.Trim();
+            if (string.IsNullOrWhiteSpace(group) && families.Count == 1)
+                group = families.Single();
+            if (string.IsNullOrWhiteSpace(group) || legs.Count < 2 || !legs.Keys.SequenceEqual(Enumerable.Range(1, legs.Count)))
+            {
+                errors.Add($"Команда № {bib} · потрібні група й щонайменше два послідовно пронумеровані етапи.");
+                continue;
+            }
+
+            assignments.Add(new IofRelayCourseAssignment(bib.Value, group, legs.Values.ToArray()));
+        }
     }
 
     private static IofControl ReadControl(XElement item)

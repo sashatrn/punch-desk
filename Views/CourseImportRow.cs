@@ -19,13 +19,14 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
     private bool _isSelected;
     private bool _canSelectGroup;
     private string _importedControls = "";
+    private string _newName;
 
     public CourseImportRow(IofCourse course, CourseImportTarget? target, bool repeatedName, bool hasNamesakeGroup,
-        string suggestedName, bool addsPoints = false)
+        string suggestedName, bool addsPoints = false, bool coordinatesAlreadySaved = false)
     {
         Course = course;
         _target = target;
-        NewName = suggestedName;
+        _newName = suggestedName;
         var sameControls = target is not null && MatchesCourse(target.Course, course);
         var updatesLength = course.LengthMeters is { } length && length != target?.Course.LengthMeters;
         if (course.Issue is not null)
@@ -34,11 +35,12 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
             Options = [];
         }
         else if (target is not null && sameControls && !updatesLength && !addsPoints &&
-            !course.Points.Concat(course.OtherPoints).Any(point => point.Position is not null || point.MapPosition is not null))
+            (coordinatesAlreadySaved || !course.Points.Concat(course.OtherPoints).Any(point => point.Position is not null || point.MapPosition is not null)))
         {
             Detail = "Така дистанція з цими КП уже є у змаганні.";
             Options = [];
             MatchingCourse = hasNamesakeGroup ? null : target.Course;
+            RelayMatchingCourse = target.Course;
             _isSelected = MatchingCourse is not null;
         }
         else if (target is not null)
@@ -77,11 +79,31 @@ internal sealed class CourseImportRow : INotifyPropertyChanged
     public bool HasDetail => Detail.Length > 0;
     public bool CanChoose => Options.Count > 0;
     public bool CanSelect => CanChoose || _canSelectGroup;
-    public string NewName { get; set; }
+    public string NewName
+    {
+        get => _newName;
+        set
+        {
+            if (_newName == value)
+                return;
+            _newName = value;
+            OnPropertyChanged();
+        }
+    }
     public bool IsRenaming => Choice?.Action == CourseImportAction.Rename;
     public bool IsReplacing => IsSelected && Choice?.Action == CourseImportAction.Replace;
     public bool WarnAboutReadouts => IsReplacing && _target?.HasReadouts == true;
     public Course? MatchingCourse { get; }
+    internal Course? RelayMatchingCourse { get; }
+    internal long? RelayDestinationId => RelayMatchingCourse?.Id ?? (IsReplacing ? _target?.Course.Id : null);
+
+    internal string? RelayDestination => RelayMatchingCourse?.Name ?? (IsSelected ? Choice?.Action switch
+    {
+        CourseImportAction.Add => Course.Name,
+        CourseImportAction.Replace => _target?.Course.Name,
+        CourseImportAction.Rename => string.IsNullOrWhiteSpace(NewName) ? null : NewName.Trim(),
+        _ => null
+    } : null);
 
     public bool IsSelected
     {

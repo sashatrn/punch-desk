@@ -1,0 +1,118 @@
+using System.Text;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using PdfSharp.Pdf.IO;
+using PunchDesk.Data;
+using PunchDesk.Reports;
+using PunchDesk.Views;
+using Xunit;
+
+namespace PunchDesk.Tests;
+
+public sealed partial class RelayTests
+{
+    private const string ForkedXml = """
+        <CourseData xmlns="http://www.orienteering.org/datastandard/3.0" iofVersion="3.0">
+          <RaceCourseData>
+            <Course><Name>Ж 9_A</Name><CourseFamily>Ж 9</CourseFamily><Length>1200</Length>
+              <CourseControl><Control>31</Control></CourseControl><CourseControl><Control>40</Control></CourseControl>
+            </Course>
+            <Course><Name>Ж 9_B</Name><CourseFamily>Ж 9</CourseFamily><Length>1250</Length>
+              <CourseControl><Control>32</Control></CourseControl><CourseControl><Control>40</Control></CourseControl>
+            </Course>
+            <TeamCourseAssignment><BibNumber>1</BibNumber>
+              <TeamMemberCourseAssignment><Leg>2</Leg><CourseName>Ж 9_B</CourseName><CourseFamily>Ж 9</CourseFamily></TeamMemberCourseAssignment>
+              <TeamMemberCourseAssignment><Leg>1</Leg><CourseName>Ж 9_A</CourseName><CourseFamily>Ж 9</CourseFamily></TeamMemberCourseAssignment>
+            </TeamCourseAssignment>
+            <TeamCourseAssignment><BibNumber>2</BibNumber>
+              <TeamMemberCourseAssignment><Leg>1</Leg><CourseName>Ж 9_B</CourseName></TeamMemberCourseAssignment>
+              <TeamMemberCourseAssignment><Leg>2</Leg><CourseName>Ж 9_A</CourseName></TeamMemberCourseAssignment>
+            </TeamCourseAssignment>
+          </RaceCourseData>
+        </CourseData>
+        """;
+
+    [AvaloniaFact]
+    public async Task RelayCoursePreviewImportsReservationsAndMatchesTeamsRegisteredLater()
+    {
+        var store = Open();
+        var race = store.AddCompetition("Розсіювання", Date, CompetitionFormat.Relay);
+        var competition = Assert.Single(store.GetCompetitions());
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ForkedXml));
+        var file = await IofCourseImport.ReadAsync(stream);
+        Assert.Empty(file.RelayAssignmentErrors);
+        Assert.Equal(new[] { "Ж 9_A", "Ж 9_B" }, file.RelayAssignments[0].Legs.Select(course => course.Name));
+
+        var import = new CourseImportDialog(store, competition, "relay.xml", file);
+        import.Show();
+        var preview = import.FindControl<DataGrid>("RelayAssignmentsPreview")!;
+        Assert.All(preview.ItemsSource!.OfType<RelayCourseImportRow>(), row => Assert.Equal("Зарезервувати номер", row.Status));
+        Assert.Equal(2, preview.ItemsSource!.OfType<RelayCourseImportRow>().Count());
+        var save = import.FindControl<Button>("ImportButton")!;
+        Assert.True(save.IsEnabled);
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(import.IsVisible);
+
+        Assert.Empty(store.GetRelayTeams(race));
+        var group = Assert.Single(store.GetRelayGroups(race));
+        Assert.Equal("Ж 9", group.Name);
+        Assert.Equal(2, group.LegCount);
+        store.SaveRelayGroup(race, group.Id, new TimeOnly(10, 0), group.CourseIds);
+        var byName = store.GetCourses(race).ToDictionary(course => course.Name);
+        var reservations = store.GetRelayCourseReservations(race);
+        Assert.Equal(new[] { byName["Ж 9_A"].Id, byName["Ж 9_B"].Id }, reservations[0].CourseIds);
+
+        var entrants = Enumerable.Range(0, 4).Select(index => new ParticipantRow
+        {
+            FamilyName = "Лисенко", GivenName = $"Учасник {index + 1}", Chip = (8101 + index).ToString(),
+            ImportTeamNumber = (index / 2 + 1).ToString(), ImportTeamName = $"Команда {index / 2 + 1}",
+            ImportRelayLeg = (index % 2 + 1).ToString()
+        }).ToArray();
+        var roster = store.PreviewRelayImport(race, entrants);
+        Assert.All(entrants, row => Assert.Empty(row.Error));
+        store.ImportRelayParticipants(race, entrants, roster);
+        var start = TeamRogaineResults.ResolveStart(Date, new TimeOnly(10, 0))!.Value;
+        var finish = start.AddMinutes(20);
+        store.AddReadout(race, new CardReadoutInput(8101, finish, null, start.AddMinutes(10), [new(31, start.AddMinutes(4)), new(40, start.AddMinutes(8))]));
+        store.AddReadout(race, new CardReadoutInput(8102, finish, null, finish, [new(32, start.AddMinutes(13)), new(40, start.AddMinutes(18))]));
+        store.AddReadout(race, new CardReadoutInput(8103, finish, null, start.AddMinutes(10), [new(31, start.AddMinutes(4)), new(40, start.AddMinutes(8))]));
+        var snapshot = store.GetRelaySnapshot(race)!;
+        Assert.Equal("OK", snapshot.Teams[0].Status);
+        Assert.Contains("32", snapshot.Teams[1].Status);
+        Assert.Equal(byName["Ж 9_B"].Id, Assert.Single(store.GetReadouts(race), row => row.Chip == 8103).CourseId);
+
+        var repeat = new CourseImportDialog(store, competition, "relay.xml", file);
+        repeat.Show();
+        Assert.All(repeat.FindControl<DataGrid>("RelayAssignmentsPreview")!.ItemsSource!.OfType<RelayCourseImportRow>(),
+            row => Assert.Equal("Уже імпортовано", row.Status));
+        repeat.FindControl<Button>("ImportButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(repeat.IsVisible);
+        Assert.Equal(2, store.GetCourses(race).Count);
+
+        var changed = new RelayCourseImportTeam(1, new RelayCourseImportGroup(group.Id, group.Name), ["Ж 9_B", "Ж 9_A"]);
+        Assert.Throws<RegistrationException>(() => store.ImportCourses(race, [new("Нова", [new CourseControl("55", 55)])],
+            relay: new RelayCourseImportPlan([changed])));
+        Assert.Equal(2, store.GetCourses(race).Count);
+        Assert.Equal(byName["Ж 9_A"].Id, store.GetRelayCourseReservations(race)[0].CourseIds[0]);
+
+        var pdf = RelayMapListPdf.Create(competition, store.GetRelayGroups(race), reservations, store.GetCourses(race));
+        using var mapList = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
+        Assert.Equal(1, mapList.PageCount);
+    }
+
+    [Fact]
+    public async Task RelayParserReportsBrokenCourseReferencesAndDuplicateBibNumbers()
+    {
+        var xml = ForkedXml.Replace("<BibNumber>2</BibNumber>", "<BibNumber>1</BibNumber>", StringComparison.Ordinal);
+        using var duplicate = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+        var file = await IofCourseImport.ReadAsync(duplicate);
+        Assert.Contains(file.RelayAssignmentErrors, error => error.Contains("кілька разів"));
+
+        xml = ForkedXml.Replace("<CourseName>Ж 9_B</CourseName>", "<CourseName>Невідома</CourseName>", StringComparison.Ordinal);
+        using var unknown = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+        file = await IofCourseImport.ReadAsync(unknown);
+        Assert.Contains(file.RelayAssignmentErrors, error => error.Contains("Невідома"));
+        Assert.Equal(2, file.Courses.Count);
+    }
+}

@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:views="using:PunchDesk.Views"
+        xmlns:views="using:PunchDesk.Views" xmlns:data="using:PunchDesk.Data"
         x:Class="PunchDesk.Views.CourseImportDialog"
         Title="Імпорт дистанцій з IOF XML" Width="800" Height="580" MinWidth="620" MinHeight="390"
         WindowStartupLocation="CenterOwner">
@@ -12,9 +12,34 @@
         <TextBlock Classes="muted" TextWrapping="Wrap"
                    Text="Групи створюються для позначених дистанцій. Наявні групи збережуть свої прив’язки." />
       </StackPanel>
+      <CheckBox x:Name="ImportRelayAssignments" Content="Імпортувати розсіювання за номерами команд"
+                IsVisible="False" IsChecked="True" />
     </StackPanel>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="8">
+        <Border x:Name="RelayAssignmentsPanel" Classes="panel" Padding="12" IsVisible="False">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="section" Text="Розсіювання" />
+            <StackPanel x:Name="RelayGroupMappings" Spacing="4" />
+            <TextBlock x:Name="RelaySummary" Classes="muted" TextWrapping="Wrap" />
+            <TextBlock x:Name="RelayErrors" Classes="error" TextWrapping="Wrap" IsVisible="False" />
+            <DataGrid x:Name="RelayAssignmentsPreview" Height="195" AutoGenerateColumns="False" IsReadOnly="True"
+                      AutomationProperties.Name="Попередній перегляд розсіювання">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="№" Width="54" Binding="{Binding Bib, DataType=data:RelayCourseImportRow}" />
+                <DataGridTextColumn Header="Група" Width="112" Binding="{Binding Group, DataType=data:RelayCourseImportRow}" />
+                <DataGridTextColumn Header="Дистанції за етапами" Width="2*" Binding="{Binding Courses, DataType=data:RelayCourseImportRow}" />
+                <DataGridTemplateColumn Header="Призначення" Width="*" MinWidth="135">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate x:DataType="data:RelayCourseImportRow">
+                      <TextBlock Margin="8,3" Text="{Binding Status}" TextWrapping="Wrap" Classes.error="{Binding IsError}" />
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+        </Border>
         <TextBlock x:Name="DuplicateCodes" Classes="error" IsVisible="False" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite" />
         <Border x:Name="MappingPanel" Classes="panel" Padding="12" IsVisible="False">

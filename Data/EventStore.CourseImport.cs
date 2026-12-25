@@ -7,7 +7,10 @@ internal sealed record CourseImportTarget(Course Course, bool HasReadouts);
 internal sealed record CourseImportChange(string Name, IReadOnlyList<CourseControl> Controls, CourseImportTarget? Replace = null,
     IReadOnlyList<ControlPoint>? OtherPoints = null, double? LengthMeters = null);
 
-internal sealed record CourseImportResult(int Added, int Replaced, int GroupsAdded = 0, int GroupConflicts = 0);
+internal sealed record CourseImportResult(int Added, int Replaced, int GroupsAdded = 0, int GroupConflicts = 0)
+{
+    internal int RelayReservations { get; init; }
+}
 
 public sealed partial class EventStore
 {
@@ -63,12 +66,15 @@ public sealed partial class EventStore
     }
 
     internal CourseImportResult ImportCourses(long eventId, IReadOnlyList<CourseImportChange> changes,
-        bool createGroups = false, IReadOnlyList<Course>? matchingCourses = null)
+        bool createGroups = false, IReadOnlyList<Course>? matchingCourses = null, RelayCourseImportPlan? relay = null)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         var existing = ReadCourseImportTargets(connection, eventId, transaction)
             .ToDictionary(target => target.Course.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var course in relay?.ExpectedCourses ?? [])
+            if (!existing.TryGetValue(course.Name, out var current) || current.Course != course)
+                throw new RegistrationException($"Дистанція «{course.Name}» змінилася. Відкрийте попередній перегляд знову.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var groupTargets = new Dictionary<long, string>();
         var added = 0;
@@ -104,6 +110,9 @@ public sealed partial class EventStore
                 throw new RegistrationException($"Дистанція «{name}» змінилася після відкриття перегляду. Відкрийте імпорт знову.");
             if (current.HasReadouts && !expected.HasReadouts)
                 throw new RegistrationException($"Для дистанції «{name}» з’явилися зчитки. Відкрийте імпорт знову, щоб переглянути наслідки заміни.");
+            if (relay is { Teams.Count: > 0 } && current.HasReadouts &&
+                !current.Course.GetControlCodes().SequenceEqual(change.Controls.Select(control => control.Code)))
+                throw new RegistrationException($"Дистанція «{name}» має зчитки. Під час імпорту розсіювання її КП не можна змінити.");
 
             UpdateCourse(connection, eventId, current.Course.Id, current.Course.Name, change.Controls, transaction,
                 lengthMeters: change.LengthMeters);
@@ -159,11 +168,15 @@ public sealed partial class EventStore
         if (seedRogaineScores)
             SeedRogaineControlScores(connection, transaction, eventId, changes.SelectMany(change => change.Controls));
 
+        var relayResult = relay is { Teams.Count: > 0 } ? ImportRelayCourseAssignments(connection, transaction, eventId, relay) : default;
         transaction.Commit();
-        if (replaced > 0 || createGroups || seedRogaineScores)
+        if (replaced > 0 || createGroups || seedRogaineScores || relayResult.Reservations > 0)
             NotifyResultsChanged(eventId);
 
-        return new CourseImportResult(added, replaced, groupsAdded, groupConflicts);
+        return new CourseImportResult(added, replaced, groupsAdded + relayResult.GroupsAdded, groupConflicts)
+        {
+            RelayReservations = relayResult.Reservations
+        };
     }
 
     private List<CourseImportTarget> ReadCourseImportTargets(SqliteConnection connection, long eventId,
@@ -177,12 +190,18 @@ public sealed partial class EventStore
                 JOIN participants p ON p.competition_id = g.competition_id AND p.class_id = g.id
                 JOIN card_readouts r ON r.competition_id = p.competition_id AND r.participant_id = p.id
                 WHERE g.competition_id = c.competition_id AND sc.course_id = c.id AND r.stage_id = $stage
+                    AND NOT EXISTS (SELECT 1 FROM relay_competitions f WHERE f.competition_id = g.competition_id)
             ) OR EXISTS (
                 SELECT 1 FROM relay_legs l
                 JOIN relay_teams t ON t.competition_id = l.competition_id AND t.class_id = l.class_id
                 JOIN relay_members m ON m.competition_id = t.competition_id AND m.team_id = t.id AND m.leg_number = l.leg_number
                 JOIN card_readouts r ON r.competition_id = m.competition_id AND r.participant_id = m.participant_id
-                WHERE l.competition_id = c.competition_id AND l.course_id = c.id AND r.stage_id = $stage
+                LEFT JOIN relay_course_assignments a ON a.competition_id = t.competition_id AND a.team_number = t.team_number
+                    AND a.class_id = t.class_id AND a.leg_number = l.leg_number
+                WHERE l.competition_id = c.competition_id AND r.stage_id = $stage
+                    AND CASE WHEN EXISTS (SELECT 1 FROM relay_course_assignments f
+                        WHERE f.competition_id = t.competition_id AND f.class_id = t.class_id)
+                        THEN a.course_id ELSE l.course_id END = c.id
             )
             FROM course_sequences c JOIN courses d ON d.id = c.id WHERE c.competition_id = $event AND d.stage_id = $stage
             """, ("$event", eventId), ("$stage", GetStageId(connection, transaction, eventId)));

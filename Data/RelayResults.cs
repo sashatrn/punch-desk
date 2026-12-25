@@ -15,7 +15,7 @@ internal sealed record RelayReadout(long Id, DateTimeOffset? Finish, IReadOnlyLi
 internal static class RelayResults
 {
     internal static RelayResult Calculate(RelayTeam team, IReadOnlyList<Course?> courses, DateTimeOffset? groupStart,
-        IReadOnlyDictionary<long, RelayReadout> readouts)
+        IReadOnlyDictionary<long, RelayReadout> readouts, bool missingAssignment = false)
     {
         var members = team.Members.ToDictionary(member => member.Leg);
         var legs = new List<RelayLegResult>(courses.Count);
@@ -35,7 +35,7 @@ internal static class RelayResults
             var (status, issue) = (member, course, readout, finish, start) switch
             {
                 (null, _, _, _, _) => ("Учасника не призначено", false),
-                (_, null, _, _, _) => ("Дистанцію не призначено", true),
+                (_, null, _, _, _) => (missingAssignment ? "Варіант не призначено" : "Дистанцію не призначено", true),
                 (_, _, null, _, _) => ("Очікує зчитку", false),
                 (_, _, _, null, _) => ("Бракує фінішу", true),
                 _ when errors.Length > 0 => ($"Помилки КП · {string.Join(", ", errors)}", true),

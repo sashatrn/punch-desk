@@ -14,6 +14,8 @@ public partial class MainWindow
         var preview = _store.GetClassRemoval(competition.Id, group.Id);
         var title = "Видалити групу";
         var prompt = $"Видалити групу «{preview.Group.Name}»?";
+        if (preview.ReservedRelayNumbers > 0)
+            prompt += $" Також буде видалено призначення карт для {preview.ReservedRelayNumbers} номерів команд.";
         RaceClass? destination = null;
         if (preview.ActiveParticipants + preview.ArchivedParticipants > 0)
         {
