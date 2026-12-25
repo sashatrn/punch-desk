@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace PunchDesk.Data;
 
-internal enum CompetitionFormat { Classic, Rogaine, TeamRogaine }
+internal enum CompetitionFormat { Classic, Rogaine, TeamRogaine, Relay }
 
 public sealed record Competition(long Id, string Name, DateOnly Date)
 {
@@ -15,6 +15,8 @@ public sealed record Competition(long Id, string Name, DateOnly Date)
     internal AppliedScoringRules? Rules { get; init; }
     internal RogaineRules? Rogaine { get; init; }
     internal bool IsTeamRogaine { get; init; }
+    internal bool IsRelay { get; init; }
+    internal bool HasTeams => IsTeamRogaine || IsRelay;
     public string DisplayName => IsTest ? $"{Name} (тестове)" : Name;
     public string DisplayDate => Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
 }
@@ -103,11 +105,13 @@ public sealed class ParticipantRow : INotifyPropertyChanged
     public string? StartNumber { get; set; } = "";
     public string? TeamName { get; init; }
     public int? TeamNumber { get; init; }
+    public int? RelayLeg { get; init; }
     public string? TeamLabel => TeamNumber is int number ? $"№ {number} · {TeamName}" : null;
     internal string? TeamClassName { get; init; }
     public string? ClipboardClassName => TeamClassName ?? ClassName;
     public string? ImportTeamName { get; set; }
     public string? ImportTeamNumber { get; set; }
+    public string? ImportRelayLeg { get; set; }
     public string TeamImportStatus
     {
         get => _teamImportStatus;

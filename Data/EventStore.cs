@@ -121,6 +121,7 @@ public sealed partial class EventStore
         InitializeOverallResults(connection, transaction);
         InitializeRogaine(connection, transaction);
         InitializeTeamRogaine(connection, transaction);
+        InitializeRelay(connection, transaction);
         InitializeControlPoints(connection, transaction);
         transaction.Commit();
         UpgradeStageBindings(connection);
@@ -146,7 +147,8 @@ public sealed partial class EventStore
     private const string CompetitionColumns = """
         c.id, c.name, c.race_date, c.is_test, c.result_scoring, c.team_scoring,
         rules.limit_minutes, rules.penalty_per_minute, rules.max_overtime_minutes, rules.max_team_control_interval_minutes,
-        EXISTS (SELECT 1 FROM team_rogaine_settings team_rules WHERE team_rules.competition_id = c.id)
+        EXISTS (SELECT 1 FROM team_rogaine_settings team_rules WHERE team_rules.competition_id = c.id),
+        EXISTS (SELECT 1 FROM relay_competitions relay WHERE relay.competition_id = c.id)
         """;
 
     public IReadOnlyList<Competition> GetCompetitions() => Read($"""
@@ -217,7 +219,8 @@ public sealed partial class EventStore
         TeamScoring = ReadTeamScoring(row.GetString(5)),
         Rogaine = row.IsDBNull(6) ? null : new RogaineRules(row.GetInt32(6), row.GetInt32(7), row.IsDBNull(8) ? null : row.GetInt32(8),
             row.IsDBNull(9) ? null : row.GetInt32(9)),
-        IsTeamRogaine = row.GetBoolean(10)
+        IsTeamRogaine = row.GetBoolean(10),
+        IsRelay = row.GetBoolean(11)
     };
 
     public IReadOnlyList<Course> GetCourses(long eventId) => Read(
@@ -268,13 +271,16 @@ public sealed partial class EventStore
 
     private IReadOnlyList<ParticipantRow> ReadParticipants(long eventId, bool archived) => Read("""
         SELECT p.id, p.family_name, p.given_name, c.name, COALESCE(club.name, ''), COALESCE(p.chip, p.archived_chip), p.chip_rented, p.club_id,
-            t.name, t.number, tc.name, p.start_number
+            COALESCE(t.name, rt.name), COALESCE(t.number, rt.team_number), COALESCE(tc.name, rc.name), p.start_number, rm.leg_number
         FROM participants p
         JOIN race_classes c ON c.id = p.class_id
         LEFT JOIN clubs club ON club.id = p.club_id
         LEFT JOIN rogaine_team_members m ON m.competition_id = p.competition_id AND m.participant_id = p.id
         LEFT JOIN rogaine_teams t ON t.competition_id = m.competition_id AND t.id = m.team_id
         LEFT JOIN race_classes tc ON tc.id = t.class_id
+        LEFT JOIN relay_members rm ON rm.competition_id = p.competition_id AND rm.participant_id = p.id
+        LEFT JOIN relay_teams rt ON rt.competition_id = rm.competition_id AND rt.id = rm.team_id
+        LEFT JOIN race_classes rc ON rc.id = rt.class_id
         WHERE p.competition_id = $event AND p.is_archived = $archived ORDER BY p.id
         """, row => new ParticipantRow
         {
@@ -285,7 +291,8 @@ public sealed partial class EventStore
             TeamName = row.IsDBNull(8) ? null : row.GetString(8),
             TeamNumber = row.IsDBNull(9) ? null : row.GetInt32(9),
             TeamClassName = row.IsDBNull(10) ? null : row.GetString(10),
-            StartNumber = row.IsDBNull(11) ? "" : row.GetInt32(11).ToString(CultureInfo.InvariantCulture)
+            StartNumber = row.IsDBNull(11) ? "" : row.GetInt32(11).ToString(CultureInfo.InvariantCulture),
+            RelayLeg = row.IsDBNull(12) ? null : row.GetInt32(12)
         }, ("$event", eventId), ("$archived", archived));
 
     public long AddCompetition(string name, DateOnly date, bool isRogaine = false) =>
@@ -329,6 +336,12 @@ public sealed partial class EventStore
             InsertRogaineRules(connection, transaction, eventId);
         if (format == CompetitionFormat.TeamRogaine)
             InsertTeamRogaineSettings(connection, transaction, eventId);
+        if (format == CompetitionFormat.Relay)
+        {
+            using var relay = Command(connection, "INSERT INTO relay_competitions VALUES ($event)", ("$event", eventId));
+            relay.Transaction = transaction;
+            relay.ExecuteNonQuery();
+        }
         return eventId;
     }
 
@@ -521,6 +534,16 @@ public sealed partial class EventStore
         classIds ??= ValidateRows(connection, transaction, eventId, rows, editingParticipantId: update ? rows[0].Id : 0);
         if (rows.Any(row => row.Error.Length > 0))
             throw new RegistrationException(rows.Count == 1 ? rows[0].Error : "Виправте помилки перед збереженням.");
+        if (update)
+        {
+            using var relay = Command(connection, """
+                SELECT t.class_id FROM relay_members m JOIN relay_teams t ON t.competition_id = m.competition_id AND t.id = m.team_id
+                WHERE m.competition_id = $event AND m.participant_id = $participant
+                """, ("$event", eventId), ("$participant", rows[0].Id));
+            relay.Transaction = transaction;
+            if (relay.ExecuteScalar() is long group && group != classIds[0])
+                throw new RegistrationException("Щоб змінити групу учасника, спочатку звільніть його етап у команді.");
+        }
 
         var ids = new long[rows.Count];
         for (var index = 0; index < rows.Count; index++)
@@ -584,7 +607,7 @@ public sealed partial class EventStore
         var duplicateChips = rows.Select(row => ParseChip(row.Chip)).OfType<int>()
             .GroupBy(chip => chip).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
         var teamCompetition = rows.Any(row => !string.IsNullOrWhiteSpace(row.StartNumber)) &&
-            ReadResultsCompetition(connection, transaction, eventId)?.IsTeamRogaine == true;
+            ReadResultsCompetition(connection, transaction, eventId)?.HasTeams == true;
         var startNumbers = rows.Select(row => ParsePositiveNumber(row.StartNumber)).ToArray();
         var duplicateStartNumbers = startNumbers.OfType<int>().GroupBy(number => number)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();

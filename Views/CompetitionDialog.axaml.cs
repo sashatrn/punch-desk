@@ -67,6 +67,7 @@ public partial class CompetitionDialog : Window
             {
                 1 => Data.CompetitionFormat.Rogaine,
                 2 => Data.CompetitionFormat.TeamRogaine,
+                3 => Data.CompetitionFormat.Relay,
                 _ => Data.CompetitionFormat.Classic
             };
             Close(_competitionId is long race ? _store.AddStage(race, name, raceDate).Id

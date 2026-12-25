@@ -70,6 +70,7 @@ public sealed partial class EventStore
         // Team membership and per-stage start times cascade from their respective parent rows.
         using var delete = Command(connection, """
             DELETE FROM rogaine_teams WHERE competition_id = $event;
+            DELETE FROM relay_teams WHERE competition_id = $event;
             UPDATE team_rogaine_settings SET start_second = NULL WHERE competition_id = $event;
             DELETE FROM participants WHERE competition_id = $event;
             """, ("$event", eventId));

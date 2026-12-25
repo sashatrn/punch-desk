@@ -1,0 +1,14 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.RelayEditorDialog" Width="500" Height="520" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="22" RowDefinitions="*,Auto,Auto" RowSpacing="10">
+    <ScrollViewer>
+      <StackPanel x:Name="Fields" Spacing="10" />
+    </ScrollViewer>
+    <TextBlock Grid.Row="1" x:Name="Error" Classes="error" IsVisible="False" />
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Скасувати" IsCancel="True" Click="Cancel" />
+      <Button Content="Зберегти" Classes="primary" IsDefault="True" Click="Save" />
+    </StackPanel>
+  </Grid>
+</Window>

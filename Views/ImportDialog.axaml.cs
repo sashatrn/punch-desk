@@ -11,6 +11,9 @@ public partial class ImportDialog : Window
     private readonly long _eventId;
     private readonly ClipboardTable _table;
     private readonly bool _isTeamRogaine;
+    private readonly bool _isRelay;
+    private bool HasTeams => _isTeamRogaine || _isRelay;
+    private IReadOnlyList<RelayImportEntry?>? _relayPreview;
     private readonly (int Field, ComboBox Selector)[] _mapping;
     private RogaineTeamImportPreview? _teamPreview;
     private List<ParticipantRow> _rows = [];
@@ -24,12 +27,19 @@ public partial class ImportDialog : Window
         _eventId = competition.Id;
         _table = table;
         _isTeamRogaine = competition.IsTeamRogaine;
+        _isRelay = competition.IsRelay;
         InitializeComponent();
         var clubColumn = Preview.Columns.Single(column => Equals(column.ColumnKey, "club"));
-        TeamSourcePanel.IsVisible = _isTeamRogaine;
-        TeamNumberSourcePanel.IsVisible = _isTeamRogaine;
-        StartNumberSourcePanel.IsVisible = !_isTeamRogaine;
-        if (_isTeamRogaine)
+        TeamSourcePanel.IsVisible = HasTeams;
+        TeamNumberSourcePanel.IsVisible = HasTeams;
+        StartNumberSourcePanel.IsVisible = !HasTeams;
+        RelayLegSourcePanel.IsVisible = _isRelay;
+        if (!_isRelay)
+        {
+            MappingPanel.ColumnDefinitions.RemoveAt(8);
+            Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "relay-leg")));
+        }
+        if (HasTeams)
         {
             Width = 1180;
             clubColumn.Header = ClubLabel.Text = "Клуб";
@@ -42,13 +52,14 @@ public partial class ImportDialog : Window
             Preview.Columns.Remove(Preview.Columns.Single(column => Equals(column.ColumnKey, "team-number")));
         }
 
-        GridColumnLayout.Attach(this, Preview, store, _isTeamRogaine ? "excel-team-preview" : "excel-preview");
+        GridColumnLayout.Attach(this, Preview, store, _isRelay ? "excel-relay-preview" : HasTeams ? "excel-team-preview" : "excel-preview");
         _mapping = [(0, FamilySource), (1, GivenSource), (2, ClassSource), (3, ClubSource), (4, ChipSource),
             (ClipboardTable.RentalField, RentalSource),
-            .._isTeamRogaine
+            ..HasTeams
                 ? new[] { (ClipboardTable.TeamField, TeamSource), (ClipboardTable.TeamNumberField, TeamNumberSource) }
-                : new[] { (ClipboardTable.StartNumberField, StartNumberSource) }];
-        HasHeader.IsChecked = table.HasHeaders(_isTeamRogaine);
+                : new[] { (ClipboardTable.StartNumberField, StartNumberSource) },
+            .._isRelay ? new[] { (ClipboardTable.RelayLegField, RelayLegSource) } : Array.Empty<(int, ComboBox)>()];
+        HasHeader.IsChecked = table.HasHeaders(HasTeams, _isRelay);
         HasHeader.IsCheckedChanged += (_, _) => LoadColumns();
         foreach (var (_, selector) in _mapping)
             selector.SelectionChanged += (_, _) => RebuildPreview();
@@ -64,7 +75,7 @@ public partial class ImportDialog : Window
         foreach (var (field, selector) in _mapping)
         {
             selector.ItemsSource = options;
-            selector.SelectedIndex = _table.DefaultColumn(field, header, _isTeamRogaine) + 1;
+            selector.SelectedIndex = _table.DefaultColumn(field, header, HasTeams, _isRelay) + 1;
         }
 
         _settingColumns = false;
@@ -98,12 +109,14 @@ public partial class ImportDialog : Window
                     current.Club = old.Club;
                 if (mapping[4] == previousMapping[4])
                     current.Chip = old.Chip;
-                if (!_isTeamRogaine && mapping[ClipboardTable.StartNumberField] == previousMapping[ClipboardTable.StartNumberField])
+                if (!HasTeams && mapping[ClipboardTable.StartNumberField] == previousMapping[ClipboardTable.StartNumberField])
                     current.StartNumber = old.StartNumber;
-                if (_isTeamRogaine && mapping[ClipboardTable.TeamField] == previousMapping[ClipboardTable.TeamField])
+                if (HasTeams && mapping[ClipboardTable.TeamField] == previousMapping[ClipboardTable.TeamField])
                     current.ImportTeamName = old.ImportTeamName;
-                if (_isTeamRogaine && mapping[ClipboardTable.TeamNumberField] == previousMapping[ClipboardTable.TeamNumberField])
+                if (HasTeams && mapping[ClipboardTable.TeamNumberField] == previousMapping[ClipboardTable.TeamNumberField])
                     current.ImportTeamNumber = old.ImportTeamNumber;
+                if (_isRelay && mapping[ClipboardTable.RelayLegField] == previousMapping[ClipboardTable.RelayLegField])
+                    current.ImportRelayLeg = old.ImportRelayLeg;
                 if (mapping[ClipboardTable.RentalField] == previousMapping[ClipboardTable.RentalField])
                 {
                     current.IsChipRented = old.IsChipRented;
@@ -139,10 +152,13 @@ public partial class ImportDialog : Window
     private void ValidatePreview()
     {
         _teamPreview = null;
+        _relayPreview = null;
         try
         {
             if (_isTeamRogaine)
                 _teamPreview = _store.PreviewRogaineTeamImport(_eventId, _rows);
+            else if (_isRelay)
+                _relayPreview = _store.PreviewRelayImport(_eventId, _rows);
             else
                 _store.ValidateParticipants(_eventId, _rows);
             var mapping = GetMapping();
@@ -170,7 +186,7 @@ public partial class ImportDialog : Window
         if (!Preview.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true))
             return;
 
-        if (!_isTeamRogaine)
+        if (!HasTeams)
             ValidatePreview();
         if (!ImportButton.IsEnabled)
             return;
@@ -179,6 +195,8 @@ public partial class ImportDialog : Window
         {
             if (_teamPreview is { } teams)
                 _store.ImportRogaineTeamParticipants(_eventId, _rows, teams);
+            else if (_relayPreview is { } relay)
+                _store.ImportRelayParticipants(_eventId, _rows, relay);
             else
                 _store.AddParticipants(_eventId, _rows);
             Close(true);

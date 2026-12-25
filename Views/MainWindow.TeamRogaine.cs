@@ -8,6 +8,12 @@ public partial class MainWindow
 {
     private void ShowRogaineTeams(object? sender, RoutedEventArgs e)
     {
+        if (_event is { IsRelay: true } relay)
+        {
+            if (Run(() => RefreshRelayTeams(relay.Id)))
+                ShowSection(Section.Teams);
+            return;
+        }
         if (_event is not { IsTeamRogaine: true } competition)
             return;
 

@@ -52,6 +52,7 @@ public partial class MainWindow : Window
         GridColumnLayout.Attach(this, ReadoutsGrid, store, "readouts");
         GridColumnLayout.Attach(this, ClassesGrid, store, "classes");
         GridColumnLayout.Attach(this, RogaineTeamsGrid, store, "rogaine-teams");
+        GridColumnLayout.Attach(this, RelayTeamsGrid, store, "relay-teams");
         GridColumnLayout.Attach(this, CoursesGrid, store, "courses");
         GridColumnLayout.Attach(this, StartProtocolGrid, store, "start-protocol");
         GridColumnLayout.Attach(this, ClubsGrid, store, "clubs");
@@ -133,7 +134,7 @@ public partial class MainWindow : Window
         PdfAppearanceMenu.IsEnabled = hasOpenCompetition;
         if (_nativePdfAppearance is { } pdfAppearance)
             pdfAppearance.IsEnabled = hasOpenCompetition;
-        var canAddStage = hasOpenCompetition && _event?.Rogaine is null;
+        var canAddStage = _event is { Rogaine: null, IsRelay: false };
         AddStageMenu.IsEnabled = canAddStage;
         if (_nativeAddStage is { } addStage)
             addStage.IsEnabled = canAddStage;
@@ -272,13 +273,14 @@ public partial class MainWindow : Window
         CompetitionNavigation.IsVisible = hasCompetition;
         EmptyCompetitionNav.IsVisible = !hasCompetition;
         ParticipantsPage.IsVisible = section == Section.Participants;
-        var teamRogaine = _event?.IsTeamRogaine == true;
+        var teamRogaine = _event?.HasTeams == true;
         ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "start-number")).IsVisible = hasCompetition && !teamRogaine;
         ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "team")).IsVisible = teamRogaine;
         ParticipantsGrid.Columns.First(column => Equals(column.ColumnKey, "club")).Header = teamRogaine ? "Клуб" : "Клуб / команда";
-        TeamRogaineNav.IsVisible = _event?.IsTeamRogaine == true;
-        StartProtocolNav.IsVisible = hasCompetition && _event?.IsTeamRogaine == false;
-        TeamRogainePage.IsVisible = section == Section.Teams;
+        TeamRogaineNav.IsVisible = teamRogaine;
+        StartProtocolNav.IsVisible = hasCompetition && !teamRogaine;
+        TeamRogainePage.IsVisible = section == Section.Teams && _event?.IsTeamRogaine == true;
+        RelayTeamsPage.IsVisible = section == Section.Teams && _event?.IsRelay == true;
         ReadoutsPage.IsVisible = section == Section.Readouts;
         ClassesPage.IsVisible = section == Section.Classes;
         ClubsPage.IsVisible = section == Section.Clubs;
@@ -286,7 +288,7 @@ public partial class MainWindow : Window
         ControlPointsPage.IsVisible = section == Section.ControlPoints;
         StartProtocolPage.IsVisible = section == Section.StartProtocol;
         ParticipantsNav.Classes.Set("active", ParticipantsPage.IsVisible);
-        TeamRogaineNav.Classes.Set("active", TeamRogainePage.IsVisible);
+        TeamRogaineNav.Classes.Set("active", section == Section.Teams);
         ReadoutsNav.Classes.Set("active", ReadoutsPage.IsVisible);
         ClassesNav.Classes.Set("active", ClassesPage.IsVisible);
         ClubsNav.Classes.Set("active", ClubsPage.IsVisible);
@@ -414,7 +416,7 @@ public partial class MainWindow : Window
                 ? _store.GetParticipants(race.Id).FirstOrDefault(row => row.Id == id)
                     ?? throw new RegistrationException("Вибраного учасника вже немає у змаганні.")
                 : null;
-            var dialog = new ParticipantDialog(_store, race.Id, _classes, participant, race.IsTeamRogaine);
+            var dialog = new ParticipantDialog(_store, race.Id, _classes, participant, race.HasTeams);
             _siParticipantDialog = dialog;
             dialog.SetChipReaderAvailable(_readerConnected && !IsChipAssignment);
             dialog.CaptureChanged += ResetSiTarget;
@@ -436,7 +438,7 @@ public partial class MainWindow : Window
 
     private void CopyParticipantTeam(object? sender, DataGridRowClipboardEventArgs e)
     {
-        if (_event?.IsTeamRogaine != true)
+        if (_event?.HasTeams != true)
             return;
 
         var cells = e.ClipboardRowContent;
@@ -448,6 +450,11 @@ public partial class MainWindow : Window
             var number = e.IsColumnHeadersRow ? ClipboardTable.TeamNumberHeader
                 : (e.Item as ParticipantRow)?.TeamNumber?.ToString(CultureInfo.InvariantCulture) ?? "";
             cells.Insert(index + 1, new DataGridClipboardCellContent(e.Item, column, number));
+            if (_event.IsRelay)
+            {
+                var leg = e.IsColumnHeadersRow ? "Етап" : (e.Item as ParticipantRow)?.RelayLeg?.ToString(CultureInfo.InvariantCulture) ?? "";
+                cells.Insert(index + 2, new DataGridClipboardCellContent(e.Item, column, leg));
+            }
             break;
         }
     }

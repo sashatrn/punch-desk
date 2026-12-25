@@ -8,7 +8,8 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
     internal const int TeamField = 6;
     internal const int TeamNumberField = 7;
     internal const int StartNumberField = 8;
-    internal const int FieldCount = StartNumberField + 1;
+    internal const int RelayLegField = StartNumberField + 1;
+    internal const int FieldCount = RelayLegField + 1;
     internal const string TeamNumberHeader = "№ команди";
     private static readonly string[] TeamHeaders = ["команда", "назва команди", "team", "team name"];
     private static readonly string[][] HeaderNames =
@@ -21,14 +22,15 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
         ["оренда", "орендований чип", "орендований чіп", "rental", "rented", "rented chip"],
         TeamHeaders,
         [TeamNumberHeader, "номер команди", "team number", "team no", "team no."],
-        ["№", "стартовий номер", "№ учасника", "номер учасника", "bib", "bib number", "start number"]
+        ["№", "стартовий номер", "№ учасника", "номер учасника", "bib", "bib number", "start number"],
+        ["етап", "№ етапу", "leg", "leg number"]
     ];
 
     public int Width => rows.Max(row => row.Length);
     public bool HasHeader => HasHeaders(includeTeam: false);
 
-    internal bool HasHeaders(bool includeTeam) => Enumerable.Range(0, FieldCount)
-        .Count(field => DefaultColumn(field, hasHeader: true, includeTeam) >= 0) >= 2;
+    internal bool HasHeaders(bool includeTeam, bool includeRelay = false) => Enumerable.Range(0, FieldCount)
+        .Count(field => DefaultColumn(field, hasHeader: true, includeTeam, includeRelay) >= 0) >= 2;
 
     public static ClipboardTable Parse(string text)
     {
@@ -64,9 +66,10 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
         return string.IsNullOrEmpty(example) ? $"Стовпець {index + 1}" : $"{index + 1} · {example}";
     }
 
-    public int DefaultColumn(int field, bool hasHeader, bool includeTeam = false)
+    public int DefaultColumn(int field, bool hasHeader, bool includeTeam = false, bool includeRelay = false)
     {
-        if ((includeTeam && field == StartNumberField) || (!includeTeam && field is TeamField or TeamNumberField))
+        if ((includeTeam && field == StartNumberField) || (!includeTeam && field is TeamField or TeamNumberField) ||
+            (field == RelayLegField && !includeRelay))
             return -1;
         if (!hasHeader)
             return field < RentalField && field < Width ? field : -1;
@@ -86,7 +89,8 @@ internal sealed class ClipboardTable(IReadOnlyList<string[]> rows)
                 InvalidRentalValue = rental is not ("" or "0" or "1"),
                 ImportTeamName = mapping.Count > TeamField ? Cell(row, mapping[TeamField]) : null,
                 ImportTeamNumber = mapping.Count > TeamNumberField ? Cell(row, mapping[TeamNumberField]) : null,
-                StartNumber = mapping.Count > StartNumberField ? Cell(row, mapping[StartNumberField]) : ""
+                StartNumber = mapping.Count > StartNumberField ? Cell(row, mapping[StartNumberField]) : "",
+                ImportRelayLeg = mapping.Count > RelayLegField ? Cell(row, mapping[RelayLegField]) : null
             };
         }).ToList();
 

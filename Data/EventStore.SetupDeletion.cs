@@ -64,7 +64,8 @@ public sealed partial class EventStore
     private static void EnsureClassHasNoRogaineTeams(SqliteConnection connection, SqliteTransaction transaction, long eventId, long classId)
     {
         using var command = Command(connection, """
-            SELECT 1 FROM rogaine_teams WHERE competition_id = $event AND class_id = $class LIMIT 1
+            SELECT 1 FROM rogaine_teams WHERE competition_id = $event AND class_id = $class
+            UNION ALL SELECT 1 FROM relay_teams WHERE competition_id = $event AND class_id = $class LIMIT 1
             """, ("$event", eventId), ("$class", classId));
         command.Transaction = transaction;
         if (command.ExecuteScalar() is 1L)
@@ -75,6 +76,7 @@ public sealed partial class EventStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: true);
+        EnsureCourseHasNoRelayLegs(connection, transaction, eventId, courseId);
         return ReadCourseRemoval(connection, transaction, eventId, courseId);
     }
 
@@ -82,6 +84,7 @@ public sealed partial class EventStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        EnsureCourseHasNoRelayLegs(connection, transaction, eventId, expected.Course.Id);
         var current = ReadCourseRemoval(connection, transaction, eventId, expected.Course.Id);
         if (current.HasReadouts)
             throw new RegistrationException("У групах цієї дистанції є зчитки. Видалення змінило б їхню звірку й результати.");
@@ -108,6 +111,15 @@ public sealed partial class EventStore
         delete.ExecuteNonQuery();
         transaction.Commit();
         NotifyResultsChanged(eventId);
+    }
+
+    private static void EnsureCourseHasNoRelayLegs(SqliteConnection connection, SqliteTransaction transaction, long eventId, long courseId)
+    {
+        using var command = Command(connection, "SELECT 1 FROM relay_legs WHERE competition_id = $event AND course_id = $course LIMIT 1",
+            ("$event", eventId), ("$course", courseId));
+        command.Transaction = transaction;
+        if (command.ExecuteScalar() is 1L)
+            throw new RegistrationException("Спочатку замініть дистанцію на етапах естафети, де її призначено.");
     }
 
     internal ControlPointRemoval GetControlPointRemoval(long eventId, long pointId)

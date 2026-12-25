@@ -32,9 +32,9 @@ public sealed partial class EventStore
         name = Required(name, "Введіть назву етапу.");
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        using var format = Command(connection, "SELECT 1 FROM rogaine_rules WHERE competition_id = $event", ("$event", eventId));
-        format.Transaction = transaction;
-        if (format.ExecuteScalar() is 1L)
+        if (ReadResultsCompetition(connection, transaction, eventId) is { IsRelay: true })
+            throw new RegistrationException("Естафета проводиться в один день. Етапи естафети налаштовуються в розділі «Команди».");
+        if (ReadResultsCompetition(connection, transaction, eventId)?.Rogaine is not null)
             throw new RegistrationException("Рогейн проводиться в один етап.");
         using var insert = Command(connection, """
             INSERT INTO competition_stages(competition_id, stage_number, name, race_date)

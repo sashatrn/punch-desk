@@ -60,6 +60,7 @@ public sealed partial class EventStore
 
         using var delete = Command(connection, """
             DELETE FROM team_rogaine_settings WHERE competition_id = $event;
+            DELETE FROM relay_competitions WHERE competition_id = $event;
             DELETE FROM card_readouts WHERE competition_id = $event;
             DELETE FROM participants WHERE competition_id = $event;
             DELETE FROM race_classes WHERE competition_id = $event;

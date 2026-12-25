@@ -541,6 +541,31 @@
             </Border>
           </Grid>
 
+          <Grid x:Name="RelayTeamsPage" IsVisible="False" RowDefinitions="Auto,Auto,*" RowSpacing="14">
+            <TextBlock Classes="heading" Text="Команди" />
+            <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="6">
+              <Button Content="Налаштувати групу…" Click="ConfigureRelayGroup" />
+              <Button Content="Додати команду…" Classes="primary" Click="AddRelayTeam" />
+              <Button x:Name="EditRelayTeamButton" Content="Редагувати…" Click="EditRelayTeam" IsEnabled="False" />
+              <Button x:Name="DeleteRelayTeamButton" Content="Видалити…" Click="DeleteRelayTeam" IsEnabled="False" />
+            </WrapPanel>
+            <Border Grid.Row="2" Classes="panel" Padding="0" ClipToBounds="True">
+              <Grid>
+                <DataGrid x:Name="RelayTeamsGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
+                          SelectionChanged="RelayTeamSelectionChanged" DoubleTapped="EditRelayTeam" AutomationProperties.Name="Команди естафети">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn ColumnKey="number" Header="№" Binding="{Binding Number, DataType=data:RelayTeam}" SortMemberPath="Number" Width="65" />
+                    <DataGridTextColumn ColumnKey="name" Header="Команда" Binding="{Binding Name, DataType=data:RelayTeam}" Width="*" />
+                    <DataGridTextColumn ColumnKey="group" Header="Група" Binding="{Binding Group, DataType=data:RelayTeam}" Width="*" />
+                    <DataGridTextColumn ColumnKey="roster" Header="Склад за етапами" Binding="{Binding Roster, DataType=data:RelayTeam}" Width="2*" />
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="RelayTeamsEmpty" Classes="muted empty-state" Text="Налаштуйте етапи групи й додайте першу команду." />
+              </Grid>
+            </Border>
+          </Grid>
+
           <Grid x:Name="CoursesPage" IsVisible="False" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
               <TextBlock Classes="heading" Text="Дистанції" VerticalAlignment="Center" />
