@@ -89,6 +89,34 @@ public sealed partial class RelayTests
         Assert.Equal(1, pdf.PageCount);
     }
 
+    [Theory]
+    [InlineData(3, Orientation.Portrait)]
+    [InlineData(7, Orientation.Landscape)]
+    public void RelayMapListShowsOneRowPerBibAndTheLegColumnsOfEachGroup(int legCount, Orientation orientation)
+    {
+        var store = Open();
+        store.AddCompetition("Естафета", Date, CompetitionFormat.Relay);
+        var competition = Assert.Single(store.GetCompetitions());
+        var courses = Enumerable.Range(1, legCount).Select(id => new Course(id, $"Варіант {id}", "31 32")).ToArray();
+        var route = courses.Select(course => course.Id).ToArray();
+        RelayGroup[] groups = [new(1, "Два етапи", null, [1, 2]), new(2, "Довша", null, route)];
+        RelayCourseReservation[] assignments = [new(2, 1, [2, 1]), new(1, 1, [1, 2]), new(3, 2, route)];
+
+        var document = RelayMapListPdf.CreateDocument(competition, groups, assignments, courses);
+        Assert.Equal(orientation, document.Sections[0].PageSetup.Orientation);
+        var tables = document.Sections[0].Elements.OfType<Table>().ToArray();
+        Assert.Equal(2, tables.Length);
+        Assert.Equal(4, tables[0].Rows.Count);
+        Assert.Equal(new[] { "№ команди", "Етап 1", "Етап 2" }, tables[0].Rows[1].Cells.OfType<Cell>().Select(Text));
+        Assert.Equal(new[] { "1", "Варіант 1", "Варіант 2" }, tables[0].Rows[2].Cells.OfType<Cell>().Select(Text));
+        Assert.Equal(new[] { "2", "Варіант 2", "Варіант 1" }, tables[0].Rows[3].Cells.OfType<Cell>().Select(Text));
+        Assert.Equal(3, tables[1].Rows.Count);
+        Assert.Equal(legCount + 1, tables[1].Columns.Count);
+        Assert.Equal($"Етап {legCount}", Text(tables[1].Rows[1].Cells[legCount]));
+        Assert.Equal($"Варіант {legCount}", Text(tables[1].Rows[2].Cells[legCount]));
+        Assert.All(tables, table => Assert.True(table.Rows[0].HeadingFormat && table.Rows[1].HeadingFormat));
+    }
+
     [AvaloniaFact]
     public async Task RelayJournalShowsTeamProgressAndTheSelectedLegCourse()
     {
