@@ -76,9 +76,10 @@ public sealed class StartProtocolTests : IDisposable
             Click(window, "AutomaticStartDrawButton");
             var dialog = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
             var separate = dialog.FindControl<CheckBox>("SeparateSharedFirstControl")!;
-            var groups = dialog.FindControl<ListBox>("Groups")!;
-            foreach (var group in groups.ItemsSource!.Cast<StartDrawGroup>().Where(group => group.Name is "А" or "Б"))
-                groups.SelectedItems!.Add(group);
+            var groups = dialog.FindControl<ItemsControl>("AutomaticGroups")!;
+            await FlushUi();
+            ToggleDrawGroup(dialog, groups, "А");
+            ToggleDrawGroup(dialog, groups, "Б");
 
             var preview = dialog.FindControl<DataGrid>("Preview")!;
             var apply = dialog.FindControl<Button>("ApplyButton")!;
@@ -347,7 +348,7 @@ public sealed class StartProtocolTests : IDisposable
             Click(window, "StartProtocolNav");
             Click(window, "AutomaticStartDrawButton");
             var automatic = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
-            var groups = automatic.FindControl<ListBox>("Groups")!;
+            var groups = automatic.FindControl<ItemsControl>("AutomaticGroups")!;
             for (var move = 0; move < 2; move++)
             {
                 await FlushUi();
@@ -356,7 +357,8 @@ public sealed class StartProtocolTests : IDisposable
 
             var savedGroups = groups.Items.Cast<StartDrawGroup>().ToArray();
             Assert.Equal(["Б", "А", "В", "Раніше"], savedGroups.Select(group => group.Name));
-            groups.SelectedItems!.Add(Assert.Single(savedGroups, group => group.Name == "А"));
+            await FlushUi();
+            ToggleDrawGroup(automatic, groups, "А");
             Click(automatic, "GenerateButton");
             Assert.Empty(store.GetStartProtocol(race).GroupPriority);
             Click(automatic, "ApplyButton");
@@ -371,7 +373,7 @@ public sealed class StartProtocolTests : IDisposable
             store.AddParticipants(race, [new ParticipantRow { FamilyName = "Новий", GivenName = "Ігор", ClassName = "Нова група" }]);
             Click(window, "AutomaticStartDrawButton");
             var reopened = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
-            var reopenedGroups = reopened.FindControl<ListBox>("Groups")!;
+            var reopenedGroups = reopened.FindControl<ItemsControl>("AutomaticGroups")!;
             Assert.Equal(["Б", "А", "В", "Раніше", "Нова група"], reopenedGroups.Items.Cast<StartDrawGroup>().Select(group => group.Name));
             await FlushUi();
             MoveGroupPriority(reopenedGroups, "Б", "LowerGroupPriorityButton");
@@ -449,21 +451,36 @@ public sealed class StartProtocolTests : IDisposable
 
             Click(window, "AutomaticStartDrawButton");
             var automatic = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
-            var autoGroups = automatic.FindControl<ListBox>("Groups")!;
+            var autoGroups = automatic.FindControl<ItemsControl>("AutomaticGroups")!;
             var autoPreview = automatic.FindControl<DataGrid>("Preview")!;
             var autoApply = automatic.FindControl<Button>("ApplyButton")!;
-            Click(automatic, "SelectAllGroupsButton");
-            Assert.Equal(autoGroups.ItemCount, autoGroups.SelectedItems!.Count);
+            var count = automatic.FindControl<TextBlock>("SelectedGroupCount")!;
+            var generate = automatic.FindControl<Button>("GenerateButton")!;
+            var toggleAll = automatic.FindControl<CheckBox>("ToggleAllGroups")!;
+            Assert.True(generate.IsVisible);
+            Assert.False(generate.IsEnabled);
+            Assert.Null(generate.FindAncestorOfType<ScrollViewer>());
+            Assert.Equal("Вибрано 0 з 4", count.Text);
+            Click(automatic, "ToggleAllGroups");
+            Assert.All(autoGroups.Items.Cast<StartDrawGroup>(), group => Assert.True(group.IsSelected));
+            Assert.True(toggleAll.IsChecked);
+            Assert.Equal("Вибрано 4 з 4", count.Text);
             Click(automatic, "GenerateButton");
             Assert.Equal(6, autoPreview.ItemsSource!.Cast<StartPreviewRow>().Count());
             Assert.True(autoApply.IsEnabled);
-            Click(automatic, "ClearGroupSelectionButton");
-            Assert.Empty(autoGroups.SelectedItems);
+            Click(automatic, "ToggleAllGroups");
+            Assert.All(autoGroups.Items.Cast<StartDrawGroup>(), group => Assert.False(group.IsSelected));
+            Assert.False(toggleAll.IsChecked);
+            Assert.Equal("Вибрано 0 з 4", count.Text);
+            Assert.False(generate.IsEnabled);
             Assert.Empty(autoPreview.ItemsSource!.Cast<StartPreviewRow>());
             Assert.False(autoApply.IsEnabled);
 
-            foreach (var group in autoGroups.ItemsSource!.Cast<StartDrawGroup>().Where(group => group.Name is "А" or "Б"))
-                autoGroups.SelectedItems.Add(group);
+            await FlushUi();
+            ToggleDrawGroup(automatic, autoGroups, "А");
+            ToggleDrawGroup(automatic, autoGroups, "Б");
+            Assert.Equal("Вибрано 2 з 4", count.Text);
+            Assert.Null(toggleAll.IsChecked);
             var compact = automatic.FindControl<CheckBox>("CompactStart")!;
             Assert.False(compact.IsChecked);
             compact.IsChecked = true;
@@ -473,7 +490,8 @@ public sealed class StartProtocolTests : IDisposable
                 MoveGroupPriority(autoGroups, "Б", "RaiseGroupPriorityButton");
             }
             Assert.Equal("Б", autoGroups.Items.Cast<StartDrawGroup>().First().Name);
-            Assert.Equal(["А", "Б"], autoGroups.SelectedItems.Cast<StartDrawGroup>().Select(group => group.Name).Order());
+            Assert.Equal(["А", "Б"], autoGroups.Items.Cast<StartDrawGroup>().Where(group => group.IsSelected).Select(group => group.Name).Order());
+            Assert.Equal("Вибрано 2 з 4", count.Text);
 
             Click(automatic, "GenerateButton");
             var automaticRows = autoPreview.ItemsSource!.Cast<StartPreviewRow>().ToArray();
@@ -493,7 +511,7 @@ public sealed class StartProtocolTests : IDisposable
             Click(window, "ManualStartDrawButton");
             var manual = Assert.Single(window.OwnedWindows.OfType<StartDrawDialog>());
             await FlushUi();
-            Assert.False(manual.FindControl<StackPanel>("GroupSelectionActions")!.IsVisible);
+            Assert.False(manual.FindControl<Border>("AutomaticGroupsPanel")!.IsVisible);
             var manualGroups = manual.FindControl<ListBox>("Groups")!;
             manualGroups.SelectedItem = Assert.Single(manualGroups.ItemsSource!.Cast<StartDrawGroup>(), group => group.Name == "А");
             Click(manual, "GenerateButton");
@@ -558,10 +576,20 @@ public sealed class StartProtocolTests : IDisposable
 
     private static void Click(Window window, string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void MoveGroupPriority(ListBox groups, string groupName, string buttonName)
+    private static void ToggleDrawGroup(Window dialog, ItemsControl groups, string groupName)
+    {
+        var checkBox = Assert.Single(groups.GetVisualDescendants().OfType<CheckBox>(),
+            control => control.Name == "DrawGroupCheckBox" && control.DataContext is StartDrawGroup group && group.Name == groupName);
+        var point = checkBox.TranslatePoint(new Rect(checkBox.Bounds.Size).Center, dialog)!.Value;
+        dialog.MouseDown(point, MouseButton.Left);
+        dialog.MouseUp(point, MouseButton.Left);
+    }
+
+    private static void MoveGroupPriority(ItemsControl groups, string groupName, string buttonName)
     {
         var button = Assert.Single(groups.GetVisualDescendants().OfType<Button>(),
             control => control.Name == buttonName && control.CommandParameter is StartDrawGroup group && group.Name == groupName);
+        Assert.True(button.IsEnabled);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 

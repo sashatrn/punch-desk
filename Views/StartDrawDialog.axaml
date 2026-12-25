@@ -1,53 +1,99 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="using:PunchDesk.Views" x:Class="PunchDesk.Views.StartDrawDialog"
         Width="920" Height="620" MinWidth="740" MinHeight="480" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Border.draw-group">
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.draw-group:pointerover">
+      <Setter Property="Background" Value="#F2F6F3" />
+    </Style>
+    <Style Selector="Border.draw-group.selected, Border.draw-group.selected:pointerover">
+      <Setter Property="Background" Value="#E4F2EA" />
+    </Style>
+    <Style Selector="Button.draw-priority">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="27" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
   <Grid Margin="22" ColumnDefinitions="240,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="18" RowSpacing="12">
     <TextBlock x:Name="Heading" Grid.ColumnSpan="2" Classes="heading" />
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="8">
+    <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
         <TextBlock x:Name="GroupLabel" Classes="section" />
-        <StackPanel x:Name="GroupSelectionActions" Orientation="Horizontal" Spacing="8">
-          <Button x:Name="SelectAllGroupsButton" Content="Вибрати всі" Click="SelectAllGroups" />
-          <Button x:Name="ClearGroupSelectionButton" Content="Зняти вибір" Click="ClearGroupSelection" />
+        <TextBlock x:Name="SelectedGroupCount" Grid.Column="1" Classes="muted" VerticalAlignment="Center"
+                   AutomationProperties.LiveSetting="Polite" />
+      </Grid>
+      <Border x:Name="AutomaticGroupsPanel" Grid.Row="1" Classes="panel" Padding="8" ClipToBounds="True">
+        <Grid RowDefinitions="Auto,*" RowSpacing="3">
+          <CheckBox x:Name="ToggleAllGroups" Content="Вибрати всі" Margin="6,0" Click="ToggleGroupSelection" />
+          <ScrollViewer Grid.Row="1" MaxHeight="136" Padding="0,0,8,0"
+                        HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="AutomaticGroups" AutomationProperties.Name="Групи для жеребкування">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="views:StartDrawGroup">
+                  <Border Classes="draw-group" Classes.selected="{Binding IsSelected}" Margin="0,1" Padding="6,0,2,0">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                      <CheckBox x:Name="DrawGroupCheckBox" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                AutomationProperties.Name="{Binding Label}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Count}" VerticalAlignment="Center" />
+                        </Grid>
+                      </CheckBox>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                        <Button x:Name="RaiseGroupPriorityButton" Classes="draw-priority" Content="↑" CommandParameter="{Binding}"
+                                IsEnabled="{Binding CanRaisePriority}" Click="RaiseGroupPriority" ToolTip.Tip="Вище у пріоритеті"
+                                AutomationProperties.Name="Підняти пріоритет групи" />
+                        <Button x:Name="LowerGroupPriorityButton" Classes="draw-priority" Content="↓" CommandParameter="{Binding}"
+                                IsEnabled="{Binding CanLowerPriority}" Click="LowerGroupPriority" ToolTip.Tip="Нижче у пріоритеті"
+                                AutomationProperties.Name="Знизити пріоритет групи" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+      <ListBox x:Name="Groups" Grid.Row="1" MinHeight="80" MaxHeight="170" AutomationProperties.Name="Група для жеребкування">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="views:StartDrawGroup">
+            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="StartParametersHeading" Grid.Row="2" Classes="section" Text="Параметри старту" />
+      <ScrollViewer Grid.Row="3" Padding="0,0,8,0" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Перший старт" />
+          <TextBox x:Name="FirstStart" Classes="form-control" Text="10:00" PlaceholderText="ГГ:ХХ"
+                   AutomationProperties.Name="Перший старт" />
+          <StackPanel x:Name="SlotSettings" Spacing="4">
+            <TextBlock Text="Крок сітки, хв" />
+            <NumericUpDown x:Name="SlotMinutes" Value="1" Minimum="0.01" Maximum="1439.98" FormatString="0.##"
+                           ParsingNumberStyle="AllowDecimalPoint" ClipValueToMinMax="False" AutomationProperties.Name="Крок сітки, хв" />
+          </StackPanel>
+          <CheckBox x:Name="CompactStart" Content="Щільний старт" IsChecked="False" />
+          <TextBlock x:Name="IntervalLabel" Text="Інтервал у групі, хв" />
+          <NumericUpDown x:Name="IntervalMinutes" Value="2" Minimum="0.01" Maximum="1439.98" FormatString="0.##"
+                         ParsingNumberStyle="AllowDecimalPoint" ClipValueToMinMax="False" AutomationProperties.Name="Інтервал у групі, хв" />
+          <TextBlock Text="Ліміт одночасних стартів" />
+          <NumericUpDown x:Name="ParallelLimit" Minimum="1" Maximum="2147483647" FormatString="0"
+                         ClipValueToMinMax="False" AutomationProperties.Name="Ліміт одночасних стартів" />
+          <CheckBox x:Name="SeparateSharedFirstControl" AutomationProperties.Name="Розводити групи зі спільним першим КП">
+            <TextBlock Text="Розводити групи зі спільним першим КП" TextWrapping="Wrap" />
+          </CheckBox>
         </StackPanel>
-        <ListBox x:Name="Groups" MinHeight="80" MaxHeight="170" AutomationProperties.Name="Групи для жеребкування">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="views:StartDrawGroup">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                <TextBlock Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowPriority}">
-                  <Button x:Name="RaiseGroupPriorityButton" Content="↑" Padding="6,1" CommandParameter="{Binding}"
-                          Click="RaiseGroupPriority" ToolTip.Tip="Підняти пріоритет"
-                          AutomationProperties.Name="Підняти пріоритет групи" />
-                  <Button x:Name="LowerGroupPriorityButton" Content="↓" Padding="6,1" CommandParameter="{Binding}"
-                          Click="LowerGroupPriority" ToolTip.Tip="Знизити пріоритет"
-                          AutomationProperties.Name="Знизити пріоритет групи" />
-                </StackPanel>
-              </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-        <TextBlock Text="Перший старт" />
-        <TextBox x:Name="FirstStart" Classes="form-control" Text="10:00" PlaceholderText="ГГ:ХХ"
-                 AutomationProperties.Name="Перший старт" />
-        <StackPanel x:Name="SlotSettings" Spacing="4">
-          <TextBlock Text="Крок сітки, хв" />
-          <NumericUpDown x:Name="SlotMinutes" Value="1" Minimum="0.01" Maximum="1439.98" FormatString="0.##"
-                         ParsingNumberStyle="AllowDecimalPoint" ClipValueToMinMax="False" AutomationProperties.Name="Крок сітки, хв" />
-        </StackPanel>
-        <CheckBox x:Name="CompactStart" Content="Щільний старт" IsChecked="False" />
-        <TextBlock x:Name="IntervalLabel" Text="Інтервал у групі, хв" />
-        <NumericUpDown x:Name="IntervalMinutes" Value="2" Minimum="0.01" Maximum="1439.98" FormatString="0.##"
-                       ParsingNumberStyle="AllowDecimalPoint" ClipValueToMinMax="False" AutomationProperties.Name="Інтервал у групі, хв" />
-        <TextBlock Text="Ліміт одночасних стартів" />
-        <NumericUpDown x:Name="ParallelLimit" Minimum="1" Maximum="2147483647" FormatString="0"
-                       ClipValueToMinMax="False" AutomationProperties.Name="Ліміт одночасних стартів" />
-        <CheckBox x:Name="SeparateSharedFirstControl" AutomationProperties.Name="Розводити групи зі спільним першим КП">
-          <TextBlock Text="Розводити групи зі спільним першим КП" TextWrapping="Wrap" />
-        </CheckBox>
-        <Button x:Name="GenerateButton" Content="Розрахувати" Click="Generate" />
-      </StackPanel>
-    </ScrollViewer>
+      </ScrollViewer>
+    </Grid>
     <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="8">
       <TextBlock x:Name="PreviewSummary" Classes="muted" Text="Виберіть групи й розрахуйте стартові часи." TextWrapping="Wrap" />
       <Border x:Name="GroupWindowsPanel" Grid.Row="1" Classes="panel" Padding="0" ClipToBounds="True" IsVisible="False">
@@ -87,7 +133,9 @@
         </ItemsControl>
       </ScrollViewer>
     </Grid>
-    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+    <Button x:Name="GenerateButton" Grid.Row="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+            Content="Розрахувати" Click="Generate" />
+    <StackPanel Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
       <Button x:Name="CancelButton" Content="Скасувати" IsCancel="True" Click="Cancel" />
       <Button x:Name="ApplyButton" Content="Застосувати" Classes="primary" IsEnabled="False" Click="Apply" />
     </StackPanel>

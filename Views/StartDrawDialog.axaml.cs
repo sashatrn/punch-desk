@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -7,9 +8,38 @@ using PunchDesk.Data;
 
 namespace PunchDesk.Views;
 
-internal sealed record StartDrawGroup(long Id, string Name, int Count, bool ShowPriority)
+internal sealed class StartDrawGroup(long id, string name, int count) : INotifyPropertyChanged
 {
+    private bool _isSelected;
+
+    public long Id { get; } = id;
+    public string Name { get; } = name;
+    public int Count { get; } = count;
     public string Label => $"{Name} · {Count}";
+    public bool CanRaisePriority { get; private set; }
+    public bool CanLowerPriority { get; private set; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value)
+                return;
+            _isSelected = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
+
+    internal void SetPriorityLimits(bool canRaise, bool canLower)
+    {
+        CanRaisePriority = canRaise;
+        CanLowerPriority = canLower;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanRaisePriority)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanLowerPriority)));
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 internal sealed record StartGroupWindow(string Group, TimeOnly First, TimeOnly Last)
@@ -50,6 +80,8 @@ public partial class StartDrawDialog : Window
     private readonly StartProtocol _protocol;
     private readonly IReadOnlyList<string> _savedConflicts;
     private readonly bool _automatic;
+    private readonly ObservableCollection<StartDrawGroup> _groupPriority = [];
+    private bool _changingAllGroups;
     private StartPreviewRow[] _rows = [];
     private HashSet<long> _groups = [];
     private int _parallelLimit;
@@ -66,20 +98,35 @@ public partial class StartDrawDialog : Window
         GridColumnLayout.Attach(this, GroupWindows, store, "start-draw-group-windows");
         Title = Heading.Text = automatic ? "Автоматичне жеребкування" : "Ручне жеребкування групи";
         GroupLabel.Text = automatic ? "Групи" : "Група";
-        GroupSelectionActions.IsVisible = automatic;
+        AutomaticGroupsPanel.IsVisible = automatic;
+        SelectedGroupCount.IsVisible = automatic;
+        StartParametersHeading.IsVisible = automatic;
+        Groups.IsVisible = !automatic;
         SlotSettings.IsVisible = automatic;
         CompactStart.IsVisible = automatic;
         SeparateSharedFirstControl.IsVisible = automatic;
         SeparateSharedFirstControl.IsChecked = _protocol.SeparateSharedFirstControl;
         SwapActions.IsVisible = !automatic;
-        Groups.SelectionMode = automatic ? SelectionMode.Multiple | SelectionMode.Toggle : SelectionMode.Single;
         var groups = _protocol.Entries.GroupBy(entry => entry.GroupId)
-            .Select(group => new StartDrawGroup(group.Key, group.First().Group, group.Count(), automatic));
-        var priority = StartDraw.PriorityPositions(_protocol.GroupPriority);
-        Groups.ItemsSource = (automatic ? groups.OrderBy(group => priority.GetValueOrDefault(group.Id, int.MaxValue))
-            .ThenByDescending(group => group.Count).ThenBy(group => group.Id) : groups).ToArray();
-        if (!automatic)
+            .Select(group => new StartDrawGroup(group.Key, group.First().Group, group.Count()));
+        if (automatic)
+        {
+            var priority = StartDraw.PriorityPositions(_protocol.GroupPriority);
+            foreach (var group in groups.OrderBy(group => priority.GetValueOrDefault(group.Id, int.MaxValue))
+                         .ThenByDescending(group => group.Count).ThenBy(group => group.Id))
+            {
+                _groupPriority.Add(group);
+                group.PropertyChanged += GroupSelectionChanged;
+            }
+            UpdatePriorityButtons();
+            AutomaticGroups.ItemsSource = _groupPriority;
+            ToggleAllGroups.IsEnabled = _groupPriority.Count > 0;
+        }
+        else
+        {
+            Groups.ItemsSource = groups.ToArray();
             Groups.SelectedIndex = 0;
+        }
         ParallelLimit.Value = _protocol.ParallelLimit;
 
         Groups.SelectionChanged += (_, _) => ResetPreview();
@@ -95,14 +142,38 @@ public partial class StartDrawDialog : Window
         ParallelLimit.ValueChanged += (_, _) => ResetPreview();
         SeparateSharedFirstControl.IsCheckedChanged += (_, _) => ResetPreview();
         Preview.SelectionChanged += (_, _) => UpdateSwapButtons();
+        if (automatic)
+            UpdateGroupSelection();
+        else
+            ResetPreview();
+    }
+
+    private void GroupSelectionChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (!_changingAllGroups && args.PropertyName == nameof(StartDrawGroup.IsSelected))
+            UpdateGroupSelection();
+    }
+
+    private void ToggleGroupSelection(object? sender, RoutedEventArgs args)
+    {
+        var select = _groupPriority.Any(group => !group.IsSelected);
+        _changingAllGroups = true;
+        foreach (var group in _groupPriority)
+            group.IsSelected = select;
+        _changingAllGroups = false;
+        UpdateGroupSelection();
+    }
+
+    private void UpdateGroupSelection()
+    {
+        var selected = _groupPriority.Count(group => group.IsSelected);
+        SelectedGroupCount.Text = $"Вибрано {selected} з {_groupPriority.Count}";
+        ToggleAllGroups.IsChecked = selected == 0 ? false : selected == _groupPriority.Count ? true : null;
+        GenerateButton.IsEnabled = selected > 0;
         ResetPreview();
     }
 
-    private void SelectAllGroups(object? sender, RoutedEventArgs args) => Groups.SelectAll();
-
-    private void ClearGroupSelection(object? sender, RoutedEventArgs args) => Groups.UnselectAll();
-
-    private long[] GroupPriority() => Groups.Items.OfType<StartDrawGroup>().Select(group => group.Id).ToArray();
+    private long[] GroupPriority() => _groupPriority.Select(group => group.Id).ToArray();
 
     private void RaiseGroupPriority(object? sender, RoutedEventArgs args) => MoveGroupPriority(sender, -1);
 
@@ -113,17 +184,20 @@ public partial class StartDrawDialog : Window
         if (sender is not Button { CommandParameter: StartDrawGroup group })
             return;
 
-        var ordered = Groups.Items.OfType<StartDrawGroup>().ToArray();
-        var index = Array.IndexOf(ordered, group);
+        var index = _groupPriority.IndexOf(group);
         var destination = index + offset;
-        if (index < 0 || destination < 0 || destination >= ordered.Length)
+        if (index < 0 || destination < 0 || destination >= _groupPriority.Count)
             return;
 
-        var selected = Groups.SelectedItems!.OfType<StartDrawGroup>().ToHashSet();
-        (ordered[index], ordered[destination]) = (ordered[destination], ordered[index]);
-        Groups.ItemsSource = ordered;
-        Groups.SelectedItems = ordered.Where(selected.Contains).ToList();
+        _groupPriority.Move(index, destination);
+        UpdatePriorityButtons();
         ResetPreview();
+    }
+
+    private void UpdatePriorityButtons()
+    {
+        for (var index = 0; index < _groupPriority.Count; index++)
+            _groupPriority[index].SetPriorityLimits(index > 0, index < _groupPriority.Count - 1);
     }
 
     private void ResetPreview()
@@ -150,7 +224,8 @@ public partial class StartDrawDialog : Window
             var interval = ReadDurationSeconds(IntervalMinutes, "Вкажіть додатний інтервал у хвилинах.");
             int? slot = _automatic ? ReadDurationSeconds(SlotMinutes, "Вкажіть додатний крок сітки у хвилинах.") : null;
             _parallelLimit = ReadInteger(ParallelLimit, "Вкажіть цілий додатний ліміт одночасних стартів.");
-            _groups = Groups.SelectedItems!.OfType<StartDrawGroup>().Select(group => group.Id).ToHashSet();
+            var selected = _automatic ? _groupPriority.Where(group => group.IsSelected) : Groups.SelectedItems!.OfType<StartDrawGroup>();
+            _groups = selected.Select(group => group.Id).ToHashSet();
             var compact = CompactStart.IsChecked == true;
             _minimumGroupIntervalSeconds = compact ? interval : null;
             var assignments = StartDraw.Generate(_protocol, _groups, first, interval, slot, _parallelLimit, Random.Shared,
