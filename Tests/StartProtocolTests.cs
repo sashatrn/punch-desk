@@ -432,16 +432,21 @@ public sealed class StartProtocolTests : IDisposable
             var original = groups.Items.Cast<StartDrawGroup>().ToArray();
             ToggleDrawGroup(dialog, groups, original[0].Name);
             var handle = DrawGroupHandle(groups, original[0].Name);
+            var row = handle.FindAncestorOfType<Border>()!;
             var from = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, dialog)!.Value;
             var edge = dropArea.TranslatePoint(new Point(dropArea.Bounds.Width / 2, dropArea.Bounds.Height - 2), dialog)!.Value;
 
             dialog.MouseDown(from, MouseButton.Left);
             dialog.MouseMove(edge, RawInputModifiers.LeftMouseButton);
             Assert.True(line.IsVisible);
+            Assert.Contains("dragging", row.Classes);
+            Assert.Same(handle.Cursor, dropArea.Cursor);
             dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             dialog.MouseUp(edge, MouseButton.Left);
             Assert.True(dialog.IsVisible);
             Assert.False(line.IsVisible);
+            Assert.DoesNotContain("dragging", row.Classes);
+            Assert.Null(dropArea.Cursor);
             Assert.Equal(original, groups.Items.Cast<StartDrawGroup>());
 
             dialog.MouseDown(from, MouseButton.Left);
@@ -457,6 +462,7 @@ public sealed class StartProtocolTests : IDisposable
             Assert.Equal(original.Skip(1), reordered.SkipLast(1));
             Assert.Same(original[0], Assert.Single(reordered, group => group.IsSelected));
             Assert.False(line.IsVisible);
+            Assert.DoesNotContain("dragging", row.Classes);
             Assert.Empty(store.GetStartProtocol(race).GroupPriority);
         }
         finally

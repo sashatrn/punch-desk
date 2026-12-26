@@ -26,11 +26,13 @@ public partial class StartDrawDialog
     {
         if (_groupDrag is not null || _groupPriority.Count < 2 ||
             sender is not Border { DataContext: StartDrawGroup group } handle ||
+            handle.FindAncestorOfType<Border>() is not { } row ||
             !e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed)
             return;
 
         handle.Focus();
-        _groupDrag = new GroupDrag(group, handle, e.Pointer, e.GetPosition(GroupDropArea));
+        _groupDrag = new GroupDrag(group, row, e.Pointer, e.GetPosition(GroupDropArea));
+        GroupDropArea.Cursor = handle.Cursor;
         e.Pointer.Capture(GroupDropArea);
         e.Handled = true;
     }
@@ -48,7 +50,7 @@ public partial class StartDrawDialog
                 return;
 
             drag.IsActive = true;
-            drag.Handle.Classes.Set("dragging", true);
+            drag.Row.Classes.Set("dragging", true);
             _groupScrollTimer.Start();
         }
         UpdateGroupInsertionLine(drag);
@@ -68,7 +70,7 @@ public partial class StartDrawDialog
         {
             var source = _groupPriority.IndexOf(drag.Group);
             var destination = insertion.Index > source ? insertion.Index - 1 : insertion.Index;
-            MoveGroupPriority(drag.Group, destination, drag.Handle.Name);
+            MoveGroupPriority(drag.Group, destination, "GroupDragHandle");
         }
         e.Handled = true;
     }
@@ -87,7 +89,8 @@ public partial class StartDrawDialog
         _groupDrag = null;
         _groupScrollTimer.Stop();
         GroupInsertionLine.IsVisible = false;
-        drag.Handle.Classes.Set("dragging", false);
+        drag.Row.Classes.Set("dragging", false);
+        GroupDropArea.ClearValue(CursorProperty);
         if (drag.Pointer.Captured == GroupDropArea)
             drag.Pointer.Capture(null);
     }
@@ -179,10 +182,10 @@ public partial class StartDrawDialog
         }, DispatcherPriority.Loaded);
     }
 
-    private sealed class GroupDrag(StartDrawGroup group, Border handle, IPointer pointer, Point origin)
+    private sealed class GroupDrag(StartDrawGroup group, Border row, IPointer pointer, Point origin)
     {
         internal StartDrawGroup Group { get; } = group;
-        internal Border Handle { get; } = handle;
+        internal Border Row { get; } = row;
         internal IPointer Pointer { get; } = pointer;
         internal Point Origin { get; } = origin;
         internal Point Position { get; set; } = origin;

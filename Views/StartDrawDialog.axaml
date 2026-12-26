@@ -12,13 +12,16 @@
     <Style Selector="Border.draw-group.selected, Border.draw-group.selected:pointerover">
       <Setter Property="Background" Value="#E4F2EA" />
     </Style>
+    <Style Selector="Border.draw-group.dragging">
+      <Setter Property="Background" Value="#C6E4D3" />
+    </Style>
     <Style Selector="Border.draw-priority">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Width" Value="26" />
       <Setter Property="Height" Value="27" />
       <Setter Property="CornerRadius" Value="4" />
     </Style>
-    <Style Selector="Border.draw-priority:pointerover, Border.draw-priority:focus-visible, Border.draw-priority.dragging">
+    <Style Selector="Border.draw-priority:pointerover, Border.draw-priority:focus-visible">
       <Setter Property="Background" Value="#D6E8DC" />
     </Style>
   </Window.Styles>
@@ -51,7 +54,7 @@
                           </Grid>
                         </CheckBox>
                         <Border x:Name="GroupDragHandle" Grid.Column="1" Classes="draw-priority" VerticalAlignment="Center"
-                                Focusable="True" Cursor="SizeAll" PointerPressed="BeginGroupDrag"
+                                Focusable="True" Cursor="Hand" PointerPressed="BeginGroupDrag"
                                 AutomationProperties.Name="{Binding Name}"
                                 AutomationProperties.HelpText="Змінити пріоритет групи. Alt+↑ або Alt+↓."
                                 ToolTip.Tip="Перетягніть групу або натисніть Alt+↑ чи Alt+↓.">
