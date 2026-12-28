@@ -110,7 +110,11 @@ public partial class StartDrawDialog : Window
             }
             AutomaticGroups.ItemsSource = _groupPriority;
             ToggleAllGroups.IsEnabled = _groupPriority.Count > 0;
-            InitializeGroupReordering();
+            new RowReordering(this, AutomaticGroups, GroupScroll, GroupDropArea, GroupInsertionLine, (source, target) =>
+            {
+                _groupPriority.Move(source, target);
+                ResetPreview();
+            });
         }
         else
         {

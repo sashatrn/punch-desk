@@ -30,6 +30,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
     public ResultsLogos? Logos { get; init; }
     public bool ShowTeamResults { get; init; }
     public IReadOnlyList<TeamResultGroup> TeamGroups { get; init; } = [];
+    internal IReadOnlyList<string> TeamCategoryNames { get; init; } = [];
     public string? RogaineRules { get; init; }
     public string? ScoringError { get; init; }
     public bool IsTeamRogaine { get; init; }
@@ -85,6 +86,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         ShowTeamResults = snapshot.Competition.Rogaine is null && snapshot.ScoringError is null &&
             (snapshot.Competition.Rules is { } selected ? selected.Team is not null : snapshot.Competition.TeamScoring != TeamScoring.None),
         TeamGroups = snapshot.Competition.Rogaine is null ? TeamResults.Build(snapshot) : [],
+        TeamCategoryNames = snapshot.Competition.Rogaine is null ? TeamResults.CategoryNames(snapshot.Competition) : [],
         ScoringError = snapshot.ScoringError,
         RogaineRules = snapshot.Competition.Rogaine is { } rules ? FormatRogaineRules(rules) : null
     };

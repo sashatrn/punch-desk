@@ -13,33 +13,35 @@ public partial class MainWindow
     private LiveResultsServer? _resultsServer;
     private NativeMenuItem? _nativePdfAppearance;
     private bool _resultsWindowClosed;
-    private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Diplomas, NativeMenuItem Scoring,
+    private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Awards, NativeMenuItem Diplomas, NativeMenuItem Scoring,
         NativeMenuItem Overall, NativeMenuItem ExportOverall)? _nativeResultsMenu;
 
     private NativeMenuItem CreateNativeResultsMenu()
     {
         var open = new NativeMenuItem("Відкрити живі результати");
         var export = new NativeMenuItem("Експортувати PDF…");
+        var awards = new NativeMenuItem("Нагородний протокол PDF…");
         var diplomas = new NativeMenuItem("Дипломи PDF…");
         var scoring = new NativeMenuItem("Нарахування балів…");
         open.Click += async (_, _) => await OpenLiveResults();
         export.Click += async (_, _) => await SaveResultsPdf();
+        awards.Click += async (_, _) => await ExportAwardsAsync();
         diplomas.Click += async (_, _) => await ExportDiplomasAsync();
         scoring.Click += async (_, _) => await EditResultScoring();
         var overall = new NativeMenuItem("Налаштувати підсумок…");
         var exportOverall = new NativeMenuItem("Експортувати підсумок PDF…");
         overall.Click += async (_, _) => await EditOverallResults();
         exportOverall.Click += async (_, _) => await SaveResultsPdf(overall: true);
-        _nativeResultsMenu = (open, export, diplomas, scoring, overall, exportOverall);
+        _nativeResultsMenu = (open, export, awards, diplomas, scoring, overall, exportOverall);
         return new NativeMenuItem("Результати")
         {
-            Menu = new NativeMenu { open, export, diplomas, scoring, overall, exportOverall }
+            Menu = new NativeMenu { open, export, awards, diplomas, scoring, overall, exportOverall }
         };
     }
 
     private void UpdateResultsMenu(bool enabled)
     {
-        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = ExportDiplomasMenu.IsEnabled = enabled;
+        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = ExportAwardsMenu.IsEnabled = ExportDiplomasMenu.IsEnabled = enabled;
         var showScoring = _event?.IsRelay != true;
         ResultScoringMenu.IsEnabled = enabled && showScoring;
         ResultScoringMenu.IsVisible = showScoring;
@@ -52,7 +54,7 @@ public partial class MainWindow
         ResultScoringMenu.Header = scoringHeader;
         if (_nativeResultsMenu is { } native)
         {
-            native.Open.IsEnabled = native.Export.IsEnabled = native.Diplomas.IsEnabled = enabled;
+            native.Open.IsEnabled = native.Export.IsEnabled = native.Awards.IsEnabled = native.Diplomas.IsEnabled = enabled;
             native.Scoring.IsEnabled = enabled && showScoring;
             native.Scoring.IsVisible = showScoring;
             native.Scoring.Header = scoringHeader;
@@ -107,6 +109,49 @@ public partial class MainWindow
     }
 
     private async void ExportResultsPdf(object? sender, RoutedEventArgs e) => await SaveResultsPdf();
+
+    private async void ExportAwards(object? sender, RoutedEventArgs e) => await ExportAwardsAsync();
+
+    private Task ExportAwardsAsync() => ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition)
+            return;
+
+        var store = _store;
+        var hasOverall = _stages.Count > 1;
+        var stageLabel = StageDateFileLabel(competition);
+        var stageName = hasOverall ? _stage?.DisplayName ?? "Поточний етап" : "Результати змагання";
+        var (stage, groups, saved) = await Task.Run(() =>
+        {
+            var report = LoadStage();
+            var names = competition.IsRelay ? store.GetRelayGroups(competition.Id).Select(group => group.Name)
+                : store.GetClasses(competition.Id).Select(group => group.Name);
+            var groupNames = report.Groups.Select(group => group.Name).Concat(names).Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            return (report, groupNames, store.GetAwardsGroupOrder(competition.Id));
+        });
+        if (_event?.Id != competition.Id || _store != store)
+            return;
+
+        var clubs = stage.TeamCategoryNames.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var sources = new List<AwardsProtocolDialog.Source>
+        {
+            new(stageName, $"Нагородний протокол {stageLabel}.pdf",
+                order => ResultsPdf.CreateAwards(LoadStage(), order, store.GetPdfAppearance(competition.Id)), clubs.Length > 0)
+        };
+        if (hasOverall)
+            sources.Add(new("Підсумок багатоденки", $"Нагородний протокол підсумку {competition.Date:yyyy-MM-dd}.pdf", order =>
+            {
+                var summary = store.GetOverallResults(competition.Id)
+                    ?? throw new RegistrationException("Підсумок багатоденки недоступний.");
+                return OverallResultsPdf.CreateAwards(OverallResultsReport.From(summary), order, store.GetPdfAppearance(competition.Id));
+            }));
+
+        await new AwardsProtocolDialog(store, competition.Id, PdfPreviewDirectory, sources, groups, clubs, saved).ShowDialog(this);
+
+        StageResultsReport LoadStage() => StageResultsReport.Load(store, competition.Id)
+            ?? throw new RegistrationException("Результати змагання вже недоступні.");
+    });
 
     private async void ExportDiplomas(object? sender, RoutedEventArgs e) => await ExportDiplomasAsync();
 

@@ -12,9 +12,14 @@ internal static class OverallResultsPdf
 
     public static byte[] Create(OverallResultsReport report, PdfAppearance? appearance = null) => Render(CreateDocument(report, appearance));
 
-    internal static Document CreateDocument(OverallResultsReport report, PdfAppearance? appearance = null)
+    internal static byte[] CreateAwards(OverallResultsReport report, AwardsGroupOrder order, PdfAppearance? appearance = null) =>
+        Render(CreateDocument(AwardsProtocol.ForOverall(report, order), appearance, awardsOnly: true));
+
+    internal static Document CreateDocument(OverallResultsReport report, PdfAppearance? appearance = null, bool awardsOnly = false)
     {
         var status = report.Provisional ? "Попередній підсумок" : "Підсумок";
+        if (awardsOnly)
+            status += " · Нагородний";
         var document = ReportPdf.CreateDocument(report.Title, status);
         var section = document.Sections[0];
         section.PageSetup.Orientation = Orientation.Landscape;
@@ -41,7 +46,7 @@ internal static class OverallResultsPdf
         }
 
         if (report.Groups.Count == 0)
-            section.AddParagraph("Результатів ще немає.");
+            section.AddParagraph(awardsOnly ? "У цьому заліку ще немає призерів." : "Результатів ще немає.");
         if (report.ScoringError is { } scoringError)
             section.AddParagraph($"Помилка нарахування балів · {scoringError}").Format.KeepWithNext = true;
 

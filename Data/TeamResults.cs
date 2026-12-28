@@ -32,23 +32,22 @@ internal static class TeamResults
 
         var method = snapshot.Competition.TeamScoring;
         var groups = snapshot.Groups.ToLookup(group => ResolveCategory(method, group.Name, group.TeamCategory));
-        IEnumerable<TeamResultGroup> ranked = method switch
-        {
-            TeamScoring.SideBySide =>
-            [
-                Rank(CategoryLabel(TeamCategory.SchoolJunior), groups[TeamCategory.SchoolJunior], ResultScoring.SideBySide, limit: 6),
-                Rank(CategoryLabel(TeamCategory.SchoolSenior), groups[TeamCategory.SchoolSenior], ResultScoring.SideBySide, limit: 4)
-            ],
-            TeamScoring.Military =>
-            [
-                Rank(CategoryLabel(TeamCategory.MilitaryAcademies), groups[TeamCategory.MilitaryAcademies], ResultScoring.Military),
-                Rank(CategoryLabel(TeamCategory.MilitaryArmedForces), groups[TeamCategory.MilitaryArmedForces], ResultScoring.Military),
-                Rank(CategoryLabel(TeamCategory.MilitaryOverall), groups[TeamCategory.MilitaryOverall], ResultScoring.Military)
-            ],
-            _ => []
-        };
+        var scoring = method == TeamScoring.SideBySide ? ResultScoring.SideBySide : ResultScoring.Military;
+        var ranked = LegacyCategories(method).Select(category => Rank(CategoryLabel(category), groups[category], scoring,
+            category switch { TeamCategory.SchoolJunior => 6, TeamCategory.SchoolSenior => 4, _ => null }));
         return ranked.Where(group => group.Teams.Count > 0).ToArray();
     }
+
+    internal static IReadOnlyList<string> CategoryNames(Competition competition) => competition.Rules is { } rules
+        ? rules.Team?.Team?.Categories.Select(category => category.Name).ToArray() ?? []
+        : LegacyCategories(competition.TeamScoring).Select(CategoryLabel).ToArray();
+
+    private static TeamCategory[] LegacyCategories(TeamScoring method) => method switch
+    {
+        TeamScoring.SideBySide => [TeamCategory.SchoolJunior, TeamCategory.SchoolSenior],
+        TeamScoring.Military => [TeamCategory.MilitaryAcademies, TeamCategory.MilitaryArmedForces, TeamCategory.MilitaryOverall],
+        _ => []
+    };
 
     private static IReadOnlyList<TeamResultGroup> BuildFromIndividualPoints(IReadOnlyList<ResultGroup> groups, ScoringRule rule)
     {

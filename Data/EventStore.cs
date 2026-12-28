@@ -94,6 +94,10 @@ public sealed partial class EventStore
                 competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
                 layout TEXT NOT NULL, background BLOB, background_name TEXT
             );
+            CREATE TABLE IF NOT EXISTS awards_settings (
+                competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
+                group_order TEXT NOT NULL
+            );
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();

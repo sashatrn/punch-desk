@@ -15,12 +15,17 @@ internal static class ResultsPdf
 
     public static byte[] Create(StageResultsReport report, PdfAppearance? appearance = null) => Render(CreateDocument(report, appearance));
 
+    internal static byte[] CreateAwards(StageResultsReport report, AwardsGroupOrder order, PdfAppearance? appearance = null) =>
+        Render(CreateDocument(AwardsProtocol.ForStage(report, order), appearance, awardsOnly: true));
+
     // A4 layout from iof-reports src/templates/individual-pdf.njk and base-pdf.njk.
     // See LiveResults/Browser/iof-reports.LICENSE.
-    internal static Document CreateDocument(StageResultsReport report, PdfAppearance? appearance = null)
+    internal static Document CreateDocument(StageResultsReport report, PdfAppearance? appearance = null, bool awardsOnly = false)
     {
         var subtitleText = report.IsRelay ? "Результати естафети"
             : report.IsTeamRogaine ? "Результати командного рогейну" : "Індивідуальні результати";
+        if (awardsOnly)
+            subtitleText += " · Нагородний";
         var document = ReportPdf.CreateDocument(report.Title, subtitleText);
         var section = document.Sections[0];
 
@@ -62,9 +67,9 @@ internal static class ResultsPdf
         if (report.ScoringError is { } scoringError)
             section.AddParagraph($"Помилка нарахування балів · {scoringError}").Format.KeepWithNext = true;
 
-        if (report.Groups.Count == 0)
+        if (report.Groups.Count == 0 && (!awardsOnly || !report.ShowTeamResults))
         {
-            var empty = section.AddParagraph("Результатів ще немає.");
+            var empty = section.AddParagraph(awardsOnly ? "У цьому заліку ще немає призерів." : "Результатів ще немає.");
             empty.Format.SpaceBefore = Unit.FromMillimeter(5);
         }
 

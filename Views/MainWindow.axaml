@@ -88,6 +88,7 @@
         <MenuItem Header="Результати">
           <MenuItem x:Name="OpenLiveResultsMenu" Header="Відкрити живі результати" Click="ShowLiveResults" />
           <MenuItem x:Name="ExportResultsPdfMenu" Header="Експортувати PDF…" Click="ExportResultsPdf" />
+          <MenuItem x:Name="ExportAwardsMenu" Header="Нагородний протокол PDF…" Click="ExportAwards" />
           <MenuItem x:Name="ExportDiplomasMenu" Header="Дипломи PDF…" Click="ExportDiplomas" />
           <MenuItem x:Name="ResultScoringMenu" Header="Нарахування балів…" Click="ChangeResultScoring" />
           <MenuItem x:Name="OverallResultsMenu" Header="Налаштувати підсумок…" Click="ChangeOverallResults" />

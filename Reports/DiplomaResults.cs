@@ -12,7 +12,7 @@ internal static class DiplomaResults
         foreach (var group in report.Groups)
         foreach (var row in group.Rows)
         {
-            if (row.Place is not int place || place is < 1 or > 3)
+            if (row.Place is not int place || !AwardsProtocol.IsAwardPlace(place))
                 continue;
 
             if (row.TeamName is not { } team)
@@ -33,12 +33,12 @@ internal static class DiplomaResults
     internal static DiplomaEntry[] ForClubs(StageResultsReport report) =>
         (from category in report.TeamGroups
          from team in category.Teams
-         where team.Place is >= 1 and <= 3
+         where AwardsProtocol.IsAwardPlace(team.Place)
          select new DiplomaEntry("", team.Name, category.Name, team.Place)).ToArray();
 
     internal static DiplomaEntry[] ForOverall(OverallResultsSnapshot snapshot) =>
         (from category in snapshot.Groups
          from row in category.Rows
-         where row.Place is >= 1 and <= 3
+         where AwardsProtocol.IsAwardPlace(row.Place)
          select new DiplomaEntry(row.Name, row.Club, category.Name, row.Place!.Value)).ToArray();
 }
