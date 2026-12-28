@@ -15,16 +15,12 @@ jobs:
         include:
           - rid: osx-arm64
             runner: macos-15
-            archive: PunchDesk-macos-arm64.zip
           - rid: osx-x64
             runner: macos-15-intel
-            archive: PunchDesk-macos-x64.zip
           - rid: win-x64
             runner: windows-2025
-            archive: PunchDesk-windows-x64.zip
           - rid: linux-x64
             runner: ubuntu-24.04
-            archive: PunchDesk-linux-x64.tar.gz
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +29,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Build archive
+        id: build
         shell: bash
         run: ./scripts/package.sh "$PACKAGE_RID"
         env:
@@ -40,6 +37,6 @@ jobs:
       - name: Upload archive
         uses: actions/upload-artifact@v7
         with:
-          path: artifacts/${{ matrix.archive }}
+          path: ${{ steps.build.outputs.archive }}
           if-no-files-found: error
           archive: false

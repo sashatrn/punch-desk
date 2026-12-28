@@ -16,6 +16,13 @@ elif [[ $# -ne 1 || ! "$1" =~ ^(osx-arm64|osx-x64|win-x64|linux-x64)$ ]]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+version=$(DOTNET_NOLOGO=1 dotnet msbuild PunchDesk.csproj -nologo -p:Configuration=Release -getProperty:VersionPrefix)
+version=${version%$'\r'}
+if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+  printf 'Invalid PunchDesk VersionPrefix for packaging: %s\n' "$version" >&2
+  exit 1
+fi
+
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/punchdesk-package.XXXXXXXX")
 trap 'rm -rf -- "$work_dir"' EXIT
 
@@ -27,13 +34,13 @@ for rid in "$@"; do
   case "$rid" in
     osx-*)
       bundle="$publish_dir/Відмітка.app"
-      archive="$work_dir/PunchDesk-macos-${rid#osx-}.zip"
+      archive="$work_dir/PunchDesk-macos-${rid#osx-}-$version.zip"
       "${publish[@]}" -p:PublishProfile=macOS -o "$bundle/Contents/MacOS/"
       /usr/bin/tar --format zip --options zip:hdrcharset=UTF-8 -cf "$archive" \
         -C "$publish_dir" "${bundle##*/}"
       ;;
     win-x64)
-      archive="$work_dir/PunchDesk-windows-x64.zip"
+      archive="$work_dir/PunchDesk-windows-x64-$version.zip"
       "${publish[@]}" -o "$publish_dir"
       case "$OSTYPE" in
         msys*|cygwin*)
@@ -46,7 +53,7 @@ for rid in "$@"; do
       esac
       ;;
     linux-x64)
-      archive="$work_dir/PunchDesk-linux-x64.tar.gz"
+      archive="$work_dir/PunchDesk-linux-x64-$version.tar.gz"
       "${publish[@]}" -o "$publish_dir"
       tar -czf "$archive" -C "$publish_dir" .
       ;;
@@ -55,6 +62,11 @@ done
 
 mkdir -p artifacts
 for archive in "$work_dir"/PunchDesk-*; do
-  mv -f -- "$archive" artifacts/
-  printf 'Created artifacts/%s\n' "${archive##*/}"
+  artifact_path="artifacts/${archive##*/}"
+  mv -f -- "$archive" "$artifact_path"
+  printf 'Created %s\n' "$artifact_path"
 done
+
+if [[ $# -eq 1 && -n "${GITHUB_OUTPUT:-}" ]]; then
+  printf 'archive=%s\n' "$artifact_path" >> "$GITHUB_OUTPUT"
+fi

@@ -63,14 +63,14 @@ dotnet test Tests/PunchDesk.Tests.csproj
 
 ### Архіви для macOS, Windows і Linux
 
-На macOS запустіть з кореня репозиторію команду `./scripts/package.sh`. У каталозі `artifacts/` з’являться чотири архіви.
+На macOS запустіть з кореня репозиторію команду `./scripts/package.sh`. У каталозі `artifacts/` з’являться чотири архіви. Їхні назви містять версію з `VersionPrefix` у `PunchDesk.csproj`.
 
 | Платформа | Архів |
 | --- | --- |
-| macOS Apple Silicon | `PunchDesk-macos-arm64.zip` |
-| macOS Intel | `PunchDesk-macos-x64.zip` |
-| Windows x64 | `PunchDesk-windows-x64.zip` |
-| Linux x64 | `PunchDesk-linux-x64.tar.gz` |
+| macOS Apple Silicon | `PunchDesk-macos-arm64-<версія>.zip` |
+| macOS Intel | `PunchDesk-macos-x64-<версія>.zip` |
+| Windows x64 | `PunchDesk-windows-x64-<версія>.zip` |
+| Linux x64 | `PunchDesk-linux-x64-<версія>.tar.gz` |
 
 Щоб зібрати одну платформу, передайте її ідентифікатор, наприклад `./scripts/package.sh osx-arm64`. Кожна збірка містить середовище виконання .NET. Архіви macOS містять `Відмітка.app` без нотаризації Apple.
 
