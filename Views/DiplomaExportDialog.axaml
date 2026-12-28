@@ -1,0 +1,98 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PunchDesk.Views.DiplomaExportDialog" Title="Дипломи призерів"
+        Width="960" Height="720" MinWidth="740" MinHeight="520" WindowStartupLocation="CenterOwner">
+  <Grid x:Name="Form" Margin="22" RowDefinitions="*,Auto" ColumnDefinitions="350,*" ColumnSpacing="22" RowSpacing="14">
+    <ScrollViewer Padding="0,0,8,0" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="14">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Залік" />
+          <ComboBox x:Name="ResultSource" Classes="form-control" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="Залік для дипломів" />
+        </StackPanel>
+
+        <Border Classes="panel" Padding="12">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Поля макета" FontWeight="SemiBold" />
+            <ComboBox x:Name="FieldSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Поле диплома" />
+            <CheckBox x:Name="FieldEnabled" Content="Друкувати поле" />
+            <CheckBox x:Name="TeamWithoutParticipant" IsVisible="False">
+              <TextBlock Text="Друкувати назву на командних дипломах без ПІБ" TextWrapping="Wrap" />
+            </CheckBox>
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+              <StackPanel Spacing="3">
+                <TextBlock Text="X зліва, мм" />
+                <TextBox x:Name="FieldX" AutomationProperties.Name="X зліва, мм" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="3">
+                <TextBlock Text="Y до низу поля, мм" />
+                <TextBox x:Name="FieldY" AutomationProperties.Name="Y до низу поля від верху аркуша, мм" />
+              </StackPanel>
+              <StackPanel Grid.Row="1" Spacing="3">
+                <TextBlock Text="Ширина, мм" />
+                <TextBox x:Name="FieldWidth" AutomationProperties.Name="Ширина поля, мм" />
+              </StackPanel>
+              <StackPanel Grid.Row="1" Grid.Column="1" Spacing="3">
+                <TextBlock Text="Розмір шрифту, пт" />
+                <TextBox x:Name="FieldSize" AutomationProperties.Name="Розмір шрифту, пт" />
+              </StackPanel>
+            </Grid>
+            <StackPanel Spacing="3">
+              <TextBlock Text="Вирівнювання" />
+              <ComboBox x:Name="FieldAlign" HorizontalAlignment="Stretch" AutomationProperties.Name="Вирівнювання">
+                <ComboBoxItem Content="Ліворуч" />
+                <ComboBoxItem Content="По центру" />
+                <ComboBoxItem Content="Праворуч" />
+              </ComboBox>
+            </StackPanel>
+            <TextBlock x:Name="FieldError" Classes="error" TextWrapping="Wrap" IsVisible="False"
+                       AutomationProperties.LiveSetting="Polite" />
+          </StackPanel>
+        </Border>
+
+        <StackPanel Spacing="5">
+          <TextBlock x:Name="LayoutName" Classes="muted" TextWrapping="Wrap" />
+          <WrapPanel ItemSpacing="6" LineSpacing="6">
+            <Button Content="Імпортувати JSON…" Click="ChooseLayout" />
+            <Button x:Name="ResetLayoutButton" Content="Стандартний макет" Click="ResetLayout" />
+            <Button x:Name="SaveLayoutButton" Content="Зберегти макет" Click="SaveLayout" />
+          </WrapPanel>
+        </StackPanel>
+        <StackPanel Spacing="5">
+          <TextBlock Text="Фон" />
+          <TextBlock x:Name="BackgroundName" Classes="muted" Text="Написи для готового бланка"
+                     TextTrimming="CharacterEllipsis" />
+          <WrapPanel ItemSpacing="6" LineSpacing="6">
+            <Button Content="Вибрати PNG або JPEG…" Click="ChooseBackground" />
+            <Button x:Name="RemoveBackgroundButton" Content="Прибрати фон" Click="RemoveBackground" />
+          </WrapPanel>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Text="Попередній перегляд" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <CheckBox Grid.Column="1" x:Name="PreviewExample" Content="Тестові дані" />
+      </Grid>
+      <Border Grid.Row="1" Classes="panel" Padding="10" ClipToBounds="True">
+        <Image x:Name="DiplomaPreview" Stretch="Uniform" AutomationProperties.Name="Попередній перегляд диплома" />
+      </Border>
+      <TextBlock Grid.Row="2" x:Name="PreviewStatus" Classes="muted" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Polite" />
+    </Grid>
+
+    <Grid Grid.Row="1" Grid.ColumnSpan="2" RowDefinitions="Auto,Auto" RowSpacing="8">
+      <TextBlock x:Name="Error" Classes="error" TextWrapping="Wrap" IsVisible="False"
+                 AutomationProperties.LiveSetting="Polite" />
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <Button x:Name="OpenPreviewButton" Content="Відкрити перегляд у PDF…" Click="Preview" />
+        <TextBlock Grid.Column="1" Classes="muted" Text="Друкуйте з масштабом 100%." TextWrapping="Wrap"
+                   VerticalAlignment="Center" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+          <Button Content="Закрити" IsCancel="True" Click="Cancel" />
+          <Button x:Name="SavePdfButton" Classes="primary" Content="Зберегти PDF…" Click="Save" />
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

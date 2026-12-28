@@ -14,6 +14,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
     internal sealed record Row(int? Place, string Name, string Club, int? Points, string? Time, string? Behind, string Status)
     {
         internal long ResultId { get; init; }
+        internal string? TeamName { get; init; }
         public long? Collected { get; init; }
         public long? Penalty { get; init; }
         public long? Net { get; init; }
@@ -62,6 +63,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
                     FormatDuration(result.Elapsed), null, result.Status)
                 {
                     ResultId = result.Team.Id,
+                    TeamName = result.Team.Name,
                     Progress = $"{result.ReadCount}/{result.Legs.Count} зчиток",
                     Legs = result.Legs.Select(leg => new RelayLeg(leg.Number, leg.Member?.Name, leg.Member?.FamilyName, leg.Course?.Name,
                         FormatDuration(leg.Elapsed), FormatDuration(leg.Total), leg.Status, leg.IsIssue)).ToArray()
@@ -130,6 +132,7 @@ internal sealed record StageResultsReport(string Title, string Date, bool Simula
         place, $"№ {result.Team.Number} · {result.Team.Name}", "", null, FormatDuration(result.Elapsed), null, TeamStatusLabel(result))
     {
         ResultId = result.Team.Id,
+        TeamName = result.Team.Name,
         Members = result.Team.Members.Select(member => member.Name).ToArray(),
         Collected = result.Score?.Collected ?? (result.Status == TeamRogaineStatus.OverTime ? result.CollectedPoints : null),
         Penalty = result.Score?.Penalty,

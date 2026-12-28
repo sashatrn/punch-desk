@@ -14,9 +14,12 @@
     <AvaloniaResource Include="Assets/AppIcon.png" />
     <EmbeddedResource Include="LiveResults/Browser/*" />
     <EmbeddedResource Include="Reports/Fonts/LiberationSans-*.ttf" />
+    <EmbeddedResource Include="Reports/Fonts/ShantellSans-*.ttf" />
     <EmbeddedResource Include="Data/Scoring/BuiltIn/*.toml" />
     <EmbeddedResource Include="Audio/return-rented-card.wav" />
     <None Update="Reports/Fonts/LICENSE" Link="LiberationSans-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Reports/Fonts/ShantellSans-OFL.txt" Link="ShantellSans-OFL.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="SportIdent/sportident-rs.LICENSE"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

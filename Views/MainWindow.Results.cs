@@ -4,6 +4,7 @@ using Avalonia.Platform.Storage;
 using PunchDesk.Data;
 using PunchDesk.LiveResults;
 using PunchDesk.Reports;
+using DiplomaSource = PunchDesk.Views.DiplomaExportDialog.Source;
 
 namespace PunchDesk.Views;
 
@@ -12,30 +13,33 @@ public partial class MainWindow
     private LiveResultsServer? _resultsServer;
     private NativeMenuItem? _nativePdfAppearance;
     private bool _resultsWindowClosed;
-    private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Scoring, NativeMenuItem Overall, NativeMenuItem ExportOverall)? _nativeResultsMenu;
+    private (NativeMenuItem Open, NativeMenuItem Export, NativeMenuItem Diplomas, NativeMenuItem Scoring,
+        NativeMenuItem Overall, NativeMenuItem ExportOverall)? _nativeResultsMenu;
 
     private NativeMenuItem CreateNativeResultsMenu()
     {
         var open = new NativeMenuItem("Відкрити живі результати");
         var export = new NativeMenuItem("Експортувати PDF…");
+        var diplomas = new NativeMenuItem("Дипломи PDF…");
         var scoring = new NativeMenuItem("Нарахування балів…");
         open.Click += async (_, _) => await OpenLiveResults();
         export.Click += async (_, _) => await SaveResultsPdf();
+        diplomas.Click += async (_, _) => await ExportDiplomasAsync();
         scoring.Click += async (_, _) => await EditResultScoring();
         var overall = new NativeMenuItem("Налаштувати підсумок…");
         var exportOverall = new NativeMenuItem("Експортувати підсумок PDF…");
         overall.Click += async (_, _) => await EditOverallResults();
         exportOverall.Click += async (_, _) => await SaveResultsPdf(overall: true);
-        _nativeResultsMenu = (open, export, scoring, overall, exportOverall);
+        _nativeResultsMenu = (open, export, diplomas, scoring, overall, exportOverall);
         return new NativeMenuItem("Результати")
         {
-            Menu = new NativeMenu { open, export, scoring, overall, exportOverall }
+            Menu = new NativeMenu { open, export, diplomas, scoring, overall, exportOverall }
         };
     }
 
     private void UpdateResultsMenu(bool enabled)
     {
-        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = enabled;
+        OpenLiveResultsMenu.IsEnabled = ExportResultsPdfMenu.IsEnabled = ExportDiplomasMenu.IsEnabled = enabled;
         var showScoring = _event?.IsRelay != true;
         ResultScoringMenu.IsEnabled = enabled && showScoring;
         ResultScoringMenu.IsVisible = showScoring;
@@ -48,7 +52,7 @@ public partial class MainWindow
         ResultScoringMenu.Header = scoringHeader;
         if (_nativeResultsMenu is { } native)
         {
-            native.Open.IsEnabled = native.Export.IsEnabled = enabled;
+            native.Open.IsEnabled = native.Export.IsEnabled = native.Diplomas.IsEnabled = enabled;
             native.Scoring.IsEnabled = enabled && showScoring;
             native.Scoring.IsVisible = showScoring;
             native.Scoring.Header = scoringHeader;
@@ -103,6 +107,40 @@ public partial class MainWindow
     }
 
     private async void ExportResultsPdf(object? sender, RoutedEventArgs e) => await SaveResultsPdf();
+
+    private async void ExportDiplomas(object? sender, RoutedEventArgs e) => await ExportDiplomasAsync();
+
+    private Task ExportDiplomasAsync() => ShowRegistrationDialog(async () =>
+    {
+        if (_event is not { } competition)
+            return;
+
+        var store = _store;
+        var stageLabel = StageDateFileLabel(competition);
+        var hasOverall = _stages.Count > 1;
+        var stageSource = hasOverall ? _stage?.DisplayName ?? "Поточний етап" : "Результати змагання";
+        var (stage, settings) = await Task.Run(() => (LoadStage(), store.GetDiplomaSettings(competition.Id)));
+        if (_event?.Id != competition.Id || _store != store)
+            return;
+
+        var sources = new List<DiplomaSource>
+        {
+            new(stageSource, $"Дипломи {stageLabel}.pdf",
+                layout => DiplomaResults.ForStage(LoadStage(), layout.OnePerTeam))
+        };
+        if (stage.ShowTeamResults)
+            sources.Add(new DiplomaSource("Командний залік клубів", $"Дипломи команд {stageLabel}.pdf",
+                _ => DiplomaResults.ForClubs(LoadStage())));
+        if (hasOverall)
+            sources.Add(new DiplomaSource("Підсумок багатоденки", $"Дипломи підсумку {competition.Date:yyyy-MM-dd}.pdf",
+                _ => DiplomaResults.ForOverall(store.GetOverallResults(competition.Id)
+                    ?? throw new RegistrationException("Підсумок багатоденки недоступний."))));
+        await new DiplomaExportDialog(sources, PdfPreviewDirectory, settings,
+            updated => store.SaveDiplomaSettings(competition.Id, updated)).ShowDialog(this);
+
+        StageResultsReport LoadStage() => StageResultsReport.Load(store, competition.Id)
+            ?? throw new RegistrationException("Результати змагання вже недоступні.");
+    });
 
     private async void ExportOverallPdf(object? sender, RoutedEventArgs e) => await SaveResultsPdf(overall: true);
 

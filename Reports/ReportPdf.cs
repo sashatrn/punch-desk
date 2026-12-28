@@ -5,6 +5,7 @@ using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
+using PdfSharp.Pdf;
 using PunchDesk.Data;
 
 namespace PunchDesk.Reports;
@@ -25,10 +26,30 @@ internal static class ReportPdf
         var renderer = new PdfDocumentRenderer { Document = document };
         renderer.RenderDocument();
         using var pdf = renderer.PdfDocument;
+        return Render(pdf);
+    }
+
+    internal static byte[] Render(PdfDocument pdf)
+    {
         using var output = new MemoryStream();
         pdf.Save(output, closeStream: false);
         return output.ToArray();
     }
+
+    internal static XFont CreateFont(string name, double size, XFontStyleEx style) => new(name, size, style);
+
+    internal static string? ResolveFontFace(string familyName, bool bold) => familyName switch
+    {
+        _ when familyName.Equals(FontFamily, StringComparison.OrdinalIgnoreCase) =>
+            bold ? "LiberationSans-Bold" : "LiberationSans-Regular",
+        DiplomaLayout.ShantellSans => bold ? "ShantellSans-Bold" : "ShantellSans-Regular",
+        DiplomaLayout.ShantellSemibold => "ShantellSans-SemiBold",
+        _ => null
+    };
+
+    internal static Stream OpenFont(string faceName) =>
+        typeof(ReportPdf).Assembly.GetManifestResourceStream($"PunchDesk.Reports.Fonts.{faceName}.ttf")
+        ?? throw new InvalidOperationException($"Не вдалося завантажити шрифт для PDF ({faceName}).");
 
     internal static Document CreateDocument(string title, string subject)
     {
@@ -162,14 +183,11 @@ internal static class ReportPdf
     private sealed class ReportFontResolver : IFontResolver
     {
         public FontResolverInfo? ResolveTypeface(string familyName, bool bold, bool italic) =>
-            familyName.Equals(FontFamily, StringComparison.OrdinalIgnoreCase)
-                ? new FontResolverInfo(bold ? "LiberationSans-Bold" : "LiberationSans-Regular")
-                : null;
+            ResolveFontFace(familyName, bold) is { } faceName ? new FontResolverInfo(faceName) : null;
 
         public byte[] GetFont(string faceName)
         {
-            using var font = typeof(ReportPdf).Assembly.GetManifestResourceStream($"PunchDesk.Reports.Fonts.{faceName}.ttf")
-                ?? throw new InvalidOperationException($"Не вдалося завантажити шрифт для PDF ({faceName}).");
+            using var font = OpenFont(faceName);
             using var bytes = new MemoryStream();
             font.CopyTo(bytes);
             return bytes.ToArray();

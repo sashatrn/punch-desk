@@ -90,6 +90,10 @@ public sealed partial class EventStore
                 chief_judge TEXT NOT NULL, secretary TEXT NOT NULL,
                 logo_revision INTEGER NOT NULL DEFAULT 1
             );
+            CREATE TABLE IF NOT EXISTS diploma_settings (
+                competition_id INTEGER PRIMARY KEY REFERENCES competitions(id) ON DELETE CASCADE,
+                layout TEXT NOT NULL, background BLOB, background_name TEXT
+            );
             """);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
