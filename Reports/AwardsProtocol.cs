@@ -4,22 +4,33 @@ namespace PunchDesk.Reports;
 
 internal static class AwardsProtocol
 {
-    internal static bool IsAwardPlace(int? place) => place is >= 1 and <= 3;
+    private static bool IsAwardPlace(int? place) => place is >= 1 and <= 3;
+
+    internal static AwardsGroupOrder ApplyOrder(AwardsGroupOrder available, AwardsGroupOrder saved) => new(
+        OrderGroups(available.Groups, name => name, saved.Groups),
+        OrderGroups(available.ClubCategories, name => name, saved.ClubCategories));
 
     internal static StageResultsReport ForStage(StageResultsReport report, AwardsGroupOrder order)
     {
-        var groups = report.Groups.Select(group => group with { Rows = group.Rows.Where(row => IsAwardPlace(row.Place)).ToArray() })
-            .Where(group => group.Rows.Count > 0);
-        var clubs = report.ShowTeamResults ? OrderGroups(report.TeamGroups
-            .Select(group => group with { Teams = group.Teams.Where(team => IsAwardPlace(team.Place)).ToArray() })
-            .Where(group => group.Teams.Count > 0), group => group.Name, order.ClubCategories) : [];
+        var clubs = ForClubs(report, order);
         return report with
         {
-            Groups = OrderGroups(groups, group => group.Name, order.Groups),
+            Groups = ForStageGroups(report, order),
             ShowTeamResults = clubs.Length > 0,
             TeamGroups = clubs
         };
     }
+
+    internal static StageResultsReport.Group[] ForStageGroups(StageResultsReport report, AwardsGroupOrder order) =>
+        OrderGroups(report.Groups
+            .Select(group => group with { Rows = group.Rows.Where(row => IsAwardPlace(row.Place)).ToArray() })
+            .Where(group => group.Rows.Count > 0), group => group.Name, order.Groups);
+
+    internal static TeamResultGroup[] ForClubs(StageResultsReport report, AwardsGroupOrder order) => report.ShowTeamResults
+        ? OrderGroups(report.TeamGroups
+            .Select(group => group with { Teams = group.Teams.Where(team => IsAwardPlace(team.Place)).ToArray() })
+            .Where(group => group.Teams.Count > 0), group => group.Name, order.ClubCategories)
+        : [];
 
     internal static OverallResultsReport ForOverall(OverallResultsReport report, AwardsGroupOrder order) => report with
     {

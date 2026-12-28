@@ -26,7 +26,7 @@ public sealed class DiplomasPdfTests
                 new("Четверте місце", "", ReadoutStatus.Ok, TimeSpan.FromSeconds(32), Place: 4),
                 new("Дискваліфікована", "", ReadoutStatus.CourseError, null)
             ])]));
-        var entries = DiplomaResults.ForStage(report, onePerTeam: false);
+        var entries = DiplomaResults.ForStage(report, AwardsGroupOrder.Default, onePerTeam: false);
         Assert.Equal(["Коваль Ірина", "Ємець Ольга", "Гнатюк Анна"], entries.Select(entry => entry.ParticipantName));
         Assert.Equal([1, 3, 3], entries.Select(entry => entry.Place));
         Assert.All(entries, entry => Assert.Equal("Ж21", entry.ClassName));
@@ -51,11 +51,11 @@ public sealed class DiplomasPdfTests
         var stage = StageResultsReport.From(new RelaySnapshot(Competition(), [],
             [new(team, legs, TimeSpan.FromMinutes(34), "OK")], false));
 
-        var entries = DiplomaResults.ForStage(stage, onePerTeam: false);
+        var entries = DiplomaResults.ForStage(stage, AwardsGroupOrder.Default, onePerTeam: false);
         Assert.Equal(["Коваль Ірина", "Ємець Ольга"], entries.Select(entry => entry.ParticipantName));
         Assert.All(entries, entry => Assert.Equal("Компас", entry.TeamName));
         Assert.Equal(new DiplomaEntry("", "Компас", "Ж21", 1),
-            Assert.Single(DiplomaResults.ForStage(stage, onePerTeam: true)));
+            Assert.Single(DiplomaResults.ForStage(stage, AwardsGroupOrder.Default, onePerTeam: true)));
     }
 
     [Fact]
@@ -64,13 +64,15 @@ public sealed class DiplomasPdfTests
         var overall = new OverallResultsSnapshot(Competition(), ResultScoring.ThousandPoints, false, [],
             [new("Ж21", [new("Коваль Ірина", "Компас", [], 2, 2000, 1), new("Ємець Ольга", "", [], 1, 0, 2),
                 new("Гнатюк Анна", "", [], 0, null)])]);
-        Assert.Equal(["Коваль Ірина", "Ємець Ольга"], DiplomaResults.ForOverall(overall).Select(entry => entry.ParticipantName));
+        Assert.Equal(["Коваль Ірина", "Ємець Ольга"],
+            DiplomaResults.ForOverall(OverallResultsReport.From(overall), AwardsGroupOrder.Default).Select(entry => entry.ParticipantName));
 
         var stage = new StageResultsReport("Результати", "", false, false, [])
         {
+            ShowTeamResults = true,
             TeamGroups = [new("5–9 класи", [new(3, "Компас", 30), new(3, "Нуль балів", 0), new(4, "Четверті", 10)])]
         };
-        var entries = DiplomaResults.ForClubs(stage);
+        var entries = DiplomaResults.ForClubs(stage, AwardsGroupOrder.Default);
         Assert.Equal(["Компас", "Нуль балів"], entries.Select(entry => entry.TeamName));
         Assert.All(entries, entry => Assert.Equal(3, entry.Place));
         using var pdf = Read(DiplomasPdf.Create(entries, DiplomaLayout.Default));
@@ -155,12 +157,28 @@ public sealed class DiplomasPdfTests
     }
 
     [AvaloniaFact]
-    public async Task ResultsMenuOpensDiplomaExportForTheActiveCompetition()
+    public async Task ResultsMenuOpensDiplomaExportUsingTheSavedAwardsOrder()
     {
         var folder = Directory.CreateTempSubdirectory("punchdesk-diplomas-test-");
         var path = Path.Combine(folder.FullName, "event.db");
         var store = new EventStore(path);
-        store.AddCompetition("Весняний старт", Competition().Date);
+        var race = store.AddCompetition("Весняний старт", Competition().Date);
+        var course = store.AddCourse(race, "Дистанція", "31");
+        store.AddClass(race, "Ж18", course);
+        store.AddClass(race, "Ж21", course);
+        store.AddParticipants(race,
+        [
+            new ParticipantRow { FamilyName = "Коваль", GivenName = "Ірина", ClassName = "Ж18", Chip = "801" },
+            new ParticipantRow { FamilyName = "Ой", GivenName = "Ян", ClassName = "Ж21", Chip = "802" }
+        ]);
+        var start = new DateTimeOffset(2027, 4, 17, 10, 0, 0, TimeSpan.Zero);
+        foreach (var chip in new[] { 801, 802 })
+            store.AddReadout(race, new CardReadoutInput(chip, start.AddMinutes(12), start, start.AddMinutes(10),
+                [new(31, start.AddMinutes(5))]));
+        store.SaveAwardsGroupOrder(race, new AwardsGroupOrder(["Ж21"], []));
+        // Only the name in Ж21 fits this single-line field, so a successful preview checks the first group.
+        var layout = DiplomaLayout.Default with { ParticipantName = new(16, 9, 25, 20) };
+        store.SaveDiplomaSettings(race, new DiplomaSettings(layout));
         var window = new MainWindow(store);
         window.Show();
         try
@@ -184,8 +202,11 @@ public sealed class DiplomasPdfTests
             var dialog = Assert.Single(window.OwnedWindows.OfType<DiplomaExportDialog>());
             Assert.Equal("Результати змагання", dialog.FindControl<ComboBox>("ResultSource")!.SelectedItem);
             var preview = dialog.FindControl<Image>("DiplomaPreview")!;
-            while (preview.Source is null)
+            var status = dialog.FindControl<TextBlock>("PreviewStatus")!;
+            while (string.IsNullOrEmpty(status.Text))
                 await Task.Delay(10, timeout.Token);
+            Assert.Equal("Перший диплом вибраного заліку.", status.Text);
+            Assert.NotNull(preview.Source);
             var originalPreview = preview.Source;
             var selector = dialog.FindControl<ComboBox>("FieldSelector")!;
             var x = dialog.FindControl<TextBox>("FieldX")!;

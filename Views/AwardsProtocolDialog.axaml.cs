@@ -25,17 +25,18 @@ public partial class AwardsProtocolDialog : Window
     private bool _busy;
 
     internal AwardsProtocolDialog(EventStore store, long eventId, Func<DirectoryInfo> previewRoot,
-        IReadOnlyList<Source> sources, IReadOnlyList<string> groups, IReadOnlyList<string> clubs, AwardsGroupOrder saved)
+        IReadOnlyList<Source> sources, AwardsGroupOrder available, AwardsGroupOrder saved)
     {
         _store = store;
         _eventId = eventId;
         _previewRoot = previewRoot;
         _sources = sources;
-        _defaultGroups = groups;
-        _defaultClubs = clubs;
+        _defaultGroups = available.Groups;
+        _defaultClubs = available.ClubCategories;
         _saved = saved;
-        _groups = new(AwardsProtocol.OrderGroups(groups, name => name, saved.Groups));
-        _clubs = new(AwardsProtocol.OrderGroups(clubs, name => name, saved.ClubCategories));
+        var order = AwardsProtocol.ApplyOrder(available, saved);
+        _groups = new(order.Groups);
+        _clubs = new(order.ClubCategories);
 
         InitializeComponent();
         ResultSource.ItemsSource = sources.Select(source => source.Label).ToArray();

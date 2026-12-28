@@ -6,15 +6,13 @@ internal sealed record DiplomaEntry(string ParticipantName, string TeamName, str
 
 internal static class DiplomaResults
 {
-    internal static DiplomaEntry[] ForStage(StageResultsReport report, bool onePerTeam)
+    internal static DiplomaEntry[] ForStage(StageResultsReport report, AwardsGroupOrder order, bool onePerTeam)
     {
         var entries = new List<DiplomaEntry>();
-        foreach (var group in report.Groups)
+        foreach (var group in AwardsProtocol.ForStageGroups(report, order))
         foreach (var row in group.Rows)
         {
-            if (row.Place is not int place || !AwardsProtocol.IsAwardPlace(place))
-                continue;
-
+            var place = row.Place!.Value;
             if (row.TeamName is not { } team)
             {
                 entries.Add(new DiplomaEntry(row.Name, row.Club, group.Name, place));
@@ -30,15 +28,13 @@ internal static class DiplomaResults
         return entries.ToArray();
     }
 
-    internal static DiplomaEntry[] ForClubs(StageResultsReport report) =>
-        (from category in report.TeamGroups
+    internal static DiplomaEntry[] ForClubs(StageResultsReport report, AwardsGroupOrder order) =>
+        (from category in AwardsProtocol.ForClubs(report, order)
          from team in category.Teams
-         where AwardsProtocol.IsAwardPlace(team.Place)
          select new DiplomaEntry("", team.Name, category.Name, team.Place)).ToArray();
 
-    internal static DiplomaEntry[] ForOverall(OverallResultsSnapshot snapshot) =>
-        (from category in snapshot.Groups
+    internal static DiplomaEntry[] ForOverall(OverallResultsReport report, AwardsGroupOrder order) =>
+        (from category in AwardsProtocol.ForOverall(report, order).Groups
          from row in category.Rows
-         where AwardsProtocol.IsAwardPlace(row.Place)
          select new DiplomaEntry(row.Name, row.Club, category.Name, row.Place!.Value)).ToArray();
 }

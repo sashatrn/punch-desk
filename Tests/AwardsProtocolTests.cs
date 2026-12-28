@@ -47,6 +47,11 @@ public sealed class AwardsProtocolTests
         Assert.Equal(["Промінь", "Азимут"], awards.TeamGroups[0].Teams.Select(team => team.Name));
         Assert.Equal("Компас", Assert.Single(awards.TeamGroups[1].Teams).Name);
         Assert.Equal(6, report.Groups[0].Rows.Count);
+        Assert.Equal(awards.Groups.SelectMany(group => group.Rows.Select(row => (group.Name, row.Name, row.Place))),
+            DiplomaResults.ForStage(report, order, onePerTeam: false)
+                .Select(entry => (entry.ClassName, entry.ParticipantName, (int?)entry.Place)));
+        Assert.Equal(awards.TeamGroups.SelectMany(group => group.Teams.Select(team => (group.Name, team.Name, team.Place))),
+            DiplomaResults.ForClubs(report, order).Select(entry => (entry.ClassName, entry.TeamName, entry.Place)));
 
         using var pdf = Read(ResultsPdf.CreateAwards(report, order));
         Assert.Contains("Нагородний", pdf.Info.Subject);
@@ -69,6 +74,8 @@ public sealed class AwardsProtocolTests
         Assert.Equal(["Ч21", "Ж18"], awards.Groups.Select(group => group.Name));
         Assert.Equal(["Євген", "Іван"], awards.Groups[0].Rows.Select(row => row.Name));
         Assert.Equal("Ірина", Assert.Single(awards.Groups[1].Rows).Name);
+        Assert.Equal(awards.Groups.SelectMany(group => group.Rows.Select(row => (group.Name, row.Name, row.Place))),
+            DiplomaResults.ForOverall(report, order).Select(entry => (entry.ClassName, entry.ParticipantName, (int?)entry.Place)));
 
         using var pdf = Read(OverallResultsPdf.CreateAwards(report, order));
         Assert.Contains("Нагородний", pdf.Info.Subject);
@@ -159,7 +166,7 @@ public sealed class AwardsProtocolTests
         var eventId = store.AddCompetition("Весняний старт", new DateOnly(2027, 4, 17));
         var dialog = new AwardsProtocolDialog(store, eventId, () => folder,
             [new("Етап", "awards.pdf", _ => [], IncludesClubs: true)],
-            ["Ж18", "Ж21"], ["5–9 класи", "9–12 класи"], AwardsGroupOrder.Default);
+            new AwardsGroupOrder(["Ж18", "Ж21"], ["5–9 класи", "9–12 класи"]), AwardsGroupOrder.Default);
         dialog.Show();
         try
         {

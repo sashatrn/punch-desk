@@ -121,23 +121,16 @@ public partial class MainWindow
         var hasOverall = _stages.Count > 1;
         var stageLabel = StageDateFileLabel(competition);
         var stageName = hasOverall ? _stage?.DisplayName ?? "Поточний етап" : "Результати змагання";
-        var (stage, groups, saved) = await Task.Run(() =>
-        {
-            var report = LoadStage();
-            var names = competition.IsRelay ? store.GetRelayGroups(competition.Id).Select(group => group.Name)
-                : store.GetClasses(competition.Id).Select(group => group.Name);
-            var groupNames = report.Groups.Select(group => group.Name).Concat(names).Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-            return (report, groupNames, store.GetAwardsGroupOrder(competition.Id));
-        });
+        var (available, saved) = await Task.Run(() =>
+            (GetAwardsGroups(store, competition, LoadStage()), store.GetAwardsGroupOrder(competition.Id)));
         if (_event?.Id != competition.Id || _store != store)
             return;
 
-        var clubs = stage.TeamCategoryNames.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var sources = new List<AwardsProtocolDialog.Source>
         {
             new(stageName, $"Нагородний протокол {stageLabel}.pdf",
-                order => ResultsPdf.CreateAwards(LoadStage(), order, store.GetPdfAppearance(competition.Id)), clubs.Length > 0)
+                order => ResultsPdf.CreateAwards(LoadStage(), order, store.GetPdfAppearance(competition.Id)),
+                available.ClubCategories.Count > 0)
         };
         if (hasOverall)
             sources.Add(new("Підсумок багатоденки", $"Нагородний протокол підсумку {competition.Date:yyyy-MM-dd}.pdf", order =>
@@ -147,11 +140,20 @@ public partial class MainWindow
                 return OverallResultsPdf.CreateAwards(OverallResultsReport.From(summary), order, store.GetPdfAppearance(competition.Id));
             }));
 
-        await new AwardsProtocolDialog(store, competition.Id, PdfPreviewDirectory, sources, groups, clubs, saved).ShowDialog(this);
+        await new AwardsProtocolDialog(store, competition.Id, PdfPreviewDirectory, sources, available, saved).ShowDialog(this);
 
         StageResultsReport LoadStage() => StageResultsReport.Load(store, competition.Id)
             ?? throw new RegistrationException("Результати змагання вже недоступні.");
     });
+
+    private static AwardsGroupOrder GetAwardsGroups(EventStore store, Competition competition, StageResultsReport report)
+    {
+        var names = competition.IsRelay ? store.GetRelayGroups(competition.Id).Select(group => group.Name)
+            : store.GetClasses(competition.Id).Select(group => group.Name);
+        return new AwardsGroupOrder(report.Groups.Select(group => group.Name).Concat(names)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
+            report.TeamCategoryNames.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+    }
 
     private async void ExportDiplomas(object? sender, RoutedEventArgs e) => await ExportDiplomasAsync();
 
@@ -164,22 +166,32 @@ public partial class MainWindow
         var stageLabel = StageDateFileLabel(competition);
         var hasOverall = _stages.Count > 1;
         var stageSource = hasOverall ? _stage?.DisplayName ?? "Поточний етап" : "Результати змагання";
-        var (stage, settings) = await Task.Run(() => (LoadStage(), store.GetDiplomaSettings(competition.Id)));
+        var (showTeamResults, settings, order) = await Task.Run(() =>
+        {
+            var report = LoadStage();
+            var available = GetAwardsGroups(store, competition, report);
+            return (report.ShowTeamResults, store.GetDiplomaSettings(competition.Id),
+                AwardsProtocol.ApplyOrder(available, store.GetAwardsGroupOrder(competition.Id)));
+        });
         if (_event?.Id != competition.Id || _store != store)
             return;
 
         var sources = new List<DiplomaSource>
         {
             new(stageSource, $"Дипломи {stageLabel}.pdf",
-                layout => DiplomaResults.ForStage(LoadStage(), layout.OnePerTeam))
+                layout => DiplomaResults.ForStage(LoadStage(), order, layout.OnePerTeam))
         };
-        if (stage.ShowTeamResults)
+        if (showTeamResults)
             sources.Add(new DiplomaSource("Командний залік клубів", $"Дипломи команд {stageLabel}.pdf",
-                _ => DiplomaResults.ForClubs(LoadStage())));
+                _ => DiplomaResults.ForClubs(LoadStage(), order)));
         if (hasOverall)
             sources.Add(new DiplomaSource("Підсумок багатоденки", $"Дипломи підсумку {competition.Date:yyyy-MM-dd}.pdf",
-                _ => DiplomaResults.ForOverall(store.GetOverallResults(competition.Id)
-                    ?? throw new RegistrationException("Підсумок багатоденки недоступний."))));
+                _ =>
+                {
+                    var summary = store.GetOverallResults(competition.Id)
+                        ?? throw new RegistrationException("Підсумок багатоденки недоступний.");
+                    return DiplomaResults.ForOverall(OverallResultsReport.From(summary), order);
+                }));
         await new DiplomaExportDialog(sources, PdfPreviewDirectory, settings,
             updated => store.SaveDiplomaSettings(competition.Id, updated)).ShowDialog(this);
 
