@@ -5,6 +5,8 @@ using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
+internal sealed record ReceiptPrinterOption(string Id, string Label);
+
 public partial class MainWindow
 {
     private readonly IReceiptPrinter _receiptPrinter;
@@ -36,13 +38,14 @@ public partial class MainWindow
         UpdateReceiptPrinterControls();
         try
         {
-            var printers = await _receiptPrinter.GetPrinterNamesAsync();
+            var printers = (await _receiptPrinter.GetPrinterNamesAsync())
+                .Select(id => new ReceiptPrinterOption(id, CupsReceiptPrinter.DisplayName(id))).ToArray();
             ReceiptPrinterPicker.ItemsSource = printers;
             var savedPrinter = _receiptPrintPreferences.PrinterName;
-            ReceiptPrinterPicker.SelectedItem = printers.FirstOrDefault(printer => printer == savedPrinter);
+            ReceiptPrinterPicker.SelectedItem = printers.FirstOrDefault(printer => printer.Id == savedPrinter);
             ReceiptPrinterStatus.Text = savedPrinter is not null && ReceiptPrinterPicker.SelectedItem is null
-                ? $"Збережений принтер «{savedPrinter}» зараз недоступний."
-                : printers.Length == 0 ? "Системних принтерів не знайдено." : "";
+                ? $"Збережений принтер «{CupsReceiptPrinter.DisplayName(savedPrinter)}» зараз недоступний."
+                : printers.Length == 0 ? "Принтерів не знайдено." : "";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -58,7 +61,8 @@ public partial class MainWindow
 
     private void ReceiptPrinterSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (_loadingReceiptPrinters || ReceiptPrinterPicker.SelectedItem is not string printer || printer == _receiptPrintPreferences.PrinterName)
+        if (_loadingReceiptPrinters || ReceiptPrinterPicker.SelectedItem is not ReceiptPrinterOption { Id: var printer }
+            || printer == _receiptPrintPreferences.PrinterName)
             return;
 
         if (Run(() => _store.SaveReceiptPrinter(printer)))
@@ -68,8 +72,8 @@ public partial class MainWindow
         }
         else
         {
-            ReceiptPrinterPicker.SelectedItem = (ReceiptPrinterPicker.ItemsSource as string[])?
-                .FirstOrDefault(name => name == _receiptPrintPreferences.PrinterName);
+            ReceiptPrinterPicker.SelectedItem = (ReceiptPrinterPicker.ItemsSource as ReceiptPrinterOption[])?
+                .FirstOrDefault(option => option.Id == _receiptPrintPreferences.PrinterName);
         }
         UpdateReceiptPrinterControls();
     }
@@ -162,7 +166,7 @@ public partial class MainWindow
 
     private async void PrintTestReceipt(object? sender, RoutedEventArgs e)
     {
-        if (_printingReceipt || _loadingReceiptPrinters || ReceiptPrinterPicker.SelectedItem is not string printer)
+        if (_printingReceipt || _loadingReceiptPrinters || ReceiptPrinterPicker.SelectedItem is not ReceiptPrinterOption printer)
             return;
 
         _printingReceipt = true;
@@ -170,8 +174,10 @@ public partial class MainWindow
         ReceiptPrinterStatus.Text = "Надсилання тестового чека…";
         try
         {
-            await _receiptPrinter.PrintAsync(printer, GetSampleReceipt());
-            ReceiptPrinterStatus.Text = $"Тестовий чек передано в чергу «{printer}».";
+            await _receiptPrinter.PrintAsync(printer.Id, GetSampleReceipt());
+            ReceiptPrinterStatus.Text = CupsReceiptPrinter.IsUsb(printer.Id)
+                ? $"Тестовий чек надіслано через USB на «{printer.Label}»."
+                : $"Тестовий чек передано в чергу «{printer.Label}».";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -190,7 +196,7 @@ public partial class MainWindow
             ReceiptPrinterStatus.Text = "Системний друк чеків доступний на macOS і Linux.";
         var canSelect = _receiptPrinter.IsSupported && !_loadingReceiptPrinters && !_printingReceipt;
         RefreshReceiptPrintersButton.IsEnabled = ReceiptPrinterPicker.IsEnabled = canSelect;
-        PrintTestReceiptButton.IsEnabled = canSelect && ReceiptPrinterPicker.SelectedItem is string;
+        PrintTestReceiptButton.IsEnabled = canSelect && ReceiptPrinterPicker.SelectedItem is ReceiptPrinterOption;
         AutomaticReceiptPrintEnabled.IsEnabled = _receiptPrinter.IsSupported && _receiptPrintPreferences.PrinterName is not null;
     }
 }

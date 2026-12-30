@@ -32,7 +32,7 @@ public partial class ReceiptPreviewDialog : Window
             PrintReceiptButton.IsEnabled = printer.IsSupported && printerName is not null;
             PrinterStatus.Text = !printer.IsSupported ? "Системний друк чеків доступний на macOS і Linux."
                 : printerName is null ? "Виберіть принтер у розділі «Налаштування → Друк сплітів»."
-                : $"Принтер «{printerName}»";
+                : $"Принтер «{CupsReceiptPrinter.DisplayName(printerName)}»";
         }
     }
 
@@ -52,18 +52,21 @@ public partial class ReceiptPreviewDialog : Window
             return;
 
         PrintReceiptButton.IsEnabled = false;
-        PrinterStatus.Text = $"Надсилання чека до «{printerName}»…";
+        var printerLabel = CupsReceiptPrinter.DisplayName(printerName);
+        PrinterStatus.Text = $"Надсилання чека до «{printerLabel}»…";
         try
         {
             var receipt = _refreshReceipt?.Invoke() ?? _receipt;
             if (_refreshReceipt is not null)
                 ShowReceipt(receipt);
             await _printer.PrintAsync(printerName, receipt);
-            PrinterStatus.Text = $"Чек передано в чергу «{printerName}».";
+            PrinterStatus.Text = CupsReceiptPrinter.IsUsb(printerName)
+                ? $"Чек надіслано через USB на «{printerLabel}»."
+                : $"Чек передано в чергу «{printerLabel}».";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or RegistrationException or SqliteException)
         {
-            PrinterStatus.Text = $"Не вдалося надіслати чек до «{printerName}». {error.Message}";
+            PrinterStatus.Text = $"Не вдалося надіслати чек до «{printerLabel}». {error.Message}";
         }
         finally
         {

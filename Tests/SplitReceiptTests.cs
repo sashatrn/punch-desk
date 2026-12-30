@@ -155,8 +155,10 @@ public sealed class SplitReceiptTests : IDisposable
         }
     }
 
-    [AvaloniaFact]
-    public async Task SettingsSaveThePrinterAndPreviewTheSameSampleSentForTestPrint()
+    [AvaloniaTheory]
+    [InlineData("GEOS_RP_3101", "передано в чергу")]
+    [InlineData(EscPosReceiptTests.UsbPrinter, "надіслано через USB")]
+    public async Task SettingsSaveThePrinterAndPreviewTheSameSampleSentForTestPrint(string printerId, string status)
     {
         var path = Path.Combine(_directory.FullName, "print.db");
         var store = new EventStore(path);
@@ -180,16 +182,17 @@ public sealed class SplitReceiptTests : IDisposable
 
             var printButton = window.FindControl<Button>("PrintTestReceiptButton")!;
             Assert.False(printButton.IsEnabled);
-            window.FindControl<ComboBox>("ReceiptPrinterPicker")!.SelectedItem = "GEOS_RP_3101";
+            var picker = window.FindControl<ComboBox>("ReceiptPrinterPicker")!;
+            picker.SelectedItem = Assert.Single(picker.Items.OfType<ReceiptPrinterOption>(), option => option.Id == printerId);
             await FlushUi();
             Assert.True(printButton.IsEnabled);
-            Assert.Equal(new ReceiptPrintPreferences("GEOS_RP_3101", IncludeStandings: false), new EventStore(path).GetReceiptPrintPreferences());
+            Assert.Equal(new ReceiptPrintPreferences(printerId, IncludeStandings: false), new EventStore(path).GetReceiptPrintPreferences());
             Click(window, "PrintTestReceiptButton");
             var job = Assert.Single(printer.Jobs);
-            Assert.Equal("GEOS_RP_3101", job.Printer);
+            Assert.Equal(printerId, job.Printer);
             Assert.Equal(80, job.Receipt.WidthMm);
             Assert.Equal(SplitReceiptRenderer.Render(SplitReceipt.Sample()).PreviewPng, job.Receipt.PreviewPng);
-            Assert.Contains("передано в чергу", window.FindControl<TextBlock>("ReceiptPrinterStatus")!.Text);
+            Assert.Contains(status, window.FindControl<TextBlock>("ReceiptPrinterStatus")!.Text);
             standings.IsChecked = true;
             Click(window, "PrintTestReceiptButton");
             var withStandings = printer.Jobs[1].Receipt;
@@ -236,12 +239,12 @@ public sealed class SplitReceiptTests : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ManualPrintingUsesTheSelectedOlderReadout(bool fromParticipants)
+    [InlineData(true, "GEOS_RP_3101", "передано в чергу")]
+    [InlineData(false, EscPosReceiptTests.UsbPrinter, "надіслано через USB")]
+    public async Task ManualPrintingUsesTheSelectedOlderReadout(bool fromParticipants, string printerId, string status)
     {
         var store = new EventStore(Path.Combine(_directory.FullName, "print.db"));
-        store.SaveReceiptPrinter("GEOS_RP_3101");
+        store.SaveReceiptPrinter(printerId);
         var competition = CreateCompetitionWithReadouts(store, out var older);
         var course = Assert.Single(store.GetCourses(competition.Id));
         var receipt = SplitReceipt.From(competition, older, course, store.GetReadoutPunches(competition.Id, older.Id),
@@ -292,14 +295,14 @@ public sealed class SplitReceiptTests : IDisposable
 
             Click(dialog, "PrintReceiptButton");
             var job = Assert.Single(printer.Jobs);
-            Assert.Equal("GEOS_RP_3101", job.Printer);
+            Assert.Equal(printerId, job.Printer);
             var expected = SplitReceiptRenderer.Render(receipt with
             {
                 Standings = new SplitReceipt.CurrentStandings("Ж21", "12:37:00", 1, [new(1, "Коваль Ірина", "20:00")])
             });
             Assert.Equal(expected.PreviewPng, job.Receipt.PreviewPng);
             Assert.NotSame(beforePrint, dialog.FindControl<Image>("ReceiptImage")!.Source);
-            Assert.Contains("передано в чергу", dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
+            Assert.Contains(status, dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
             dialog.Close();
         }
         finally
@@ -366,7 +369,7 @@ public sealed class SplitReceiptTests : IDisposable
         public bool IsSupported => true;
         public bool FailNextJob { get; set; }
         public List<(string Printer, ReceiptPrintout Receipt)> Jobs { get; } = [];
-        public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>(["EPSON", "GEOS_RP_3101"]);
+        public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>(["EPSON", "GEOS_RP_3101", EscPosReceiptTests.UsbPrinter]);
         public Task PrintAsync(string printer, ReceiptPrintout receipt)
         {
             if (FailNextJob)

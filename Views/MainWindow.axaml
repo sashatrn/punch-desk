@@ -793,7 +793,11 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                   <ComboBox x:Name="ReceiptPrinterPicker" Classes="form-control" HorizontalAlignment="Stretch"
                             PlaceholderText="Виберіть принтер" AutomationProperties.Name="Принтер для сплітів"
-                            SelectionChanged="ReceiptPrinterSelected" />
+                            SelectionChanged="ReceiptPrinterSelected">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="views:ReceiptPrinterOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                   <Button Grid.Column="1" x:Name="RefreshReceiptPrintersButton" Content="Оновити список"
                           Click="RefreshReceiptPrinters" />
                 </Grid>

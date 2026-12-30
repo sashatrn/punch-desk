@@ -473,8 +473,10 @@ public sealed class SportIdentTests : IDisposable
         }
     }
 
-    [AvaloniaFact]
-    public async Task AutomaticReceiptsFollowSavedRegisteredScansWithoutWaitingForThePrinter()
+    [AvaloniaTheory]
+    [InlineData("GEOS_RP_3101")]
+    [InlineData(EscPosReceiptTests.UsbPrinter)]
+    public async Task AutomaticReceiptsFollowSavedRegisteredScansWithoutWaitingForThePrinter(string printerId)
     {
         const int firstChip = 8503953;
         const int nextChip = 8503954;
@@ -490,10 +492,10 @@ public sealed class SportIdentTests : IDisposable
             new ParticipantRow { FamilyName = "Савчук", GivenName = "Ірина", ClassName = "Ж21", Chip = "8503954" }
         ]);
         var competition = Assert.Single(store.GetCompetitions());
-        store.SaveReceiptPrinter("GEOS_RP_3101");
+        store.SaveReceiptPrinter(printerId);
 
         using var station = new FakeStation();
-        var printer = new WaitingReceiptPrinter(store, race);
+        var printer = new WaitingReceiptPrinter(store, race, printerId);
         var clock = new ReceiptTestClock(new DateTimeOffset(2027, 4, 17, 12, 35, 0, TimeSpan.Zero));
         var window = new MainWindow(store, _ => station, () => ["BSM7 test"], _ => Task.FromResult(true), printer, clock);
         var token = TestContext.Current.CancellationToken;
@@ -541,7 +543,7 @@ public sealed class SportIdentTests : IDisposable
             Assert.Equal(ExpectedReceipt(second, includeStandings: false), secondJob.Receipt.PreviewPng);
             Assert.False(secondJob.OnUiThread);
             Assert.Equal(5, store.GetReadouts(race).Count);
-            Assert.All(printer.Jobs, job => Assert.Equal("GEOS_RP_3101", job.Printer));
+            Assert.All(printer.Jobs, job => Assert.Equal(printerId, job.Printer));
 
             Click(window, "ReaderConnectionButton");
             await WaitFor(() => window.FindControl<TextBlock>("ReaderConnection")!.Text == "BSM7-USB від’єднана", token);
@@ -571,12 +573,12 @@ public sealed class SportIdentTests : IDisposable
         }
     }
 
-    private sealed class WaitingReceiptPrinter(EventStore store, long race) : IReceiptPrinter
+    private sealed class WaitingReceiptPrinter(EventStore store, long race, string printerId) : IReceiptPrinter
     {
         public bool IsSupported => true;
         public TaskCompletionSource ReleaseFirstJob { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ConcurrentQueue<(string Printer, ReceiptPrintout Receipt, bool OnUiThread, long LastSavedReadoutId)> Jobs { get; } = new();
-        public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>(["GEOS_RP_3101"]);
+        public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>([printerId]);
 
         public Task PrintAsync(string printer, ReceiptPrintout receipt)
         {
