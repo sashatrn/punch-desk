@@ -22,18 +22,19 @@ public sealed class SportIdentTests : IDisposable
         var header = new byte[128];
         Convert.FromHexString("EEEEEEEEEEEEEEEE1B015A3C8B345A368BD95A3A00C400C40F81C291").CopyTo(header, 0);
         var now = new DateTimeOffset(2026, 12, 18, 19, 0, 0, TimeSpan.Zero);
-        var sprint = SiacReadout.Decode(8503953, header, [], now, TimeZoneInfo.Utc);
+        var format = SiCardReadout.GetFormat(8503953)!;
+        var sprint = SiCardReadout.Decode(8503953, format, header, [], now, TimeZoneInfo.Utc);
         Assert.Equal(now.Date.AddHours(18).AddMinutes(24).AddSeconds(54).AddTicks(2_031_250), sprint.Start?.UtcDateTime);
         Assert.Equal(now.Date.AddHours(18).AddMinutes(24).AddSeconds(58).AddTicks(8_476_562), sprint.Finish?.UtcDateTime);
 
         header[22] = 33;
         var controls = Enumerable.Range(0, 33).SelectMany(index =>
             new byte[] { 0x0b, index == 17 ? (byte)42 : (byte)31, 0x5a, (byte)(0x36 + index) }).ToArray();
-        var result = SiacReadout.Decode(8503953, header, controls, now, TimeZoneInfo.Utc);
+        var result = SiCardReadout.Decode(8503953, format, header, controls, now, TimeZoneInfo.Utc);
         Assert.Equal(33, result.Punches.Count);
         Assert.Equal(42, result.Punches[17].Code);
         Assert.Equal(32, result.Punches.Count(punch => punch.Code == 31));
-        Assert.Throws<SiProtocolException>(() => SiacReadout.Decode(8503953, header, controls[..^4], now, TimeZoneInfo.Utc));
+        Assert.Throws<SiProtocolException>(() => SiCardReadout.Decode(8503953, format, header, controls[..^4], now, TimeZoneInfo.Utc));
     }
 
     [Fact]
@@ -43,19 +44,24 @@ public sealed class SportIdentTests : IDisposable
         header[22] = 0;
         new byte[] { 0x0b, 1, 0xa8, 0x9a }.CopyTo(header, 12); // Friday 23:59:22
         new byte[] { 0x0c, 1, 0x00, 0x16 }.CopyTo(header, 16); // Saturday 00:00:22
-        var result = SiacReadout.Decode(8503953, header, [],
+        var result = SiCardReadout.Decode(8503953, SiCardReadout.GetFormat(8503953)!, header, [],
             new DateTimeOffset(2026, 12, 19, 0, 2, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
         Assert.Equal(TimeSpan.FromMinutes(1), result.Finish - result.Start);
     }
 
-    [Fact]
-    public async Task ReadsSiacHeaderFromBlockZeroAndContinuesPunchesFromBlockFour()
+    [Theory]
+    [InlineData(8503953, 33, new byte[] { 0, 4, 5 }, 32)]
+    [InlineData(9200001, 128, new byte[] { 0, 4, 5, 6, 7 }, 32)]
+    [InlineData(1000001, 18, new byte[] { 0 }, 18)]
+    [InlineData(1000001, 31, new byte[] { 0, 1 }, 18)]
+    [InlineData(1000001, 50, new byte[] { 0, 1 }, 18)]
+    public async Task ReadsOnlyTheBlocksNeededForEachCard(int chip, int punchCount, byte[] blockOrder, int firstBlockPunches)
     {
-        using var station = new FakeStation(punchCount: 33);
+        using var station = new FakeStation(punchCount);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         stop.CancelAfter(TimeSpan.FromSeconds(5));
         var readout = new TaskCompletionSource<CardReadoutInput>(TaskCreationOptions.RunContinuationsAsynchronously);
-        station.Insert(8503953);
+        station.Insert(chip);
         var reader = new SiReader(station);
         var task = Task.Run(() => reader.RunAsync(_ => Task.CompletedTask,
             _ => Task.FromResult<SiScanRequest?>(new(true, card =>
@@ -71,13 +77,13 @@ public sealed class SportIdentTests : IDisposable
         try
         {
             var result = await readout.Task.WaitAsync(stop.Token);
-            Assert.Equal(8503953, result.Chip);
+            Assert.Equal(chip, result.Chip);
             Assert.NotNull(result.Start);
             Assert.NotNull(result.Finish);
-            Assert.Equal(33, result.Punches.Count);
-            Assert.Equal([31, 42, 31], result.Punches.Take(3).Select(punch => punch.Code));
-            Assert.Equal(56, result.Punches[^1].Code);
-            Assert.Equal(new byte[] { 0, 4, 5 }, station.Commands
+            int[] expectedControls = [31, 42, .. Enumerable.Repeat(31, firstBlockPunches - 2),
+                .. Enumerable.Repeat(56, punchCount - firstBlockPunches)];
+            Assert.Equal(expectedControls, result.Punches.Select(punch => punch.Code));
+            Assert.Equal(blockOrder, station.Commands
                 .Where(command => command is [0xff, 2, 0xef, ..]).Select(command => command[4]));
         }
         finally
@@ -91,6 +97,18 @@ public sealed class SportIdentTests : IDisposable
             {
             }
         }
+    }
+
+    [Theory]
+    [InlineData(1000001, 1, 51)]
+    [InlineData(9200001, 15, 129)]
+    [InlineData(1000001, 15, 3)]
+    public void RejectsInconsistentCardHeaders(int chip, byte series, byte punchCount)
+    {
+        var header = FakeStation.Header(chip);
+        header[22] = punchCount;
+        header[24] = series;
+        Assert.Throws<SiProtocolException>(() => SiCardReadout.PunchCount(header, chip, SiCardReadout.GetFormat(chip)!));
     }
 
     [Fact]
@@ -637,8 +655,10 @@ public sealed class SportIdentTests : IDisposable
         public void Insert(int chip)
         {
             _chip = chip;
-            QueueFrame(0xe8, 0, (byte)(chip >> 16), (byte)(chip >> 8), (byte)chip);
+            QueueFrame(0xe8, IsCard9 ? (byte)1 : (byte)15, (byte)(chip >> 16), (byte)(chip >> 8), (byte)chip);
         }
+
+        private bool IsCard9 => _chip is >= 1_000_000 and <= 1_999_999;
 
         public void Remove() => QueueFrame(0xe7);
 
@@ -686,6 +706,13 @@ public sealed class SportIdentTests : IDisposable
             {
                 var header = Header(_chip);
                 header[22] = (byte)punchCount;
+                if (IsCard9)
+                {
+                    header[24] = 1;
+                    Convert.FromHexString("0A1FA8500A2AA8520A1FA855").CopyTo(header, 56);
+                    for (var offset = 68; offset < header.Length; offset += 4)
+                        header.AsSpan(64, 4).CopyTo(header.AsSpan(offset, 4));
+                }
                 return header;
             }
 
@@ -698,8 +725,12 @@ public sealed class SportIdentTests : IDisposable
                 for (var offset = 12; offset < data.Length; offset += 4)
                     data.AsSpan(8, 4).CopyTo(data.AsSpan(offset, 4));
             }
-            else if (block == 5)
+            else if (block is >= 5 and <= 7 || (block == 1 && IsCard9))
+            {
                 Convert.FromHexString("0A38A857").CopyTo(data, 0);
+                for (var offset = 4; offset < data.Length; offset += 4)
+                    data.AsSpan(0, 4).CopyTo(data.AsSpan(offset, 4));
+            }
 
             return data;
         }

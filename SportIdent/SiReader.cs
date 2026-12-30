@@ -36,23 +36,23 @@ internal sealed class SiReader(ISiTransport transport)
                     continue;
                 }
                 if (frame.Command is 0xe5 or 0xe6)
-                    throw new SiProtocolException("Цей режим підтримує чипи SIAC. Вставте SPORTident AIR+.");
+                    throw new SiProtocolException("SI-Card5 і SI-Card6 ще не підтримуються. Вставте SI-Card9, SI-Card11 або SIAC.");
                 if (frame.Command != Inserted)
                     continue;
                 if (frame.Data.Length != 4)
                     throw new SiProtocolException("Станція надіслала неповний номер чипа.");
 
-                var chip = SiacReadout.ReadChip(frame.Data.AsSpan(1));
+                var chip = SiCardReadout.ReadChip(frame.Data.AsSpan(1));
                 if (_presentChip == chip)
                     continue;
                 _presentChip = chip;
 
-                if (!SiacReadout.IsSiac(chip))
-                    throw new SiProtocolException($"Чип {chip} не належить до SIAC.");
+                if (SiCardReadout.GetFormat(chip) is not { } format)
+                    throw new SiProtocolException($"Чип {chip} не підтримується. Вставте SI-Card9, SI-Card11 або SIAC.");
                 var received = DateTimeOffset.Now;
                 var request = await select(chip).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                var result = request?.FullReadout == true ? ReadCard(chip, received, token) : null;
+                var result = request?.FullReadout == true ? ReadCard(chip, format, received, token) : null;
                 token.ThrowIfCancellationRequested();
                 try
                 {
@@ -125,18 +125,21 @@ internal sealed class SiReader(ISiTransport transport)
         }
     }
 
-    private CardReadoutInput ReadCard(int chip, DateTimeOffset received, CancellationToken token)
+    private CardReadoutInput ReadCard(int chip, SiCardReadout.Format format, DateTimeOffset received, CancellationToken token)
     {
-        var header = ReadBlock(SiacReadout.HeaderBlock, token);
-        var count = SiacReadout.PunchCount(header, chip);
-        var blocks = (count + SiacReadout.PunchesPerBlock - 1) / SiacReadout.PunchesPerBlock;
-        var data = new byte[SiacReadout.BlockSize * blocks];
-        for (var index = 0; index < blocks; index++)
+        var header = ReadBlock(SiCardReadout.HeaderBlock, token);
+        var count = SiCardReadout.PunchCount(header, chip, format);
+        var data = new byte[count * SiCardReadout.PunchSize];
+        var offset = Math.Min(data.Length, header.Length - format.HeaderPunchOffset);
+        header.AsSpan(format.HeaderPunchOffset, offset).CopyTo(data);
+        for (var index = format.FirstPunchBlock; offset < data.Length; index++)
         {
-            var block = ReadBlock((byte)(SiacReadout.FirstPunchBlock + index), token);
-            block.CopyTo(data, index * SiacReadout.BlockSize);
+            var block = ReadBlock(index, token);
+            var length = Math.Min(block.Length, data.Length - offset);
+            block.AsSpan(0, length).CopyTo(data.AsSpan(offset));
+            offset += length;
         }
-        return SiacReadout.Decode(chip, header, data, received, TimeZoneInfo.Local);
+        return SiCardReadout.Decode(chip, format, header, data, received, TimeZoneInfo.Local);
     }
 
     private byte[] ReadBlock(byte index, CancellationToken token)
@@ -148,7 +151,7 @@ internal sealed class SiReader(ISiTransport transport)
         {
             frame = _protocol.Read(token, CardBlockTimeout - Stopwatch.GetElapsedTime(started));
         } while (frame.Command == Inserted && frame.Data.Length == 4
-                 && SiacReadout.ReadChip(frame.Data.AsSpan(1)) == _presentChip);
+                 && SiCardReadout.ReadChip(frame.Data.AsSpan(1)) == _presentChip);
 
         switch (frame.Command)
         {
@@ -159,10 +162,10 @@ internal sealed class SiReader(ISiTransport transport)
                 _presentChip = null;
                 _pending = frame;
                 throw new SiProtocolException("Чип змінився під час зчитування.");
-            case CardBlock when frame.Data.Length == SiacReadout.BlockSize + 1 && frame.Data[0] == index:
+            case CardBlock when frame.Data.Length == SiCardReadout.BlockSize + 1 && frame.Data[0] == index:
                 return frame.Data[1..];
             default:
-                throw new SiProtocolException("Станція повернула неправильний блок SIAC.");
+                throw new SiProtocolException("Станція повернула неправильний блок чипа SPORTident.");
         }
     }
 }
