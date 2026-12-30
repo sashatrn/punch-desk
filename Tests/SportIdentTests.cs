@@ -50,14 +50,17 @@ public sealed class SportIdentTests : IDisposable
     }
 
     [Theory]
-    [InlineData(8503953, 33, new byte[] { 0, 4, 5 }, 32)]
-    [InlineData(9200001, 128, new byte[] { 0, 4, 5, 6, 7 }, 32)]
-    [InlineData(1000001, 18, new byte[] { 0 }, 18)]
-    [InlineData(1000001, 31, new byte[] { 0, 1 }, 18)]
-    [InlineData(1000001, 50, new byte[] { 0, 1 }, 18)]
-    public async Task ReadsOnlyTheBlocksNeededForEachCard(int chip, int punchCount, byte[] blockOrder, int firstBlockPunches)
+    [InlineData(8503953, 15, 33, new byte[] { 0, 4, 5 }, 32)]
+    [InlineData(9200001, 15, 128, new byte[] { 0, 4, 5, 6, 7 }, 32)]
+    [InlineData(7000001, 15, 128, new byte[] { 0, 4, 5, 6, 7 }, 32)]
+    [InlineData(1000001, 1, 18, new byte[] { 0 }, 18)]
+    [InlineData(1000001, 1, 31, new byte[] { 0, 1 }, 18)]
+    [InlineData(1000001, 1, 50, new byte[] { 0, 1 }, 18)]
+    [InlineData(2004000, 2, 30, new byte[] { 0, 1 }, 30)]
+    [InlineData(2000000, 2, 0, new byte[] { 0 }, 0)]
+    public async Task ReadsOnlyTheBlocksNeededForEachCard(int chip, byte series, int punchCount, byte[] blockOrder, int firstBlockPunches)
     {
-        using var station = new FakeStation(punchCount);
+        using var station = new FakeStation(punchCount, series);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         stop.CancelAfter(TimeSpan.FromSeconds(5));
         var readout = new TaskCompletionSource<CardReadoutInput>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -80,8 +83,8 @@ public sealed class SportIdentTests : IDisposable
             Assert.Equal(chip, result.Chip);
             Assert.NotNull(result.Start);
             Assert.NotNull(result.Finish);
-            int[] expectedControls = [31, 42, .. Enumerable.Repeat(31, firstBlockPunches - 2),
-                .. Enumerable.Repeat(56, punchCount - firstBlockPunches)];
+            var expectedControls = Enumerable.Range(0, punchCount)
+                .Select(index => index == 1 ? 42 : index < firstBlockPunches ? 31 : 56);
             Assert.Equal(expectedControls, result.Punches.Select(punch => punch.Code));
             Assert.Equal(blockOrder, station.Commands
                 .Where(command => command is [0xff, 2, 0xef, ..]).Select(command => command[4]));
@@ -100,6 +103,24 @@ public sealed class SportIdentTests : IDisposable
     }
 
     [Theory]
+    [InlineData(2000000, 2)]
+    [InlineData(2002999, 2)]
+    [InlineData(2003000, null)]
+    [InlineData(2003999, null)]
+    [InlineData(2004000, 2)]
+    [InlineData(2999999, 2)]
+    [InlineData(3000000, null)]
+    [InlineData(6999999, null)]
+    [InlineData(7000000, 15)]
+    [InlineData(7999999, 15)]
+    [InlineData(8000000, 15)]
+    public void RecognizesCard8AndCard10NumberRanges(int chip, int? series) =>
+        Assert.Equal(series, (int?)SiCardReadout.GetFormat(chip)?.Series);
+
+    [Theory]
+    [InlineData(2000000, 2, 31)]
+    [InlineData(2000000, 1, 3)]
+    [InlineData(7000000, 15, 129)]
     [InlineData(1000001, 1, 51)]
     [InlineData(9200001, 15, 129)]
     [InlineData(1000001, 15, 3)]
@@ -640,7 +661,7 @@ public sealed class SportIdentTests : IDisposable
 
     public void Dispose() => _directory.Delete(recursive: true);
 
-    private sealed class FakeStation(int punchCount = 3) : ISiTransport
+    private sealed class FakeStation(int punchCount = 3, byte series = 15) : ISiTransport
     {
         private readonly BlockingCollection<byte> _incoming = [];
         private int _chip;
@@ -655,10 +676,8 @@ public sealed class SportIdentTests : IDisposable
         public void Insert(int chip)
         {
             _chip = chip;
-            QueueFrame(0xe8, IsCard9 ? (byte)1 : (byte)15, (byte)(chip >> 16), (byte)(chip >> 8), (byte)chip);
+            QueueFrame(0xe8, series, (byte)(chip >> 16), (byte)(chip >> 8), (byte)chip);
         }
-
-        private bool IsCard9 => _chip is >= 1_000_000 and <= 1_999_999;
 
         public void Remove() => QueueFrame(0xe7);
 
@@ -706,33 +725,36 @@ public sealed class SportIdentTests : IDisposable
             {
                 var header = Header(_chip);
                 header[22] = (byte)punchCount;
-                if (IsCard9)
-                {
-                    header[24] = 1;
-                    Convert.FromHexString("0A1FA8500A2AA8520A1FA855").CopyTo(header, 56);
-                    for (var offset = 68; offset < header.Length; offset += 4)
-                        header.AsSpan(64, 4).CopyTo(header.AsSpan(offset, 4));
-                }
+                header[24] = series;
+                if (series == 1)
+                    FillPunches(header.AsSpan(56), firstBlock: true);
                 return header;
             }
 
             var data = new byte[128];
             // The physical BSM7 returned 0xEE in the header fields of block 3.
             Array.Fill(data, (byte)0xee);
-            if (block == 4)
+            if (block == 1 && series == 2)
             {
-                Convert.FromHexString("0A1FA8500A2AA8520A1FA855").CopyTo(data, 0);
-                for (var offset = 12; offset < data.Length; offset += 4)
-                    data.AsSpan(8, 4).CopyTo(data.AsSpan(offset, 4));
+                // The first eight bytes are not punches, even if they resemble valid records.
+                Convert.FromHexString("0A4DA8500A4EA852").CopyTo(data, 0);
+                FillPunches(data.AsSpan(8), firstBlock: true);
             }
-            else if (block is >= 5 and <= 7 || (block == 1 && IsCard9))
-            {
-                Convert.FromHexString("0A38A857").CopyTo(data, 0);
-                for (var offset = 4; offset < data.Length; offset += 4)
-                    data.AsSpan(0, 4).CopyTo(data.AsSpan(offset, 4));
-            }
+            else if (block == 4 && series == 15)
+                FillPunches(data, firstBlock: true);
+            else if ((block is >= 5 and <= 7 && series == 15) || (block == 1 && series == 1))
+                FillPunches(data, firstBlock: false);
 
             return data;
+        }
+
+        private static void FillPunches(Span<byte> data, bool firstBlock)
+        {
+            ReadOnlySpan<byte> repeated = firstBlock ? [0x0a, 31, 0xa8, 0x55] : [0x0a, 56, 0xa8, 0x57];
+            for (var offset = 0; offset < data.Length; offset += 4)
+                repeated.CopyTo(data[offset..]);
+            if (firstBlock)
+                Convert.FromHexString("0A1FA8500A2AA852").CopyTo(data);
         }
 
         private void QueueFrame(byte command, params byte[] payload)

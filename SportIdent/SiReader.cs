@@ -13,6 +13,7 @@ internal sealed class SiReader(ISiTransport transport)
     private const byte Inserted = 0xe8;
     private const byte Removed = 0xe7;
     private const byte CardBlock = 0xef;
+    private const string SupportedCardHint = "Вставте SI-Card8, SI-Card9, SI-Card10, SI-Card11 або SIAC.";
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CardBlockTimeout = TimeSpan.FromSeconds(5);
     private readonly SiProtocol _protocol = new(transport);
@@ -36,7 +37,7 @@ internal sealed class SiReader(ISiTransport transport)
                     continue;
                 }
                 if (frame.Command is 0xe5 or 0xe6)
-                    throw new SiProtocolException("SI-Card5 і SI-Card6 ще не підтримуються. Вставте SI-Card9, SI-Card11 або SIAC.");
+                    throw new SiProtocolException($"SI-Card5 і SI-Card6 ще не підтримуються. {SupportedCardHint}");
                 if (frame.Command != Inserted)
                     continue;
                 if (frame.Data.Length != 4)
@@ -48,7 +49,7 @@ internal sealed class SiReader(ISiTransport transport)
                 _presentChip = chip;
 
                 if (SiCardReadout.GetFormat(chip) is not { } format)
-                    throw new SiProtocolException($"Чип {chip} не підтримується. Вставте SI-Card9, SI-Card11 або SIAC.");
+                    throw new SiProtocolException($"Чип {chip} не підтримується. {SupportedCardHint}");
                 var received = DateTimeOffset.Now;
                 var request = await select(chip).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
@@ -130,14 +131,15 @@ internal sealed class SiReader(ISiTransport transport)
         var header = ReadBlock(SiCardReadout.HeaderBlock, token);
         var count = SiCardReadout.PunchCount(header, chip, format);
         var data = new byte[count * SiCardReadout.PunchSize];
-        var offset = Math.Min(data.Length, header.Length - format.HeaderPunchOffset);
-        header.AsSpan(format.HeaderPunchOffset, offset).CopyTo(data);
+        var offset = 0;
+        var blockOffset = format.FirstPunchOffset;
         for (var index = format.FirstPunchBlock; offset < data.Length; index++)
         {
-            var block = ReadBlock(index, token);
-            var length = Math.Min(block.Length, data.Length - offset);
-            block.AsSpan(0, length).CopyTo(data.AsSpan(offset));
+            var block = index == SiCardReadout.HeaderBlock ? header : ReadBlock(index, token);
+            var length = Math.Min(block.Length - blockOffset, data.Length - offset);
+            block.AsSpan(blockOffset, length).CopyTo(data.AsSpan(offset));
             offset += length;
+            blockOffset = 0;
         }
         return SiCardReadout.Decode(chip, format, header, data, received, TimeZoneInfo.Local);
     }
