@@ -157,7 +157,7 @@ public sealed class SplitReceiptTests : IDisposable
 
     [AvaloniaTheory]
     [InlineData("GEOS_RP_3101", "передано в чергу")]
-    [InlineData(EscPosReceiptTests.UsbPrinter, "надіслано через USB")]
+    [InlineData(EscPosReceiptTests.UsbPrinter, "додано до USB-черги")]
     public async Task SettingsSaveThePrinterAndPreviewTheSameSampleSentForTestPrint(string printerId, string status)
     {
         var path = Path.Combine(_directory.FullName, "print.db");
@@ -191,6 +191,7 @@ public sealed class SplitReceiptTests : IDisposable
             var job = Assert.Single(printer.Jobs);
             Assert.Equal(printerId, job.Printer);
             Assert.Equal(80, job.Receipt.WidthMm);
+            Assert.Equal(CupsReceiptPrinter.IsUsb(printerId) ? UsbReceiptProfile.Geos : null, job.Profile);
             Assert.Equal(SplitReceiptRenderer.Render(SplitReceipt.Sample()).PreviewPng, job.Receipt.PreviewPng);
             Assert.Contains(status, window.FindControl<TextBlock>("ReceiptPrinterStatus")!.Text);
             standings.IsChecked = true;
@@ -198,6 +199,63 @@ public sealed class SplitReceiptTests : IDisposable
             var withStandings = printer.Jobs[1].Receipt;
             Assert.Equal(SplitReceiptRenderer.Render(SplitReceipt.Sample(includeStandings: true)).PreviewPng, withStandings.PreviewPng);
             Assert.True(withStandings.HeightMm > job.Receipt.HeightMm);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task UsbSettingsRememberEachPrinterAndKeepTheSavedPrinterSelectableWhileOffline()
+    {
+        var path = Path.Combine(_directory.FullName, "usb-print.db");
+        var store = new EventStore(path);
+        store.SaveReceiptPrinter(EscPosReceiptTests.UsbPrinter);
+        var printer = new TestPrinter { Printers = ["EPSON", EscPosReceiptTests.OtherUsbPrinter] };
+        var window = new MainWindow(store, _ => throw new InvalidOperationException(), () => [], receiptPrinter: printer);
+        window.Show();
+        try
+        {
+            Click(window, "SettingsNav");
+            await FlushUi();
+            var picker = window.FindControl<ComboBox>("ReceiptPrinterPicker")!;
+            Assert.Equal(EscPosReceiptTests.UsbPrinter, Assert.IsType<ReceiptPrinterOption>(picker.SelectedItem).Id);
+            Assert.Contains("зараз недоступний", window.FindControl<TextBlock>("ReceiptPrinterStatus")!.Text);
+            var width = window.FindControl<NumericUpDown>("UsbReceiptWidth")!;
+            var cut = window.FindControl<ComboBox>("UsbReceiptCutMode")!;
+            var queue = window.FindControl<CheckBox>("UsbReceiptQueueEnabled")!;
+            Assert.Equal(576, width.Value);
+            Assert.Equal((int)UsbReceiptCut.Partial, cut.SelectedIndex);
+            Assert.True(queue.IsChecked);
+
+            Select(EscPosReceiptTests.OtherUsbPrinter);
+            Assert.Equal(384, width.Value);
+            Assert.Equal((int)UsbReceiptCut.None, cut.SelectedIndex);
+            width.Value = 420;
+            cut.SelectedIndex = (int)UsbReceiptCut.Full;
+            Click(window, "SaveUsbReceiptProfileButton");
+            var profile = new UsbReceiptProfile(420, UsbReceiptCut.Full);
+            Assert.Equal(profile, new EventStore(path).GetReceiptUsbProfile(EscPosReceiptTests.OtherUsbPrinter));
+            Click(window, "PrintTestReceiptButton");
+            var job = Assert.Single(printer.Jobs);
+            Assert.Equal(profile, job.Profile);
+            Assert.Equal(SplitReceiptRenderer.Render(SplitReceipt.Sample(true), profile).PreviewPng, job.Receipt.PreviewPng);
+
+            queue.IsChecked = false;
+            Assert.False(new EventStore(path).GetReceiptPrintPreferences().QueueUsb);
+            Select(EscPosReceiptTests.UsbPrinter);
+            Assert.Equal(576, width.Value);
+            Assert.Equal((int)UsbReceiptCut.Partial, cut.SelectedIndex);
+            Select(EscPosReceiptTests.OtherUsbPrinter);
+            Assert.Equal(420, width.Value);
+            Assert.Equal((int)UsbReceiptCut.Full, cut.SelectedIndex);
+            Assert.False(queue.IsChecked);
+
+            Select("EPSON");
+            Assert.False(width.IsEffectivelyVisible);
+
+            void Select(string id) => picker.SelectedItem = Assert.Single(picker.Items.OfType<ReceiptPrinterOption>(), option => option.Id == id);
         }
         finally
         {
@@ -240,11 +298,14 @@ public sealed class SplitReceiptTests : IDisposable
 
     [AvaloniaTheory]
     [InlineData(true, "GEOS_RP_3101", "передано в чергу")]
-    [InlineData(false, EscPosReceiptTests.UsbPrinter, "надіслано через USB")]
+    [InlineData(false, EscPosReceiptTests.OtherUsbPrinter, "додано до USB-черги")]
     public async Task ManualPrintingUsesTheSelectedOlderReadout(bool fromParticipants, string printerId, string status)
     {
         var store = new EventStore(Path.Combine(_directory.FullName, "print.db"));
         store.SaveReceiptPrinter(printerId);
+        var profile = CupsReceiptPrinter.IsUsb(printerId) ? new UsbReceiptProfile(384, UsbReceiptCut.None) : null;
+        if (profile is not null)
+            store.SaveReceiptUsbProfile(printerId, profile);
         var competition = CreateCompetitionWithReadouts(store, out var older);
         var course = Assert.Single(store.GetCourses(competition.Id));
         var receipt = SplitReceipt.From(competition, older, course, store.GetReadoutPunches(competition.Id, older.Id),
@@ -296,10 +357,11 @@ public sealed class SplitReceiptTests : IDisposable
             Click(dialog, "PrintReceiptButton");
             var job = Assert.Single(printer.Jobs);
             Assert.Equal(printerId, job.Printer);
+            Assert.Equal(profile, job.Profile);
             var expected = SplitReceiptRenderer.Render(receipt with
             {
                 Standings = new SplitReceipt.CurrentStandings("Ж21", "12:37:00", 1, [new(1, "Коваль Ірина", "20:00")])
-            });
+            }, profile);
             Assert.Equal(expected.PreviewPng, job.Receipt.PreviewPng);
             Assert.NotSame(beforePrint, dialog.FindControl<Image>("ReceiptImage")!.Source);
             Assert.Contains(status, dialog.FindControl<TextBlock>("PrinterStatus")!.Text);
@@ -368,17 +430,18 @@ public sealed class SplitReceiptTests : IDisposable
     {
         public bool IsSupported => true;
         public bool FailNextJob { get; set; }
-        public List<(string Printer, ReceiptPrintout Receipt)> Jobs { get; } = [];
-        public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>(["EPSON", "GEOS_RP_3101", EscPosReceiptTests.UsbPrinter]);
-        public Task PrintAsync(string printer, ReceiptPrintout receipt)
+        public List<(string Printer, ReceiptPrintout Receipt, UsbReceiptProfile? Profile)> Jobs { get; } = [];
+        public string[] Printers { get; init; } = ["EPSON", "GEOS_RP_3101", EscPosReceiptTests.UsbPrinter];
+        public Task<string[]> GetPrinterNamesAsync() => Task.FromResult(Printers);
+        public Task<ReceiptSubmission> PrintAsync(string printer, ReceiptPrintout receipt, UsbReceiptProfile? profile = null)
         {
             if (FailNextJob)
             {
                 FailNextJob = false;
-                return Task.FromException(new IOException("Принтер недоступний."));
+                return Task.FromException<ReceiptSubmission>(new IOException("Принтер недоступний."));
             }
-            Jobs.Add((printer, receipt));
-            return Task.CompletedTask;
+            Jobs.Add((printer, receipt, profile));
+            return Task.FromResult(CupsReceiptPrinter.IsUsb(printer) ? ReceiptSubmission.UsbQueued : ReceiptSubmission.SystemQueue);
         }
     }
 }

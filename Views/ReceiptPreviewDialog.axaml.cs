@@ -13,15 +13,17 @@ public partial class ReceiptPreviewDialog : Window
     private readonly IReceiptPrinter? _printer;
     private readonly string? _printerName;
     private readonly Func<ReceiptPrintout>? _refreshReceipt;
+    private readonly UsbReceiptProfile? _usbProfile;
     private Bitmap? _image;
 
     internal ReceiptPreviewDialog(ReceiptPrintout receipt, IReceiptPrinter? printer = null, string? printerName = null,
-        Func<ReceiptPrintout>? refreshReceipt = null)
+        Func<ReceiptPrintout>? refreshReceipt = null, UsbReceiptProfile? usbProfile = null)
     {
         _receipt = receipt;
         _printer = printer;
         _printerName = printerName;
         _refreshReceipt = refreshReceipt;
+        _usbProfile = usbProfile;
         InitializeComponent();
         ShowReceipt(receipt);
         Closed += (_, _) => _image?.Dispose();
@@ -59,10 +61,13 @@ public partial class ReceiptPreviewDialog : Window
             var receipt = _refreshReceipt?.Invoke() ?? _receipt;
             if (_refreshReceipt is not null)
                 ShowReceipt(receipt);
-            await _printer.PrintAsync(printerName, receipt);
-            PrinterStatus.Text = CupsReceiptPrinter.IsUsb(printerName)
-                ? $"Чек надіслано через USB на «{printerLabel}»."
-                : $"Чек передано в чергу «{printerLabel}».";
+            var submission = await _printer.PrintAsync(printerName, receipt, _usbProfile);
+            PrinterStatus.Text = submission switch
+            {
+                ReceiptSubmission.UsbQueued => $"Чек додано до USB-черги «{printerLabel}».",
+                ReceiptSubmission.UsbSent => $"Чек надіслано через USB на «{printerLabel}».",
+                _ => $"Чек передано в чергу «{printerLabel}»."
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or RegistrationException or SqliteException)
         {

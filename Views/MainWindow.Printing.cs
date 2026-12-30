@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using PunchDesk.Data;
 using PunchDesk.Reports;
 
@@ -12,6 +13,7 @@ public partial class MainWindow
     private readonly IReceiptPrinter _receiptPrinter;
     private readonly TimeProvider _receiptClock;
     private ReceiptPrintPreferences _receiptPrintPreferences = new();
+    private UsbReceiptProfile? _usbReceiptProfile;
     private ReceiptPrintout? _sampleReceipt;
     private bool _loadingReceiptPrinters;
     private bool _printingReceipt;
@@ -23,6 +25,21 @@ public partial class MainWindow
         AutomaticReceiptPrintEnabled.IsCheckedChanged += (_, _) => SaveAutomaticReceiptPrinting();
         ReceiptStandingsEnabled.IsChecked = _receiptPrintPreferences.IncludeStandings;
         ReceiptStandingsEnabled.IsCheckedChanged += (_, _) => SaveReceiptStandings();
+        UsbReceiptWidth.Minimum = UsbReceiptProfile.MinWidth;
+        UsbReceiptWidth.Maximum = UsbReceiptProfile.MaxWidth;
+        UsbReceiptQueueEnabled.IsChecked = _receiptPrintPreferences.QueueUsb;
+        UsbReceiptQueueEnabled.IsCheckedChanged += (_, _) => SaveUsbQueueEnabled();
+        LoadUsbReceiptProfile(FindUsbReceiptProfile(_receiptPrintPreferences.PrinterName));
+        if (_receiptPrinter is CupsReceiptPrinter cups)
+        {
+            cups.SetUsbQueueEnabled(_receiptPrintPreferences.QueueUsb);
+            cups.QueuedPrintFailed += ShowUsbQueueFailure;
+            Closed += (_, _) =>
+            {
+                cups.QueuedPrintFailed -= ShowUsbQueueFailure;
+                cups.Dispose();
+            };
+        }
         InitializeAutomaticReceiptQueue();
         UpdateReceiptPrinterControls();
     }
@@ -38,18 +55,16 @@ public partial class MainWindow
         UpdateReceiptPrinterControls();
         try
         {
-            var printers = (await _receiptPrinter.GetPrinterNamesAsync())
-                .Select(id => new ReceiptPrinterOption(id, CupsReceiptPrinter.DisplayName(id))).ToArray();
-            ReceiptPrinterPicker.ItemsSource = printers;
+            var printers = await _receiptPrinter.GetPrinterNamesAsync();
+            SetReceiptPrinterOptions(printers);
             var savedPrinter = _receiptPrintPreferences.PrinterName;
-            ReceiptPrinterPicker.SelectedItem = printers.FirstOrDefault(printer => printer.Id == savedPrinter);
-            ReceiptPrinterStatus.Text = savedPrinter is not null && ReceiptPrinterPicker.SelectedItem is null
+            ReceiptPrinterStatus.Text = savedPrinter is not null && !printers.Contains(savedPrinter, StringComparer.Ordinal)
                 ? $"Збережений принтер «{CupsReceiptPrinter.DisplayName(savedPrinter)}» зараз недоступний."
                 : printers.Length == 0 ? "Принтерів не знайдено." : "";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            ReceiptPrinterPicker.ItemsSource = null;
+            SetReceiptPrinterOptions([]);
             ReceiptPrinterStatus.Text = $"Не вдалося отримати список принтерів. {error.Message}";
         }
         finally
@@ -59,15 +74,31 @@ public partial class MainWindow
         }
     }
 
+    private void SetReceiptPrinterOptions(string[] online)
+    {
+        var saved = _receiptPrintPreferences.PrinterName;
+        var printers = saved is not null && CupsReceiptPrinter.IsUsb(saved) && !online.Contains(saved, StringComparer.Ordinal)
+            ? online.Append(saved) : online;
+        var options = printers.Select(id => new ReceiptPrinterOption(id, CupsReceiptPrinter.DisplayName(id))).ToArray();
+        ReceiptPrinterPicker.ItemsSource = options;
+        ReceiptPrinterPicker.SelectedItem = options.FirstOrDefault(option => option.Id == saved);
+    }
+
     private void ReceiptPrinterSelected(object? sender, SelectionChangedEventArgs e)
     {
         if (_loadingReceiptPrinters || ReceiptPrinterPicker.SelectedItem is not ReceiptPrinterOption { Id: var printer }
             || printer == _receiptPrintPreferences.PrinterName)
             return;
 
-        if (Run(() => _store.SaveReceiptPrinter(printer)))
+        UsbReceiptProfile? profile = null;
+        if (Run(() =>
+        {
+            profile = FindUsbReceiptProfile(printer);
+            _store.SaveReceiptPrinter(printer);
+        }))
         {
             _receiptPrintPreferences = _receiptPrintPreferences with { PrinterName = printer };
+            LoadUsbReceiptProfile(profile);
             ReceiptPrinterStatus.Text = "";
         }
         else
@@ -77,6 +108,62 @@ public partial class MainWindow
         }
         UpdateReceiptPrinterControls();
     }
+
+    private UsbReceiptProfile? FindUsbReceiptProfile(string? printer) => printer is not null && CupsReceiptPrinter.IsUsb(printer)
+        ? _store.GetReceiptUsbProfile(printer) : null;
+
+    private void LoadUsbReceiptProfile(UsbReceiptProfile? profile)
+    {
+        _usbReceiptProfile = profile;
+        _sampleReceipt = null;
+        if (profile is not null)
+        {
+            UsbReceiptWidth.Value = profile.WidthDots;
+            UsbReceiptCutMode.SelectedIndex = (int)profile.Cut;
+        }
+    }
+
+    private void SaveUsbReceiptProfile(object? sender, RoutedEventArgs e)
+    {
+        if (_usbReceiptProfile is null || _receiptPrintPreferences.PrinterName is not { } printer)
+            return;
+
+        if (UsbReceiptWidth.Value is not { } width || width != decimal.Truncate(width) || UsbReceiptCutMode.SelectedIndex < 0)
+        {
+            ReceiptPrinterStatus.Text = "Введіть ширину друку в цілих точках і виберіть режим обрізання.";
+            return;
+        }
+
+        var profile = new UsbReceiptProfile((int)width, (UsbReceiptCut)UsbReceiptCutMode.SelectedIndex);
+        if (Run(() => _store.SaveReceiptUsbProfile(printer, profile)))
+        {
+            LoadUsbReceiptProfile(profile);
+            ReceiptPrinterStatus.Text = "Налаштування USB-принтера збережено.";
+        }
+    }
+
+    private void SaveUsbQueueEnabled()
+    {
+        var enabled = UsbReceiptQueueEnabled.IsChecked == true;
+        if (enabled == _receiptPrintPreferences.QueueUsb)
+            return;
+
+        if (Run(() => _store.SetReceiptUsbQueue(enabled)))
+        {
+            _receiptPrintPreferences = _receiptPrintPreferences with { QueueUsb = enabled };
+            var discarded = (_receiptPrinter as CupsReceiptPrinter)?.SetUsbQueueEnabled(enabled) ?? 0;
+            ReceiptPrinterStatus.Text = enabled ? "Чергу USB-друку ввімкнено."
+                : discarded > 0 ? $"Чергу USB-друку вимкнено. Видалено чеків з черги — {discarded}." : "Чергу USB-друку вимкнено.";
+        }
+        else
+            UsbReceiptQueueEnabled.IsChecked = _receiptPrintPreferences.QueueUsb;
+    }
+
+    private void ShowUsbQueueFailure(UsbReceiptJob job, Exception error) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_automaticReceiptQueueClosed)
+            ShowError($"{job.Description}. Друк на «{CupsReceiptPrinter.DisplayName(job.Printer)}» не підтверджено. {error.Message}");
+    });
 
     private void SaveAutomaticReceiptPrinting()
     {
@@ -106,7 +193,7 @@ public partial class MainWindow
     }
 
     private ReceiptPrintout GetSampleReceipt() => _sampleReceipt ??=
-        SplitReceiptRenderer.Render(SplitReceipt.Sample(_receiptPrintPreferences.IncludeStandings));
+        SplitReceiptRenderer.Render(SplitReceipt.Sample(_receiptPrintPreferences.IncludeStandings), _usbReceiptProfile);
 
     private async void PreviewReceipt(object? sender, RoutedEventArgs e) => await ShowRegistrationDialog(async () =>
     {
@@ -134,21 +221,22 @@ public partial class MainWindow
         return ShowRegistrationDialog(async () =>
         {
             var includeStandings = _receiptPrintPreferences.IncludeStandings;
+            var profile = _usbReceiptProfile;
             await new ReceiptPreviewDialog(Render(), _receiptPrinter, _receiptPrintPreferences.PrinterName,
-                includeStandings ? Render : null).ShowDialog(this);
+                includeStandings ? Render : null, profile).ShowDialog(this);
 
             ReceiptPrintout Render()
             {
                 var readout = _store.GetReadout(competition.Id, selected.Id);
                 if (readout is null || readout.ParticipantId != selected.ParticipantId)
                     throw new RegistrationException("Зчитку змінено або видалено. Оновіть вибір у журналі.");
-                return RenderReadoutReceipt(_store, StageReport(competition), readout, _courses, includeStandings);
+                return RenderReadoutReceipt(_store, StageReport(competition), readout, _courses, includeStandings, profile);
             }
         });
     }
 
     private ReceiptPrintout RenderReadoutReceipt(EventStore store, Competition competition, CardReadout readout, IReadOnlyList<Course> courses,
-        bool includeStandings)
+        bool includeStandings, UsbReceiptProfile? profile)
     {
         if (competition.IsRelay)
             readout = store.WithRelayStart(competition.Id, readout);
@@ -161,7 +249,7 @@ public partial class MainWindow
             if (store.GetParticipantGroupResults(competition.Id, participantId) is { } group)
                 receipt = receipt with { Standings = SplitReceipt.CurrentStandings.From(group, participantId, asOf) };
         }
-        return SplitReceiptRenderer.Render(receipt);
+        return SplitReceiptRenderer.Render(receipt, profile);
     }
 
     private async void PrintTestReceipt(object? sender, RoutedEventArgs e)
@@ -174,10 +262,13 @@ public partial class MainWindow
         ReceiptPrinterStatus.Text = "Надсилання тестового чека…";
         try
         {
-            await _receiptPrinter.PrintAsync(printer.Id, GetSampleReceipt());
-            ReceiptPrinterStatus.Text = CupsReceiptPrinter.IsUsb(printer.Id)
-                ? $"Тестовий чек надіслано через USB на «{printer.Label}»."
-                : $"Тестовий чек передано в чергу «{printer.Label}».";
+            var submission = await _receiptPrinter.PrintAsync(printer.Id, GetSampleReceipt(), _usbReceiptProfile);
+            ReceiptPrinterStatus.Text = submission switch
+            {
+                ReceiptSubmission.UsbQueued => $"Тестовий чек додано до USB-черги «{printer.Label}».",
+                ReceiptSubmission.UsbSent => $"Тестовий чек надіслано через USB на «{printer.Label}».",
+                _ => $"Тестовий чек передано в чергу «{printer.Label}»."
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -197,6 +288,8 @@ public partial class MainWindow
         var canSelect = _receiptPrinter.IsSupported && !_loadingReceiptPrinters && !_printingReceipt;
         RefreshReceiptPrintersButton.IsEnabled = ReceiptPrinterPicker.IsEnabled = canSelect;
         PrintTestReceiptButton.IsEnabled = canSelect && ReceiptPrinterPicker.SelectedItem is ReceiptPrinterOption;
+        UsbReceiptSettings.IsVisible = _receiptPrinter.IsSupported && _usbReceiptProfile is not null;
+        UsbReceiptSettings.IsEnabled = canSelect;
         AutomaticReceiptPrintEnabled.IsEnabled = _receiptPrinter.IsSupported && _receiptPrintPreferences.PrinterName is not null;
     }
 }

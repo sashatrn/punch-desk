@@ -801,6 +801,27 @@
                   <Button Grid.Column="1" x:Name="RefreshReceiptPrintersButton" Content="Оновити список"
                           Click="RefreshReceiptPrinters" />
                 </Grid>
+                <StackPanel x:Name="UsbReceiptSettings" Spacing="8" IsVisible="False">
+                  <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="Ширина друку (точок)" />
+                      <NumericUpDown x:Name="UsbReceiptWidth" FormatString="0" Increment="8"
+                                     AutomationProperties.Name="Ширина друку в точках" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="Обрізання" />
+                      <ComboBox x:Name="UsbReceiptCutMode" HorizontalAlignment="Stretch" AutomationProperties.Name="Обрізання">
+                        <ComboBoxItem Content="Без обрізання" />
+                        <ComboBoxItem Content="Часткове" />
+                        <ComboBoxItem Content="Повне" />
+                      </ComboBox>
+                    </StackPanel>
+                    <Button Grid.Column="2" x:Name="SaveUsbReceiptProfileButton" Content="Зберегти" VerticalAlignment="Bottom"
+                            Click="SaveUsbReceiptProfile" />
+                  </Grid>
+                  <CheckBox x:Name="UsbReceiptQueueEnabled" Content="Друкувати чеки з черги після підключення USB-принтера" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="Вимкнення черги або закриття PunchDesk видаляє чеки, що очікують друку." />
+                </StackPanel>
                 <CheckBox x:Name="AutomaticReceiptPrintEnabled" Content="Друкувати спліти після зчитування" />
                 <CheckBox x:Name="ReceiptStandingsEnabled" Content="Друкувати поточне місце й першу трійку" />
                 <StackPanel Orientation="Horizontal" Spacing="8">

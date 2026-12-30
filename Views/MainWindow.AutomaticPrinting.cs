@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Avalonia.Threading;
 using PunchDesk.Data;
+using PunchDesk.Reports;
 
 namespace PunchDesk.Views;
 
@@ -27,7 +28,8 @@ public partial class MainWindow
     {
         if (_receiptPrinter.IsSupported && _receiptPrintPreferences is
             { AutoPrint: true, PrinterName: { } printer, IncludeStandings: var includeStandings })
-            _automaticReceiptQueue.Writer.TryWrite(new AutomaticReceipt(store, competition, readoutId, participantId, chip, printer, includeStandings));
+            _automaticReceiptQueue.Writer.TryWrite(new AutomaticReceipt(store, competition, readoutId, participantId, chip, printer, includeStandings,
+                _usbReceiptProfile));
     }
 
     private async Task PrintAutomaticReceipts()
@@ -40,9 +42,10 @@ public partial class MainWindow
                 if (readout is null || readout.ParticipantId != job.ParticipantId || readout.SimulationRunId.HasValue)
                     continue;
 
-                var receipt = RenderReadoutReceipt(job.Store, job.Competition, readout, job.Store.GetCourses(job.Competition.Id), job.IncludeStandings);
+                var receipt = RenderReadoutReceipt(job.Store, job.Competition, readout, job.Store.GetCourses(job.Competition.Id),
+                    job.IncludeStandings, job.Profile);
                 if (job.Store.IsCompetitionActive(job.Competition.Id))
-                    await _receiptPrinter.PrintAsync(job.Printer, receipt).ConfigureAwait(false);
+                    await _receiptPrinter.PrintAsync(job.Printer, receipt, job.Profile).ConfigureAwait(false);
             }
             catch (Exception error)
             {
@@ -56,5 +59,5 @@ public partial class MainWindow
     }
 
     private sealed record AutomaticReceipt(EventStore Store, Competition Competition, long ReadoutId, long ParticipantId, int Chip, string Printer,
-        bool IncludeStandings);
+        bool IncludeStandings, UsbReceiptProfile? Profile);
 }

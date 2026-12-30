@@ -3,30 +3,49 @@ using System.Diagnostics;
 
 namespace PunchDesk.Reports;
 
+internal enum ReceiptSubmission { SystemQueue, UsbSent, UsbQueued }
+
 internal interface IReceiptPrinter
 {
     bool IsSupported { get; }
     Task<string[]> GetPrinterNamesAsync();
-    Task PrintAsync(string printer, ReceiptPrintout receipt);
+    Task<ReceiptSubmission> PrintAsync(string printer, ReceiptPrintout receipt, UsbReceiptProfile? profile = null);
 }
 
-internal sealed class CupsReceiptPrinter(string? usbBackend, Func<ProcessStartInfo, TimeSpan, Task<string>> run) : IReceiptPrinter
+internal sealed class CupsReceiptPrinter : IReceiptPrinter, IDisposable
 {
     private const string MacUsbBackend = "/usr/libexec/cups/backend/usb";
     private static readonly TimeSpan CupsTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan UsbTimeout = TimeSpan.FromSeconds(30);
     private static readonly SemaphoreSlim UsbAccess = new(1, 1);
+    private readonly string? _usbBackend;
+    private readonly Func<ProcessStartInfo, TimeSpan, Task<string>> _run;
+    private readonly UsbReceiptQueue _usbQueue;
 
     internal CupsReceiptPrinter() : this(OperatingSystem.IsMacOS() && File.Exists(MacUsbBackend) ? MacUsbBackend : null, RunAsync)
     {
     }
+
+    internal CupsReceiptPrinter(string? usbBackend, Func<ProcessStartInfo, TimeSpan, Task<string>> run, TimeSpan? pollInterval = null)
+    {
+        _usbBackend = usbBackend;
+        _run = run;
+        _usbQueue = new UsbReceiptQueue(FindUsbAsync, SendUsbAsync, (job, error) => QueuedPrintFailed?.Invoke(job, error),
+            pollInterval ?? TimeSpan.FromSeconds(2));
+    }
+
+    internal event Action<UsbReceiptJob, Exception>? QueuedPrintFailed;
+
+    internal int SetUsbQueueEnabled(bool enabled) => _usbQueue.SetEnabled(enabled);
+
+    public void Dispose() => _usbQueue.Dispose();
 
     public bool IsSupported => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
 
     public async Task<string[]> GetPrinterNamesAsync()
     {
         var queuesTask = FindAsync(FindQueuesAsync);
-        var usbTask = usbBackend is null ? Task.FromResult<(string[] Names, Exception? Error)>(([], null))
+        var usbTask = _usbBackend is null ? Task.FromResult<(string[] Names, Exception? Error)>(([], null))
             : FindAsync(FindUsbAsync);
         await Task.WhenAll(queuesTask, usbTask).ConfigureAwait(false);
         var (queues, queuesError) = await queuesTask.ConfigureAwait(false);
@@ -38,25 +57,8 @@ internal sealed class CupsReceiptPrinter(string? usbBackend, Func<ProcessStartIn
 
         async Task<string[]> FindQueuesAsync()
         {
-            var output = await run(Command("/usr/bin/lpstat", "-e"), CupsTimeout).ConfigureAwait(false);
+            var output = await _run(Command("/usr/bin/lpstat", "-e"), CupsTimeout).ConfigureAwait(false);
             return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-
-        async Task<string[]> FindUsbAsync()
-        {
-            await UsbAccess.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                var output = await run(Command(usbBackend!), CupsTimeout).ConfigureAwait(false);
-                return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Select(line => line.Split([' ', '\t'], 3, StringSplitOptions.RemoveEmptyEntries))
-                    .Where(fields => fields is ["direct", _, ..] && IsGeosUsb(fields[1]))
-                    .Select(fields => fields[1]).ToArray();
-            }
-            finally
-            {
-                UsbAccess.Release();
-            }
         }
 
         static async Task<(string[] Names, Exception? Error)> FindAsync(Func<Task<string[]>> find)
@@ -72,25 +74,86 @@ internal sealed class CupsReceiptPrinter(string? usbBackend, Func<ProcessStartIn
         }
     }
 
+    private async Task<string[]> FindUsbAsync()
+    {
+        await UsbAccess.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var output = await _run(Command(_usbBackend!), CupsTimeout).ConfigureAwait(false);
+            return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => line.Split([' ', '\t'], 3, StringSplitOptions.RemoveEmptyEntries))
+                .Where(fields => fields is ["direct", _, ..] && TryUsbParts(fields[1], out _, out _, out _))
+                .Select(fields => fields[1]).ToArray();
+        }
+        finally
+        {
+            UsbAccess.Release();
+        }
+    }
+
     internal static bool IsUsb(string printer) => printer.StartsWith("usb://", StringComparison.OrdinalIgnoreCase);
 
     internal static string DisplayName(string printer)
     {
-        if (!IsGeosUsb(printer))
+        if (!TryUsbParts(printer, out var manufacturer, out var model, out var query))
             return printer;
 
-        var serial = new Uri(printer).Query.TrimStart('?').Split('&')
+        var name = IsGeosUsb(manufacturer, model) ? "GEOS RP-3101"
+            : model.StartsWith(manufacturer + " ", StringComparison.OrdinalIgnoreCase) ? model : $"{manufacturer} {model}";
+        var serial = query.Split('&')
             .FirstOrDefault(parameter => parameter.StartsWith("serial=", StringComparison.Ordinal))?[7..];
-        return serial is { Length: >= 6 } ? $"GEOS RP-3101 · USB (ESC/POS) · {serial[^6..]}"
-            : "GEOS RP-3101 · USB (ESC/POS)";
+        serial = serial is null ? null : Uri.UnescapeDataString(serial);
+        return string.IsNullOrEmpty(serial) ? $"{name} · USB (ESC/POS)" : $"{name} · USB (ESC/POS) · {serial[^Math.Min(serial.Length, 6)..]}";
     }
 
-    private static bool IsGeosUsb(string printer) => Uri.TryCreate(printer, UriKind.Absolute, out var uri)
-        && IsUsb(printer) && uri.Host.Equals("Caysn", StringComparison.OrdinalIgnoreCase)
-        && Uri.UnescapeDataString(uri.AbsolutePath).Equals("/Thermal Printer", StringComparison.OrdinalIgnoreCase);
+    internal static UsbReceiptProfile DefaultUsbProfile(string printer) =>
+        TryUsbParts(printer, out var manufacturer, out var model, out _) && IsGeosUsb(manufacturer, model)
+            ? UsbReceiptProfile.Geos : UsbReceiptProfile.Default;
 
-    public Task PrintAsync(string printer, ReceiptPrintout receipt) => IsUsb(printer)
-        ? PrintUsbAsync(printer, receipt) : PrintQueueAsync(printer, receipt);
+    private static bool TryUsbParts(string printer, out string manufacturer, out string model, out string query)
+    {
+        manufacturer = model = query = "";
+        if (!IsUsb(printer) || printer.Any(char.IsWhiteSpace))
+            return false;
+
+        // The USB backend puts the escaped manufacturer here, including names with spaces.
+        var device = printer.AsSpan("usb://".Length);
+        var queryStart = device.IndexOf('?');
+        if (queryStart >= 0)
+        {
+            query = device[(queryStart + 1)..].ToString();
+            device = device[..queryStart];
+        }
+
+        var separator = device.IndexOf('/');
+        if (separator <= 0 || separator == device.Length - 1)
+            return false;
+
+        manufacturer = Uri.UnescapeDataString(device[..separator].ToString());
+        model = Uri.UnescapeDataString(device[(separator + 1)..].ToString());
+        return true;
+    }
+
+    private static bool IsGeosUsb(string manufacturer, string model) => manufacturer.Equals("Caysn", StringComparison.OrdinalIgnoreCase)
+        && model.Equals("Thermal Printer", StringComparison.OrdinalIgnoreCase);
+
+    public async Task<ReceiptSubmission> PrintAsync(string printer, ReceiptPrintout receipt, UsbReceiptProfile? profile = null)
+    {
+        if (!IsUsb(printer))
+        {
+            await PrintQueueAsync(printer, receipt).ConfigureAwait(false);
+            return ReceiptSubmission.SystemQueue;
+        }
+
+        if (_usbBackend is null || !TryUsbParts(printer, out _, out _, out _))
+            throw new IOException("Прямий USB-друк на цей принтер недоступний.");
+        var job = new UsbReceiptJob(printer, EscPosReceipt.Encode(receipt, profile ?? DefaultUsbProfile(printer)), receipt.Description);
+        if (_usbQueue.TryEnqueue(job))
+            return ReceiptSubmission.UsbQueued;
+
+        await SendUsbAsync(job).ConfigureAwait(false);
+        return ReceiptSubmission.UsbSent;
+    }
 
     private async Task PrintQueueAsync(string printer, ReceiptPrintout receipt)
     {
@@ -99,7 +162,7 @@ internal sealed class CupsReceiptPrinter(string? usbBackend, Func<ProcessStartIn
         {
             await File.WriteAllBytesAsync(file, receipt.Pdf).ConfigureAwait(false);
             var media = FormattableString.Invariant($"media=Custom.{receipt.WidthMm:0.##}x{receipt.HeightMm:0.##}mm");
-            await run(Command("/usr/bin/lp", "-d", printer, "-t", "Відмітка - спліти", "-o", media,
+            await _run(Command("/usr/bin/lp", "-d", printer, "-t", "Відмітка - спліти", "-o", media,
                 "-o", "print-scaling=none", file), CupsTimeout).ConfigureAwait(false);
         }
         finally
@@ -108,22 +171,19 @@ internal sealed class CupsReceiptPrinter(string? usbBackend, Func<ProcessStartIn
         }
     }
 
-    private async Task PrintUsbAsync(string printer, ReceiptPrintout receipt)
+    private async Task SendUsbAsync(UsbReceiptJob job)
     {
-        if (usbBackend is null || !IsGeosUsb(printer))
-            throw new IOException("Прямий USB-друк на цей принтер недоступний.");
-
         await UsbAccess.WaitAsync().ConfigureAwait(false);
         try
         {
             var file = Path.GetTempFileName();
             try
             {
-                await File.WriteAllBytesAsync(file, EscPosReceipt.Encode(receipt)).ConfigureAwait(false);
+                await File.WriteAllBytesAsync(file, job.Payload).ConfigureAwait(false);
                 // Invoke the system USB backend directly. It sends the bytes without a queue or a filter.
-                var command = Command(usbBackend, "1", Environment.UserName, "PunchDesk splits", "1", "", file);
-                command.Environment["DEVICE_URI"] = printer;
-                await run(command, UsbTimeout).ConfigureAwait(false);
+                var command = Command(_usbBackend!, "1", Environment.UserName, "PunchDesk splits", "1", "", file);
+                command.Environment["DEVICE_URI"] = job.Printer;
+                await _run(command, UsbTimeout).ConfigureAwait(false);
             }
             finally
             {

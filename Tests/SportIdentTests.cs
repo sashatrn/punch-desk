@@ -475,7 +475,7 @@ public sealed class SportIdentTests : IDisposable
 
     [AvaloniaTheory]
     [InlineData("GEOS_RP_3101")]
-    [InlineData(EscPosReceiptTests.UsbPrinter)]
+    [InlineData(EscPosReceiptTests.OtherUsbPrinter)]
     public async Task AutomaticReceiptsFollowSavedRegisteredScansWithoutWaitingForThePrinter(string printerId)
     {
         const int firstChip = 8503953;
@@ -493,6 +493,9 @@ public sealed class SportIdentTests : IDisposable
         ]);
         var competition = Assert.Single(store.GetCompetitions());
         store.SaveReceiptPrinter(printerId);
+        var profile = CupsReceiptPrinter.IsUsb(printerId) ? UsbReceiptProfile.Default : null;
+        if (profile is not null)
+            store.SaveReceiptUsbProfile(printerId, profile);
 
         using var station = new FakeStation();
         var printer = new WaitingReceiptPrinter(store, race, printerId);
@@ -528,6 +531,7 @@ public sealed class SportIdentTests : IDisposable
             var first = store.GetReadouts(race)[0];
             var firstJob = Assert.Single(printer.Jobs);
             Assert.Equal(first.Id, firstJob.LastSavedReadoutId);
+            Assert.Equal(profile, firstJob.Profile);
             Assert.Equal(ExpectedReceipt(first, includeStandings: true), firstJob.Receipt.PreviewPng);
             Assert.False(firstJob.OnUiThread);
 
@@ -569,7 +573,7 @@ public sealed class SportIdentTests : IDisposable
                 var group = store.GetParticipantGroupResults(race, participantId)!;
                 receipt = receipt with { Standings = SplitReceipt.CurrentStandings.From(group, participantId, clock.GetLocalNow()) };
             }
-            return SplitReceiptRenderer.Render(receipt).PreviewPng;
+            return SplitReceiptRenderer.Render(receipt, profile).PreviewPng;
         }
     }
 
@@ -577,13 +581,15 @@ public sealed class SportIdentTests : IDisposable
     {
         public bool IsSupported => true;
         public TaskCompletionSource ReleaseFirstJob { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public ConcurrentQueue<(string Printer, ReceiptPrintout Receipt, bool OnUiThread, long LastSavedReadoutId)> Jobs { get; } = new();
+        public ConcurrentQueue<(string Printer, ReceiptPrintout Receipt, UsbReceiptProfile? Profile, bool OnUiThread, long LastSavedReadoutId)> Jobs { get; } = new();
         public Task<string[]> GetPrinterNamesAsync() => Task.FromResult<string[]>([printerId]);
 
-        public Task PrintAsync(string printer, ReceiptPrintout receipt)
+        public async Task<ReceiptSubmission> PrintAsync(string printer, ReceiptPrintout receipt, UsbReceiptProfile? profile = null)
         {
-            Jobs.Enqueue((printer, receipt, Dispatcher.UIThread.CheckAccess(), store.GetReadouts(race)[0].Id));
-            return Jobs.Count == 1 ? ReleaseFirstJob.Task : Task.CompletedTask;
+            Jobs.Enqueue((printer, receipt, profile, Dispatcher.UIThread.CheckAccess(), store.GetReadouts(race)[0].Id));
+            if (Jobs.Count == 1)
+                await ReleaseFirstJob.Task;
+            return CupsReceiptPrinter.IsUsb(printer) ? ReceiptSubmission.UsbQueued : ReceiptSubmission.SystemQueue;
         }
     }
 

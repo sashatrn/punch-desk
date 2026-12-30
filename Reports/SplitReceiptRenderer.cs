@@ -2,23 +2,32 @@ using SkiaSharp;
 
 namespace PunchDesk.Reports;
 
-internal sealed record ReceiptPrintout(byte[] Pdf, byte[] PreviewPng, double WidthMm, double HeightMm);
+internal sealed record ReceiptPrintout(byte[] Pdf, byte[] PreviewPng, double WidthMm, double HeightMm, string Description = "Чек сплітів");
 
 internal static class SplitReceiptRenderer
 {
-    private const double WidthMm = 80;
+    private const double DefaultWidthMm = 80;
     private const float PointsPerMm = 72f / 25.4f;
-    private const float Width = (float)WidthMm * PointsPerMm;
+    private const float DefaultWidth = (float)DefaultWidthMm * PointsPerMm;
     private const float Margin = 5 * PointsPerMm;
     private const float PreviewScale = 203f / 72;
 
-    internal static ReceiptPrintout Render(SplitReceipt receipt)
+    internal static ReceiptPrintout Render(SplitReceipt receipt, UsbReceiptProfile? profile = null)
     {
-        const float elapsedRight = 124;
-        const float splitRight = 168;
-        const float paceRight = Width - Margin;
-        const float controlWidth = 62;
+        // Leave paper margins around the exact printable dot width used by ESC/POS.
+        var widthMm = profile is null || profile.WidthDots == UsbReceiptProfile.Geos.WidthDots
+            ? DefaultWidthMm : profile.WidthDots * 25.4 / 203 + 8;
+        var width = (float)widthMm * PointsPerMm;
+        var contentWidth = width - 2 * Margin;
+        var columnScale = contentWidth / (DefaultWidth - 2 * Margin);
+        var elapsedRight = Margin + (124 - Margin) * columnScale;
+        var splitRight = Margin + (168 - Margin) * columnScale;
+        var paceRight = width - Margin;
+        var controlWidth = 62 * columnScale;
         const float columnGap = 3;
+        var elapsedWidth = elapsedRight - Margin - controlWidth - columnGap;
+        var splitWidth = splitRight - elapsedRight - columnGap;
+        var paceWidth = paceRight - splitRight - columnGap;
 
         using var regular = LoadTypeface("Regular");
         using var bold = LoadTypeface("Bold");
@@ -28,7 +37,7 @@ internal static class SplitReceiptRenderer
         using var footer = new SKFont(regular, 7);
         using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = true, StrokeWidth = .65f };
         using var recording = new SKPictureRecorder();
-        var canvas = recording.BeginRecording(new SKRect(0, 0, Width, int.MaxValue));
+        var canvas = recording.BeginRecording(new SKRect(0, 0, width, int.MaxValue));
         var y = Margin;
         WriteWrapped(receipt.Competition, heading, 15);
         if (receipt.IsTest)
@@ -42,15 +51,15 @@ internal static class SplitReceiptRenderer
         WriteWrapped($"Результат {receipt.Elapsed ?? "-"} · {receipt.Status}", emphasis, 13);
         Rule();
         Cell("КП", Margin, emphasis);
-        Cell("Від старту", elapsedRight, emphasis, SKTextAlign.Right);
-        Cell("Перегін", splitRight, emphasis, SKTextAlign.Right);
-        Cell("хв/км", paceRight, emphasis, SKTextAlign.Right);
+        RightCell("Від старту", elapsedRight, elapsedWidth, emphasis);
+        RightCell("Перегін", splitRight, splitWidth, emphasis);
+        RightCell("хв/км", paceRight, paceWidth, emphasis);
         y += 14;
         foreach (var row in receipt.Rows)
         {
-            NumberCell(row.Elapsed ?? "-", elapsedRight, elapsedRight - Margin - controlWidth - columnGap);
-            NumberCell(row.Split ?? "-", splitRight, splitRight - elapsedRight - columnGap);
-            NumberCell(row.Pace ?? "-", paceRight, paceRight - splitRight - columnGap);
+            RightCell(row.Elapsed ?? "-", elapsedRight, elapsedWidth, body);
+            RightCell(row.Split ?? "-", splitRight, splitWidth, body);
+            RightCell(row.Pace ?? "-", paceRight, paceWidth, body);
             WriteWrapped(row.ControlLabel, body, 12, controlWidth);
         }
         var legend = receipt.Legend;
@@ -70,13 +79,13 @@ internal static class SplitReceiptRenderer
                 WriteWrapped("Перші 3 у групі", emphasis, 12);
                 foreach (var leader in standings.Leaders)
                 {
-                    NumberCell(leader.Time, Width - Margin, 40);
-                    WriteWrapped($"{leader.Place}  {leader.Name}", body, 12, Width - Margin * 2 - 46);
+                    RightCell(leader.Time, paceRight, 40, body);
+                    WriteWrapped($"{leader.Place}  {leader.Name}", body, 12, contentWidth - 46);
                 }
             }
         }
         y += 8;
-        Cell("Зроблено у Відмітка", Width / 2, footer, SKTextAlign.Center);
+        Cell("Зроблено у Відмітка", width / 2, footer, SKTextAlign.Center);
         y += 10;
 
         var height = (float)Math.Ceiling((y + Margin) / PointsPerMm) * PointsPerMm;
@@ -84,43 +93,44 @@ internal static class SplitReceiptRenderer
         using var pdf = new MemoryStream();
         using (var document = SKDocument.CreatePdf(pdf))
         {
-            document.BeginPage(Width, height).DrawPicture(picture);
+            document.BeginPage(width, height).DrawPicture(picture);
             document.EndPage();
             document.Close();
         }
 
-        using var surface = SKSurface.Create(new SKImageInfo((int)Math.Ceiling(Width * PreviewScale), (int)Math.Ceiling(height * PreviewScale)));
+        using var surface = SKSurface.Create(new SKImageInfo((int)Math.Ceiling(width * PreviewScale), (int)Math.Ceiling(height * PreviewScale)));
         surface.Canvas.Clear(SKColors.White);
         surface.Canvas.Scale(PreviewScale);
         surface.Canvas.DrawPicture(picture);
         using var image = surface.Snapshot();
         using var png = image.Encode(SKEncodedImageFormat.Png, 100);
-        return new ReceiptPrintout(pdf.ToArray(), png.ToArray(), WidthMm, Math.Round(height / PointsPerMm));
+        return new ReceiptPrintout(pdf.ToArray(), png.ToArray(), widthMm, Math.Round(height / PointsPerMm),
+            receipt.IsTest ? "Тестовий чек" : $"Спліти для чипа {receipt.Chip}");
 
         void Cell(string value, float x, SKFont font, SKTextAlign alignment = SKTextAlign.Left) =>
             canvas.DrawText(value, x, y + font.Size, alignment, font, ink);
 
-        void NumberCell(string value, float right, float maxWidth)
+        void RightCell(string value, float right, float maxWidth, SKFont font)
         {
-            var width = body.MeasureText(value);
-            if (width <= maxWidth)
+            var textWidth = font.MeasureText(value);
+            if (textWidth <= maxWidth)
             {
-                Cell(value, right, body, SKTextAlign.Right);
+                Cell(value, right, font, SKTextAlign.Right);
                 return;
             }
 
-            using var fitted = new SKFont(regular, body.Size * maxWidth / width);
-            canvas.DrawText(value, right, y + body.Size, SKTextAlign.Right, fitted, ink);
+            using var fitted = new SKFont(font.Typeface, font.Size * maxWidth / textWidth);
+            canvas.DrawText(value, right, y + font.Size, SKTextAlign.Right, fitted, ink);
         }
 
         void Rule()
         {
             y += 4;
-            canvas.DrawLine(Margin, y, Width - Margin, y, ink);
+            canvas.DrawLine(Margin, y, paceRight, y, ink);
             y += 7;
         }
 
-        void WriteWrapped(string value, SKFont font, float lineHeight, float maxWidth = Width - Margin * 2)
+        void WriteWrapped(string value, SKFont font, float lineHeight, float? maxWidth = null)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return;
@@ -128,7 +138,7 @@ internal static class SplitReceiptRenderer
             var remaining = value.AsSpan().Trim();
             while (!remaining.IsEmpty)
             {
-                var length = font.BreakText(remaining, maxWidth, out _);
+                var length = font.BreakText(remaining, maxWidth ?? contentWidth, out _);
                 var end = length == remaining.Length ? length : remaining[..length].LastIndexOf(' ');
                 if (end <= 0)
                     end = Math.Max(1, length);
